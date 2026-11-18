@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-17
 
-**Revised**: 2026-11-18, after all twelve clarifications recorded in the specification on that date.
+**Revised**: 2026-11-18, after all seventeen clarifications recorded in the specification on that date. The specification records the last five as defaults pending confirmation (1.5 item 8).
 
 **Status**: Draft for human review. This is the input to `/speckit.plan`. It authorizes no implementation.
 
@@ -16,7 +16,7 @@
 
 | Source | How it is used |
 | --- | --- |
-| [Feature specification](./spec.md) | Governs. Includes the owner clarification of 2026-11-17 that a client must verify their identity after opening the link, and the twelve clarifications of 2026-11-18. |
+| [Feature specification](./spec.md) | Governs. Includes the owner clarification of 2026-11-17 that a client must verify their identity after opening the link, and the seventeen clarifications of 2026-11-18. |
 | [V1 intent](./002-radiant-images-v1-intent.md) | Scope, the status of 001, and the open questions. The copy in `intent/` is byte-identical. |
 | [Owner requirements PDF](<../../intent/photography_website_requirements_for_santi (1).pdf>) | The original Version 1 requirements. Overridden where the owner later decided otherwise. |
 | [MVP technical specification](../../intent/Radiant-Images-MVP-Technical-Feature-Specification.md) and [website brief](../../intent/radiant-images-website-brief.md) | Background for what 001 built. |
@@ -81,7 +81,7 @@ The 001 architecture stays as it is:
 
 **D-02. A client proves their identity with a one-time access code that they request from the opened link. The code is emailed to the client's own address.** (Decided: who requests it and the lifetimes, FR-002. Selected: an emailed code)
 
-- What: a share is bound to one verification address. That is the client's email on file, or a different address Rebekah enters when the address on file is shared with another person. She confirms the address belongs to that client alone before sharing. The person who opens the link selects **Email me a code**. The application emails a code to the verification address and never shows that address. The client enters the code within 15 minutes, and that browser is then remembered for that link for 30 days.
+- What: a share is bound to one verification address. That is the client's email on file, or a different address Rebekah enters when the address on file is shared with another person. She confirms the address belongs to that client alone before sharing. The person who opens the link selects **Email me a code**. The application emails a code to the verification address and never shows that address. The client enters the code within 15 minutes, and that browser is then remembered for that link for 30 days. The client can end that remembered access from the summary page (FR-002).
 - Why an emailed code: FR-002 requires proof of the identity bound to the record. It rules out the link alone, typed details and another person's verification. The specification defines that identity as an individual email address, and only something delivered to that address proves control of it.
 - Why the client requests it: the specification's clarification of 2026-11-18 requires it (FR-002). A client can verify on another device, or after the 30 days end, without waiting for Rebekah. A code that is used straight away can also expire within minutes.
 - A code is sent only when the person selects the button. Opening the link sends nothing, so link previews and prefetching cannot trigger email.
@@ -115,7 +115,7 @@ The 001 architecture stays as it is:
 - Why: FR-011 needs a type that can serve both purposes, a portfolio-only category, renames that keep associations, removal blocked while in use, and a way to withdraw an in-use entry without removing it. The link column keeps Maternity, Newborn and Family attached to their service pages and pricing however they are renamed.
 - Renaming Maternity, Newborn or Family changes the name in the Portfolio filter, the inquiry form, photo tagging and client records. The header link text, the service page heading and the page address stay as they are (FR-011).
 - Turning a flag off withdraws an entry Rebekah added from that use, and turning it on offers it again. Either flag or both can be off. An entry withdrawn from the Portfolio is not a filter or a tag for new photos. An entry withdrawn from inquiries is not an inquiry choice or a shoot type for new client records. Photos and client records that already use the entry keep it. Maternity, Newborn and Family keep both flags on (FR-011).
-- Legacy General photos have no category. They appear under all photos only, as FR-010 requires. So do photos in a category withdrawn from the Portfolio.
+- General is not a row in this list and does not count toward the 20. A General photo has no category, and Rebekah can still save or re-tag a photo as General. General photos appear under all photos and in the Home gallery, and under no category filter (FR-010). Photos in a category withdrawn from the Portfolio also stay under all photos.
 - Scope of change: the existing `tag` and `shootType` values are referenced over a hundred times across about 44 source and test files. This is the broadest refactor in the plan, which is why it sits in the foundation phase.
 - Rejected: free-text labels on photos and clients (a rename would lose associations), and separate lists for portfolio categories and session types (a type used for both would be duplicated).
 
@@ -127,7 +127,7 @@ The 001 architecture stays as it is:
 
 **D-07. The existing public read model is extended. No new public read endpoint.** (Selected)
 
-- What: `GET /public/bootstrap` gains categories, Home content, testimonials, social links and page descriptions. Photos carry a category identifier in place of a tag. The cache policy (`s-maxage=20`), the 25-second refresh in the visible page and the bulk-read admission coordinator are unchanged.
+- What: `GET /public/bootstrap` gains categories, Home content, testimonials, social links and page descriptions. Photos carry a category identifier in place of a tag, or none for a General photo. The cache policy (`s-maxage=20`), the 25-second refresh in the visible page and the bulk-read admission coordinator are unchanged.
 - Why: one request already feeds every public page and keeps the 60-second publication budget. Extending it keeps that budget and the front Worker's CPU profile.
 
 **D-08. Owner editors save a whole list at once, with identifiers created in the browser.** (Selected)
@@ -171,10 +171,10 @@ The 001 architecture stays as it is:
 
 - What: `specs/002-radiant-images-v1-intent/contracts/openapi.yaml` is a complete copy of 0.2.0, carried forward and extended. The four places that load the contract are repointed in the foundation phase. Version 0.2.0 stays in the 001 folder as the record of what 001 delivered.
 
-**D-15. Recovery copies move to format version 2, and version 1 copies are upgraded on restore.** (Proposed, see 1.5 item 4)
+**D-15. Recovery copies move to format version 2, and version 1 copies are upgraded on restore.** (Decided: a copy made before the release stays restorable, and what a restore from it keeps, QR-005. Selected: format version 2 and the upgrade on restore. Research required)
 
-- Why: restore currently rejects a copy whose tables or columns differ from the live schema. Without an upgrade step, every copy taken before the migration becomes unusable, which opens a gap in the 28-day restore window.
-- What: restore accepts version 1, maps tags and shoot types to the seeded categories, and supplies defaults for the new tables.
+- Why: restore currently rejects a copy whose tables or columns differ from the live schema. Without an upgrade step, every copy taken before the migration becomes unusable, which opens a gap in the 28-day restore window. QR-005 requires a copy made before the release to stay restorable until its 28-day cutoff.
+- What: restore accepts version 1 and maps tags and shoot types to the seeded categories, so each photo keeps its tag and each client keeps its session type. A General photo keeps no category. The tables added in V1 return to their shipped default or empty state: `categories` holds the three seeded rows, `site_content` holds the shipped defaults, and `testimonials` and `client_session_details` are empty (QR-005).
 
 **D-16. One coordinated cutover: migration, then API, then web. Session sharing ships switched off and is turned on separately.** (Decided: the rest of V1 can be released with session sharing off, and what off covers, QR-006. Selected: the cutover order and the switch)
 
@@ -205,15 +205,16 @@ The 001 architecture stays as it is:
 6. On success the page shows the first name, session type, session date and message. The browser keeps a remembered-access value for this link only, for 30 days.
 7. Every later load sends the link and that value. The API checks the sharing state again each time, so an edit appears on the next load and revocation takes effect on the next request.
 8. On another device, or after the 30 days, the client requests a new code from the same link. Rebekah is not involved.
+9. The summary page offers a control that ends remembered access in that browser. The browser then returns to step 3. Other remembered browsers and the link are unaffected (FR-002).
 
 | Situation | What the link shows |
 | --- | --- |
-| Shared, browser not yet verified | The offer to email a code, then the code field. No client information |
+| Shared, and the browser is not yet verified or the client ended remembered access in it | The offer to email a code, then the code field. No client information |
 | Shared, browser verified | The four summary fields. A missing date or empty message omits that line |
 | Not shared, unknown or altered link, deleted client, after a restore, or while session sharing is off (D-16) | "This page is not available." The response is identical in every case |
 | Verification address changed | Not available, until Rebekah shares again and the new recipient verifies |
 | A code that is wrong, already used or more than 15 minutes old | One identical refusal. The client can request a new code |
-| A request limit is reached | A message to wait. Nothing about the client |
+| A request limit is reached, including 10 wrong codes for the link within 10 minutes | A message to wait. Nothing about the client. After 10 wrong codes a correct code is refused as well, until the 10 minutes have passed. The code works afterwards if it has not expired (FR-004) |
 | The code email was not sent, or its outcome is unknown | The page says so, and the client can request another code. Nothing is resent automatically |
 | The summary cannot be loaded | A retry option. No partial details |
 
@@ -246,15 +247,26 @@ Three more answers changed decisions that were not listed here: withdrawing an i
 
 Two follow-up decisions on the same date are recorded as well. Item 3 below is resolved. What session sharing being off covers, and the condition for releasing with it off, are fixed in D-16 and D-17.
 
+Five further answers were recorded in the specification on the same date:
+
+- A recovery copy made before the release stays restorable (D-15). Item 4 below is resolved.
+- After 10 wrong codes for one link within 10 minutes, further attempts are refused until the 10 minutes have passed (2.6). FR-004 leaves the remaining request limits to planning.
+- A photo can still be saved or re-tagged as General (D-05).
+- The text formats in 2.6 are fixed (FR-003, FR-012, FR-013).
+- A client can end remembered access in a browser (1.3, 2.3, 2.4).
+
+The specification records each of the five as a default applied without a reply, pending confirmation. This plan follows them as recorded. Item 8 below tracks the confirmation.
+
 | # | Decision | Default in this plan | If decided otherwise | Decided by |
 | --- | --- | --- | --- | --- |
 | 1 | When the amended policy is published (D-17) | As soon as Rebekah approves the wording, ahead of turning session sharing on | If Google's review must finish against the current text first, the policy change and session sharing both wait for it. The rest of V1 can still be released with session sharing off (D-16) | Owner |
-| 2 | The limits and text formats still marked Proposed in section 2.6: the access-code format, the request limits other than the per-link cap on access-code emails, and plain text or safe Markdown for owner-entered text | As listed | Schema, editor and request limits change | Owner |
+| 2 | The access-code format still marked Proposed in section 2.6, including that a new code replaces the previous one | As listed | The code field and code handling change | Owner |
 | 3 | Structured business information for readers that do not run page scripts (D-10) | Resolved on 2026-11-18. It ships as JSON-LD in the initial HTML, generated at build time from approved business details (FR-013) | Not applicable. The earlier default, generated in the browser only, is withdrawn | Owner |
-| 4 | Recovery copies taken before the migration (D-15) | Upgraded on restore | Accepting that older copies cannot be restored is safe only if no real client records exist at cutover | Owner, reviewer |
+| 4 | Recovery copies taken before the migration (D-15) | Resolved on 2026-11-18. A copy made before the release stays restorable until its 28-day cutoff and is upgraded on restore (QR-005) | Not applicable. Accepting that older copies cannot be restored is no longer an option | Owner |
 | 5 | Policy reading for the new content | The summary is disclosed only to the verified client it belongs to. Testimonials are published only after Rebekah confirms the client's approval in Admin (FR-012). Apart from the D-17 sentence, the policy text does not change | If the owner wants the policy to describe either, that is a further policy change outside this feature | Owner |
 | 6 | A mailbox link in Admin, and a Pixieset link on the client page | Not included. The specification does not ask for them | Each is a small addition | Owner |
 | 7 | Pixieset plan coverage | Unverified, and outside this application | None for this plan | Owner |
+| 8 | Confirmation of the five answers that the specification records as defaults pending confirmation: recovery copies made before the release (D-15), the limit on wrong codes for one link (2.6), the General tag (D-05), the text formats (2.6) and ending remembered access in a browser (2.3) | As recorded in the specification | The decision it changes is revised: D-15, the wrong-code limit or the text formats in 2.6, the General choice in photo tagging (D-05), or the forget operation (2.3) | Owner |
 
 ### 1.6 Deliberately not built
 
@@ -269,24 +281,25 @@ An inquiry list or mailbox access. An in-application client gallery. Client acco
 | Table | Change | Fields and rules | In recovery copies | Removed with the client |
 | --- | --- | --- | --- | --- |
 | `categories` | New | `id`. `name`, 1 to 40 characters, unique ignoring case. `sort_order`, unique. `show_in_portfolio`. `offer_for_inquiries`. Either flag or both can be off on an entry Rebekah added, which withdraws it from that use without removing it. Up to 20 rows. `service_key` is empty or one of `maternity`, `newborn`, `family`; it is unique and never changes. Seeded with the three linked rows, both flags on. A linked row cannot be removed or have a flag turned off | Yes | Not applicable |
-| `gallery_images` | Changed | `tag` is replaced by `category_id`, an optional reference to `categories` with deletion restricted. Empty means the legacy General tag. Order, alternative text and dimensions are unchanged | Yes | Not applicable |
+| `gallery_images` | Changed | `tag` is replaced by `category_id`, an optional reference to `categories` with deletion restricted. Empty means General, which Rebekah can still choose when she saves or re-tags a photo (FR-010). Order, alternative text and dimensions are unchanged | Yes | Not applicable |
 | `clients` | Changed | `shoot_type` is replaced by `session_type_id`, a required reference to `categories` with deletion restricted | Yes | The record itself |
 | `client_session_details` | New | `client_id` (primary key). `client_message`, plain text up to 2,000 characters. `recipient_email`, an optional override of the client's email. `updated_at` | Yes | Yes |
 | `client_session_links` | New | `id`. `client_id`, unique. `token_hash`. `recipient_hash`, a keyed hash of the verification address at the time of sharing. `created_at`. A row exists only while the summary is shared | No | Yes |
 | `client_session_codes` | New | `link_id` (primary key, so a new code replaces the previous one). `code_hash`, keyed. `requested_at`. `expires_at`, 15 minutes after the request. `used_at` | No | Yes |
 | `client_session_grants` | New | `grant_hash` (primary key). `link_id`. `created_at`. `expires_at`. One row per remembered browser | No | Yes |
-| `testimonials` | New | `id`. `quote`, 1 to 600 characters. `attribution`, 1 to 80 characters. `sort_order`, unique. `permission_confirmed_at`, required, and set again when the quote or attribution changes. No reference to a client record. Up to 12 rows | Yes | Not applicable |
-| `site_content` | New, single row | `hero_image_id`, an optional reference to `gallery_images` with deletion restricted. `home_intro_md`. `service_area`. `social_links`, a JSON list. `page_descriptions`, a JSON object keyed by page. `updated_at` | Yes | Not applicable |
+| `testimonials` | New | `id`. `quote`, 1 to 600 characters of plain text. `attribution`, 1 to 80 characters of plain text. `sort_order`, unique. `permission_confirmed_at`, required, and set again when the quote or attribution changes. No reference to a client record. Up to 12 rows | Yes | Not applicable |
+| `site_content` | New, single row | `hero_image_id`, an optional reference to `gallery_images` with deletion restricted. `home_intro_md`, safe Markdown. `service_area`, plain text. `social_links`, a JSON list with plain-text labels. `page_descriptions`, a JSON object keyed by page. `updated_at` | Yes | Not applicable |
 
 Unchanged: `pricing_packages` (still keyed by the three service keys), `page_content`, `site_config`, `faq_entries`, `banners`, the questionnaire tables, `client_emails`, `inquiry_dedupe`, and `sessions`. `rate_limit_windows` gains group names only. `audit_events` gains action names only. There is still no table for inquiry content.
 
 Rules that follow from the model:
 
 - The verification address is the override when present, otherwise the client's email. Changing it by either route deletes the link in the same transaction, which closes access.
-- Codes and remembered browsers belong to a link. Turning sharing off deletes the link, and they are removed with it.
+- Codes and remembered browsers belong to a link. Turning sharing off deletes the link, and they are removed with it. Ending remembered access in one browser removes that browser's entry only (FR-002).
 - The summary is read at request time from the client record, the category name and the client-facing message. No copy of it is stored.
 - Removing a category is refused while a photo, a client, a service page or pricing refers to it. The database restricts the deletion as a second safeguard.
 - A category with the Portfolio flag off cannot be newly chosen as a photo's tag. One with the inquiries flag off cannot be newly chosen as an inquiry type or a client's shoot type. A photo or client record that already refers to it keeps it and can still be saved.
+- A photo may have no category, which is General. Rebekah can choose General when she saves or re-tags any photo, and General is never a Portfolio filter (FR-010).
 - A testimonial does not refer to a client record. Deleting a client leaves it published until Rebekah removes it (QR-005).
 
 Lifecycle additions:
@@ -300,12 +313,12 @@ Lifecycle additions:
 | Schema | Change |
 | --- | --- |
 | Category | New. Name, order, the two flags and the read-only service key |
-| Public read model | Extended with `categories`, `home`, `testimonials`, `socialLinks` and `pageDescriptions`. Photos carry `categoryId` |
+| Public read model | Extended with `categories`, `home`, `testimonials`, `socialLinks` and `pageDescriptions`. Photos carry `categoryId`, which is empty for a General photo |
 | Inquiry | `sessionTypeId` replaces the fixed shoot type. New optional `dueDate`, `preferredTimeframe`, `childrenParticipating` and `childrenDetails`. Applicability is enforced as in D-12 |
 | Client | `sessionTypeId` replaces the fixed shoot type |
-| Gallery upload and edit | `categoryId` replaces the fixed tag |
+| Gallery upload and edit | `categoryId` replaces the fixed tag. It is optional, and empty means General (FR-010) |
 | Session share | New. Owner view of the share, the details save, the share switch, the client summary, and the four client requests |
-| Testimonial, Home content, social links, page descriptions | New |
+| Testimonial, Home content, social links, page descriptions | New. The Home introduction is safe Markdown. Quotations, attributions, the service area and social labels are plain text (FR-012, FR-013) |
 | Template helpers | The questionnaire-link check becomes a private-link check that also covers `/s/`. The `{{shootType}}` placeholder expands to the category name |
 | Constants | The three service keys remain for service pages and pricing. The gallery tag list is removed. The limits in 2.6 are added |
 
@@ -324,9 +337,11 @@ Every response carries `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofoll
 | `POST /client-session/view` | The link token, and the remembered-access value if the browser has one | `verification_required`, or `verified` with the summary | 404 `not_available`. 429 `rate_limited` |
 | `POST /client-session/request-code` | The link token | 202 `code_requested`. The body is identical for every caller and never contains the verification address | 404 `not_available`. 429 `rate_limited`, with the time to wait. 502 `email_not_sent` (retryable, and the code is discarded). 504 `email_outcome_unknown` |
 | `POST /client-session/verify` | The link token and the access code | `verified`, with the summary and a remembered-access value and its expiry | 400 `verification_failed` for a wrong, used or expired code, always with the same body. 404 `not_available`. 429 `rate_limited` |
-| `POST /client-session/forget` | The link token and the remembered-access value | 204. This browser is no longer remembered | 404 `not_available` |
+| `POST /client-session/forget` | The link token and the remembered-access value | 204. This browser is no longer remembered. Other remembered browsers and the link are unaffected (FR-002) | 404 `not_available` |
 
 A code or remembered-access value issued for one link is never accepted for another.
+
+After 10 wrong codes for one link within 10 minutes, `verify` returns 429 `rate_limited` for that link until the 10 minutes have passed, including for a correct code. The code is not used up and stays usable until it expires (FR-004).
 
 While session sharing is off (D-16), all four operations return 404 `not_available`, including for a link that was shared earlier and a browser that is remembered. The check runs first, so no access code is created or emailed.
 
@@ -352,7 +367,7 @@ The code request is the only client operation that sends email. Each call sends 
 | --- | --- |
 | `GET /public/bootstrap` | Extended as in D-07 |
 | `POST /inquiries` | Accepts the fields in 2.2. A session type removed or withdrawn since the form opened returns a field error, and nothing is sent |
-| `/admin/gallery` (list, upload, edit) | `categoryId` replaces `tag` |
+| `/admin/gallery` (list, upload, edit) | `categoryId` replaces `tag`. An empty `categoryId` saves the photo as General (FR-010) |
 | `DELETE /admin/gallery/{id}` | 409 `image_in_use` while the photo is the Home hero |
 | `/admin/clients` (list, create, edit, detail) | `sessionTypeId` replaces `shootType`, and the type name is returned. Changing a client's email closes an active link when that email is the verification address |
 | `POST /admin/clients/{id}/emails`, `PUT /admin/templates` | Reject any private application link, not only questionnaire links |
@@ -363,13 +378,13 @@ Request limits use the existing rate-limit store. The values are in 2.6.
 
 | Route | Prerendered | Indexing | Purpose |
 | --- | --- | --- | --- |
-| `/portfolio` | Yes | Indexed, in the sitemap, own title and description | All photos with a filter per category shown in the Portfolio. Photos in a category withdrawn from the Portfolio stay under all photos. An empty category says so and offers the full collection. A linked category offers its service page and the inquiry action |
+| `/portfolio` | Yes | Indexed, in the sitemap, own title and description | All photos with a filter per category shown in the Portfolio. General photos, and photos in a category withdrawn from the Portfolio, stay under all photos and under no filter. An empty category says so and offers the full collection. A linked category offers its service page and the inquiry action |
 | `/s/:token` | No | `noindex`, `no-store`, `no-referrer`. Excluded from the sitemap and disallowed in `robots.txt` | The client session page. Served through the same private-route handling as `/admin` and `/q/` |
 | `/admin/categories`, `/admin/testimonials`, `/admin/site` | No | Not indexed | The new editors. `/admin/site` holds Home, page descriptions and social links |
 | `/` | Yes | Unchanged | Adds the hero, the editable introduction, the service area, a Portfolio link and testimonials |
 | `/maternity`, `/newborn`, `/family` | Yes | Unchanged | Newborn and Family show the service area. Galleries filter by the linked category |
 | `/contact` | Yes | Unchanged | The new inquiry fields |
-| `/admin/clients/:id`, `/admin/gallery`, `/admin` | No | Not indexed | The session-details panel, the category selector, and links to the new editors. While session sharing is off, the panel explains that it is not available yet and offers no control to turn it on (D-16) |
+| `/admin/clients/:id`, `/admin/gallery`, `/admin` | No | Not indexed | The session-details panel, the category selector with its General choice, and links to the new editors. While session sharing is off, the panel explains that it is not available yet and offers no control to turn it on (D-16) |
 | Every public marketing page | Unchanged | Unchanged | Social links in the footer. A section with no entries is not rendered and leaves no space |
 
 The six header links, the questionnaire route and the standalone informational homepage are unchanged. The policy page changes in one sentence (D-17).
@@ -379,8 +394,10 @@ Client page behaviour:
 - The page offers **Email me a code** and sends nothing until it is selected. After a request it shows the code field, says that the code works once within 15 minutes, and says when another can be requested. It never shows the address the code was sent to.
 - The access-code field is a single input that accepts paste and browser autofill, so entering the code does not depend on memory or transcription (WCAG 2.2 success criterion 3.3.8).
 - Codes are accepted in either letter case, with or without the separator.
+- After 10 wrong codes for the link within 10 minutes, the page asks the client to wait and accepts no code until the 10 minutes have passed. It says nothing about the client (FR-004).
 - The remembered-access value is kept in the browser's local storage for that link only. The summary itself is held in memory and never stored.
-- The message is shown as plain text with line breaks. It is not rendered as Markdown or HTML, and addresses in it are not turned into links.
+- The verified page offers a control that ends remembered access in this browser. It removes the stored value, and the page returns to the offer to email a code. Other remembered browsers and the link are unaffected (FR-002).
+- The message is shown as plain text with line breaks. It is not rendered as Markdown or HTML, and addresses in it are not turned into links (FR-003).
 
 ### 2.5 Email messages
 
@@ -393,22 +410,23 @@ No other email is added. Nothing is sent on a schedule, and the access code is t
 
 ### 2.6 Limits
 
-A limit with a requirement as its source is Decided. Every other limit is **Proposed**. So are the text formats (plain text, safe Markdown) named beside a Decided length.
+A limit or text format with a requirement as its source is Decided. The request limits for one network (IP) address are **Selected**, because FR-004 leaves the remaining request limits to planning. The access-code format is **Proposed**.
 
 | Item | Limit | Source |
 | --- | --- | --- |
-| Client-facing message | Up to 2,000 characters, plain text | FR-001 |
+| Client-facing message | Up to 2,000 characters of plain text. Line breaks are kept, and a web address is shown as text | FR-001, FR-003 |
 | Access code | Single use. Valid for 15 minutes | FR-002 |
 | Access-code format | 8 characters from an unambiguous 32-character set. A new code replaces the previous one | Proposed |
 | Remembered browser | 30 days, then a new code is needed | FR-002 |
-| Client page requests | 30 views and 10 code attempts per network (IP) address in 10 minutes, and 10 failed attempts per link in 10 minutes | Proposed |
+| Wrong access codes for one link | After 10 in 10 minutes, further attempts for that link are refused until the 10 minutes have passed, including a correct code. The code stays usable until it expires | FR-004 |
+| Client page requests for one network (IP) address | 30 views and 10 code attempts in 10 minutes | Selected |
 | Access-code requests for one link | One a minute and 5 a day | FR-004 |
-| Access-code requests for one network (IP) address | 5 in 10 minutes | Proposed |
+| Access-code requests for one network (IP) address | 5 in 10 minutes | Selected |
 | Category name | 1 to 40 characters, unique ignoring case | FR-011 |
 | Categories and session types | Up to 20 in total | FR-011 |
-| Testimonial | Quote 1 to 600 characters. Attribution 1 to 80 characters. Up to 12 testimonials | FR-012 |
-| Social links | Up to 8. Label 1 to 40 characters. A plain `https` address | FR-012 |
-| Home introduction | Up to 1,200 characters of safe Markdown | FR-013 |
+| Testimonial | Quote 1 to 600 characters. Attribution 1 to 80 characters. Both are plain text. Up to 12 testimonials | FR-012 |
+| Social links | Up to 8. Label 1 to 40 characters of plain text. A plain `https` address | FR-012 |
+| Home introduction | Up to 1,200 characters of safe Markdown, the format the service descriptions and FAQ answers already use | FR-013 |
 | Service area | 1 to 200 characters, plain text | FR-013 |
 | Page description | 50 to 160 characters, different on every page | FR-013 |
 | Preferred timeframe, children's details | Up to 2,000 characters each | FR-006 |
@@ -437,12 +455,13 @@ A limit with a requirement as its source is Decided. Every other limit is **Prop
 - The client page discloses nothing before verification. The summary contains only the four fields in 2.2. Tests seed marker text in owner notes, questionnaire answers and email history and assert it never appears in any client-session response.
 - A link, code or remembered-access value for one client grants nothing for another.
 - The code request needs a valid link, sends no more email than the limits in 2.6 allow, and returns the same body to every caller. No response or page contains the verification address.
+- Guessing a code is bounded for each link. After 10 wrong codes within 10 minutes, every further attempt is refused until the 10 minutes have passed, and the refusal says nothing about the client (FR-004).
 - Unknown, altered, revoked and deleted links return one identical response, so the response cannot show whether a client exists.
 - Private links, access codes and remembered-access values are absent from logs, audit records, email history, recovery copies and test artifacts. The test-output sanitizer and the artifact privacy gate are extended to cover them.
 - Inquiry content, including the new fields, is not written to the database, logs, recovery copies or test artifacts. A test submits marker values and searches all of those for them.
 - Private pages send `noindex`, `no-referrer` and `no-store`, and are absent from the sitemap. Access control does not rely on those instructions.
 - No third-party script is added to any page. Turnstile stays on Contact only.
-- Owner-entered text is validated on the server with the existing safe-text rule and rendered through React or the existing safe Markdown component. Social links are ordinary `https` links.
+- Owner-entered text is validated on the server with the existing safe-text rule. The Home introduction is rendered through the existing safe Markdown component, as service descriptions and FAQ answers are. The client-facing message, the service area, testimonial quotations and attributions, and social labels are plain text rendered through React (FR-003, FR-012, FR-013). Social links are ordinary `https` links.
 - Testimonials require a recorded confirmation by Rebekah that the client approved the quotation and the attribution, and a new confirmation when either changes (FR-012). Portfolio permission rules, metadata removal and upload limits are unchanged.
 
 **Policy conformance.** This feature amends one sentence of the published policy, the `gmail.send` statement below, and its "Last updated" date (D-17). Every other statement is unchanged and constrains the design.
@@ -468,7 +487,7 @@ A check at each release walks the full published policy text against the deliver
 - Sharing and revoking are idempotent.
 - Email outcomes follow the existing rules: confirmed, definitely not sent, or uncertain. There is no automatic resend, and an uncertain outcome is never reported as success. A new access code is sent only when the client requests one.
 - Deleting a client removes the session details, link, codes and remembered browsers with the record, and writes the deletion receipt as today. A restore applies the deletion ledger before access resumes. A testimonial is not part of a client record and stays published (QR-005).
-- A restore closes every session link (D-04) and accepts version 1 recovery copies (D-15).
+- A restore closes every session link (D-04). It accepts version 1 recovery copies until their 28-day cutoff, keeps each photo's tag and each client's session type, and returns content added in V1 to its shipped default or empty state (D-15, QR-005).
 - The recovery rehearsal and the operations monitor are extended to the new tables.
 - Migration and rollback: a fresh application backup and a D1 Time Travel bookmark are taken before the migration. Rollback restores to that bookmark under the existing recovery runbook and redeploys the previous Worker versions. The migration is rehearsed on a disposable remote database first.
 
@@ -642,7 +661,7 @@ No application code is written in this phase.
 | Step | Work | Result |
 | --- | --- | --- |
 | 0.1 | The owner approves the wording of the amended policy sentence and decides when it is published relative to Google's data-access review (D-17) | Approved wording and a publication date |
-| 0.2 | The owner and reviewer settle the other items in 1.5, including the limits still marked Proposed in 2.6 | Recorded decisions |
+| 0.2 | The owner and reviewer settle the other items in 1.5, including the access-code format still marked Proposed in 2.6 and the five answers the specification records as pending confirmation | Recorded decisions |
 | 0.3 | Prove the D-06 migration on a populated local database and a disposable remote D1 database: row counts, content, foreign-key check, behaviour when a statement fails, rollback to a Time Travel bookmark | A recorded, repeatable procedure |
 | 0.4 | Design and test the version 1 to version 2 upgrade for recovery copies (D-15) | A recorded approach |
 | 0.5 | Confirm that JSON-LD in the prerendered HTML, and its replacement in the browser, are accepted under the existing hashed content security policy in Chromium, Firefox and WebKit | Recorded result |
@@ -662,7 +681,7 @@ Exit: the artifacts are reviewed and the task list orders tests before the work 
 | --- | --- | --- |
 | 2.1 | Contract 0.3.0 and the shared schemas for categories, the extended read model and the limits. Repoint the four contract loaders | D-07, D-14 |
 | 2.2 | Migration 0004 and the schema definition, with the populated-data migration test | D-05, D-06 |
-| 2.3 | The categories service. Move gallery, clients, templates, seeds and performance fixtures from fixed tags and shoot types to categories | FR-011 groundwork |
+| 2.3 | The categories service. Move gallery, clients, templates, seeds and performance fixtures from fixed tags and shoot types to categories. A General photo becomes a photo with no category | FR-010, FR-011 groundwork |
 | 2.4 | Backup and restore: table lists, the deleted-client filter, the transient list, format version 2 and the upgrade | D-04, D-15, QR-005 |
 | 2.5 | Privacy tooling: the sanitizer and artifact gate patterns, and a test helper that reads synthetic mail | QR-003 |
 | 2.6 | Web plumbing: private handling for `/s/*`, `robots.txt`, headers, and the prerender, sitemap and metadata entries for `/portfolio` | QR-003, FR-013 groundwork |
@@ -674,7 +693,7 @@ Exit: the existing 001 suites pass on the new schema with no change a visitor ca
 | Step | Work |
 | --- | --- |
 | 3.1 | Owner API: save details, share and revoke idempotently, close the link on a recipient change, return the same link while shared. While session sharing is off, refuse to turn sharing on with `session_sharing_off` before a link is created (D-16). Authorization tests |
-| 3.2 | Client API: view, request a code, verify and forget. The uniform unavailable response. The code request: one response for every caller, the address never returned, the email outcomes, the redacted history record and the request limits. Wrong, used and expired codes, with the clock moved past 15 minutes and past 30 days. A code or remembered access from another link. Rate limits. The marker-text check for owner-only data. Client deletion. Restore. Session sharing off: every operation is unavailable, including for a link shared earlier and a remembered browser, and no code is created or sent. Access resumes when it is turned on again |
+| 3.2 | Client API: view, request a code, verify and forget. The uniform unavailable response. The code request: one response for every caller, the address never returned, the email outcomes, the redacted history record and the request limits. Wrong, used and expired codes, with the clock moved past 15 minutes and past 30 days. A code or remembered access from another link. Rate limits, including 10 wrong codes for a link: a correct code is then refused until the 10 minutes have passed, and works afterwards if it has not expired. Forgetting one browser, with other remembered browsers and the link still working. The marker-text check for owner-only data. Client deletion. Restore. Session sharing off: every operation is unavailable, including for a link shared earlier and a remembered browser, and no code is created or sent. Access resumes when it is turned on again |
 | 3.3 | The session-details panel on the client record, including its explanation while session sharing is off |
 | 3.4 | The client page: its states, requesting a code and requesting another, paste and autofill, retry, forgetting the browser, and the response headers |
 | 3.5 | End-to-end: the two-client exercise from the specification on mobile and desktop, with an accessibility scan and keyboard pass |
@@ -700,7 +719,7 @@ Exit: FR-005 to FR-008 are covered. The live mailbox check for SC-002 is a relea
 | Step | Work |
 | --- | --- |
 | 5.1 | The read model and Home against seeded content: hero, introduction, service area, Portfolio link, testimonials, footer social links, and sections omitted when empty |
-| 5.2 | The Portfolio page: filter, return to all photos, the empty category, the empty collection, a single photo, and an image that fails to load |
+| 5.2 | The Portfolio page: filter, return to all photos, the empty category, the empty collection, a single photo, General photos under all photos only, and an image that fails to load |
 | 5.3 | Metadata: a distinct shipped title and description in each page's source, saved descriptions applied in the browser, canonical addresses, sitemap and `robots.txt`. Structured business information: JSON-LD in the prerendered HTML, checked in the raw response without running scripts, validated, compared with the visible content, and replaced in the browser when owner content differs from the defaults |
 | 5.4 | End-to-end and the performance profile for the populated Portfolio |
 
@@ -710,7 +729,7 @@ Exit: FR-009, FR-010 and the visitor side of FR-012 and FR-013 are covered. The 
 
 | Step | Work |
 | --- | --- |
-| 6.1 | Categories: the API and editor for add, rename, reorder, blocked removal, and withdrawing and re-offering an entry. The selectors in gallery tagging, client records and the inquiry form |
+| 6.1 | Categories: the API and editor for add, rename, reorder, blocked removal, and withdrawing and re-offering an entry. The selectors in gallery tagging, client records and the inquiry form, including the General choice when a photo is saved or re-tagged |
 | 6.2 | The testimonials editor, including the permission confirmation for a new or changed quotation or attribution |
 | 6.3 | The Home and search editor (hero choice, introduction, service area, page descriptions) and the social links editor |
 | 6.4 | Failure behaviour: a failed save keeps the publication and the draft. The 60-second publication check for each editor |
@@ -726,7 +745,7 @@ Exit: FR-011 to FR-014 are covered.
 - Manual keyboard and screen-reader review of the new journeys (SC-005).
 - The performance profile for the populated Portfolio and the verified session page, and the API latency profile with the new operations.
 - Security headers, the artifact privacy gate, and the marker-text and marker-value checks.
-- The recovery rehearsal: delete a client, restore an older copy, confirm the link stays closed, and restore a version 1 copy.
+- The recovery rehearsal: delete a client, restore an older copy, confirm the link stays closed, and restore a version 1 copy. After that restore, photos keep their tags, clients keep their session types, and content added in V1 is at its shipped default or empty state (QR-005).
 - A private deployed rehearsal for front Worker CPU.
 - The policy audit against the full published text at each release (SC-006).
 - For a release with session sharing off, verification on the deployed target that sharing is refused with `session_sharing_off`, that session links are unavailable and that no access-code email is sent. This is a task of its own, and it must be closed for the policy task to stay open (D-17).

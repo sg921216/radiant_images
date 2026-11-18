@@ -15,7 +15,7 @@
 
 ## Requirement Completeness
 
-- [x] No unresolved clarification markers remain
+- [ ] No unresolved clarification markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic
