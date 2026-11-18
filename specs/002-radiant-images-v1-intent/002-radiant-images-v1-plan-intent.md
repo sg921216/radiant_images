@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-17
 
-**Revised**: 2026-11-18, after all twenty-two clarifications recorded in the specification on that date. The owner has confirmed the five answers that were first recorded as defaults (1.5 item 8).
+**Revised**: 2026-11-18, after all twenty-seven clarifications recorded in the specification on that date. The owner has confirmed the five answers that were first recorded as defaults (1.5 item 8).
 
 **Status**: Draft for human review. This is the input to `/speckit.plan`. It authorizes no implementation.
 
@@ -16,7 +16,7 @@
 
 | Source | How it is used |
 | --- | --- |
-| [Feature specification](./spec.md) | Governs. Includes the owner clarification of 2026-11-17 that a client must verify their identity after opening the link, and the twenty-two clarifications of 2026-11-18. |
+| [Feature specification](./spec.md) | Governs. Includes the owner clarification of 2026-11-17 that a client must verify their identity after opening the link, and the twenty-seven clarifications of 2026-11-18. |
 | [V1 intent](./002-radiant-images-v1-intent.md) | Scope, the status of 001, and the open questions. The copy in `intent/` is byte-identical. |
 | [Owner requirements PDF](<../../intent/photography_website_requirements_for_santi (1).pdf>) | The original Version 1 requirements. Overridden where the owner later decided otherwise. |
 | [MVP technical specification](../../intent/Radiant-Images-MVP-Technical-Feature-Specification.md) and [website brief](../../intent/radiant-images-website-brief.md) | Background for what 001 built. |
@@ -38,7 +38,7 @@ Every label describes a design decision in this draft. None of them means that a
 
 | Area | Built in 001 | Added by this plan | Specification |
 | --- | --- | --- | --- |
-| Client session details | Session type, date and notes exist only on the owner's client record | A private page where the client requests an emailed code, verifies, and reads their first name, session type, date and Rebekah's message. Owner controls for the message, the recipient and sharing | Story 1, FR-001 to FR-004 |
+| Client session details | Session type, date and notes exist only on the owner's client record | A private page where the client requests an emailed code, verifies, and reads their first name, session type, date and Rebekah's message. Owner controls for the message, the verification address and sharing | Story 1, FR-001 to FR-004 |
 | Inquiry | A 14-field form with CAPTCHA, email-only delivery and a two-minute duplicate guard | Due date, preferred timeframe and children's details. Session type chosen from owner-managed types | Story 2, FR-005 to FR-008 |
 | Public site | Home with decorative artwork and a gallery, three service pages, About, FAQ, Contact | Hero photograph, service area, a Portfolio page with a category filter, testimonials, social links, a description per page, structured business information | Story 3, FR-009, FR-010, FR-012, FR-013 |
 | Owner administration | Pages and FAQ, pricing, gallery, banners, settings, templates, checklist, questionnaire, clients | Categories and session types, testimonials, Home and search content, social links | Story 4, FR-011 to FR-014 |
@@ -79,15 +79,16 @@ The 001 architecture stays as it is:
 - All work fits inside `apps/web`, `apps/api` and `packages/shared`. No new Worker, Durable Object class, binding, external service or third-party script is introduced.
 - Why: the constitution requires a documented need for any new service. The usage target of $0 and the provider list in the privacy policy both continue to hold.
 
-**D-02. A client proves their identity with a one-time access code that they request from the opened link. The code is emailed to the client's own address.** (Decided: who requests it, the lifetimes and that a new code replaces the earlier one, FR-002. Decided: the address confirmation each time sharing is turned on, FR-001. Selected: an emailed code)
+**D-02. A client proves their identity with a one-time access code that they request from the opened link. The code is emailed to the client's own address.** (Decided: who requests it, the lifetimes, that a new code replaces the earlier one, that the proof is an emailed 8-character code and what Rebekah sees of it, FR-002. Decided: the verification address and the address confirmation each time sharing is turned on, FR-001)
 
-- What: a share is bound to one verification address. That is the client's email on file, or a different address Rebekah enters when the address on file is shared with another person. Each time she turns sharing on, she confirms the address belongs to that client alone. Admin tells her when another client record has the same address, and does not block sharing for that reason (FR-001). The person who opens the link selects **Email me a code**. The application emails a code to the verification address and never shows that address. The client enters the code within 15 minutes, and that browser is then remembered for that link for 30 days. A new code replaces the earlier one, so only the most recent code for a link works. The client can end that remembered access from the summary page (FR-002).
-- Why an emailed code: FR-002 requires proof of the identity bound to the record. It rules out the link alone, typed details and another person's verification. The specification defines that identity as an individual email address, and only something delivered to that address proves control of it.
+- What: a share is bound to one verification address. That is the email on the client record, unless Rebekah enters a separate verification address for that summary, for example when the address on the record is shared with another person. A separate verification address is used only for access-code messages. Her other client email still goes to the email on the client record. Each time she turns sharing on, she confirms the verification address belongs to that client alone. Admin tells her when another client record uses the same address, and does not block sharing for that reason (FR-001). The person who opens the link selects **Email me a code**. The application emails an 8-character code to the verification address and never shows that address. The client enters the code within 15 minutes, and that browser is then remembered for that link for 30 days. A new code replaces the earlier one, so only the most recent code for a link works. The client can end that remembered access from the summary page (FR-002).
+- What Rebekah sees: each access-code message sent is listed in the client's email history, like her other client email, with the code left out. Admin shows no other verification activity, such as whether a code was used or how many browsers are remembered (FR-002).
+- Why an emailed code: FR-002 requires proof of the identity bound to the record, and since the clarification of 2026-11-18 it names an emailed 8-character code as that proof. It rules out the link alone, typed details and another person's verification. The specification defines that identity as an individual email address, and only something delivered to that address proves control of it.
 - Why the client requests it: the specification's clarification of 2026-11-18 requires it (FR-002). A client can verify on another device, or after the 30 days end, without waiting for Rebekah. A code that is used straight away can also expire within minutes.
 - A code is sent only when the person selects the button. Opening the link sends nothing, so link previews and prefetching cannot trigger email.
 - Cost:
   - The published policy says the Gmail connection forwards inquiries and sends owner-initiated client messages and questionnaire invitations. A code the client requests is none of these, so that sentence is amended before session sharing is turned on (D-17).
-  - The API gains an operation that sends email without sign-in. Anyone holding the link can cause a code to be sent to the client, although they cannot read it. Such a request also ends a code the client has not used yet, and the client can request another (specification edge cases). The limits in 2.6 bound how many are sent. Turning sharing off stops them, and sharing again issues a new link.
+  - The API gains an operation that sends email without sign-in. Anyone holding the link can cause a code to be sent to the client, although they cannot read it. Such a request also ends a code the client has not used yet, and the client can request another (specification edge cases). The limits in 2.6 bound how many are sent, and each one is listed in the client's email history, where Rebekah can see it. Turning sharing off stops them, and sharing again issues a new link.
 - Rejected:
   - Google sign-in for clients. The policy says Google sign-in is for the business owner. It would also exclude clients without a Google address.
   - Asking for a name, email address or session date. FR-002 says typed details are insufficient.
@@ -137,7 +138,7 @@ The 001 architecture stays as it is:
 
 **D-09. The hero photograph is one of the published portfolio photos.** (Decided, FR-009)
 
-- What: Home content stores a reference to a portfolio photo. With no hero selected, Home shows the existing decorative artwork. The hero is not repeated in the Home gallery. The photo chosen as hero cannot be deleted until another is chosen.
+- What: Home content stores a reference to a portfolio photo. With no hero selected, Home shows the existing decorative artwork. The hero is not repeated in the Home gallery. Rebekah can clear the hero, which returns Home to the decorative artwork. The photo chosen as hero cannot be deleted until she chooses another or clears the hero (FR-009).
 - Why: a portfolio photo has already passed validation, metadata removal, the alternative-text requirement and the publication-permission rule. No second upload path is needed.
 - The shared `HomeIntro` component and the homepage in `routes/branding.tsx` are not modified, because the standalone informational homepage must stay as it is (QR-006). The application Home gets its own hero component.
 
@@ -176,7 +177,7 @@ The 001 architecture stays as it is:
 - Why: restore currently rejects a copy whose tables or columns differ from the live schema. Without an upgrade step, every copy taken before the migration becomes unusable, which opens a gap in the 28-day restore window. QR-005 requires a copy made before the release to stay restorable until its 28-day cutoff.
 - What: restore accepts version 1 and maps tags and shoot types to the seeded categories, so each photo keeps its tag and each client keeps its session type. A General photo keeps no category. The tables added in V1 return to their shipped default or empty state: `categories` holds the three seeded rows, `site_content` holds the shipped defaults, and `testimonials` and `client_session_details` are empty (QR-005).
 
-**D-16. One coordinated cutover: migration, then API, then web. Session sharing ships switched off and is turned on separately.** (Decided: the rest of V1 can be released with session sharing off, what off covers and what resumes when it is turned on, QR-006. Selected: the cutover order and the switch)
+**D-16. One coordinated cutover: migration, then API, then web. Session sharing ships switched off and is turned on separately.** (Decided: the rest of V1 can be released with session sharing off, what off covers, what must be in place before it is turned on and what resumes when it is, QR-006 and SC-001. Selected: the cutover order and the switch. Proposed: where the live delivery checks run)
 
 - Why one cutover: the previous API cannot run on the migrated schema, and the previous web build cannot parse the extended read model. The existing API deployment job already applies migrations immediately before deploying.
 - The application is not yet public, so no visitor is affected today. If it is public by release time, the cutover runs in an announced maintenance window.
@@ -185,23 +186,24 @@ The 001 architecture stays as it is:
 - For clients while it is off: every client-session operation returns the same `not_available` response as an unknown link. This covers a link Rebekah shared earlier and a browser that is already remembered. The check runs first, so no access code is created or emailed. The response stays neutral and does not say that session sharing is off (specification edge cases).
 - Turning it off suspends access and deletes nothing. The client-facing message is kept. A summary that Rebekah left shared works again with the same link when session sharing is turned on, and so does a remembered browser that has not expired. The 30 days keep running while session sharing is off (QR-006, specification edge cases).
 - Why a switch: QR-006 lets Stories 2 to 4 be released before the amended policy is published. Google's review of the current policy text then cannot hold back the inquiry, public-site and owner-update work.
-- Turning it on is an API deployment with the variable set. It needs no migration and no new web build. It happens only after the amended policy is live (D-17).
+- Turning it on is an API deployment with the variable set. It needs no migration and no new web build. It happens only after the amended policy is live (D-17) and the access-code delivery evidence is recorded (SC-001).
+- Delivery evidence: before session sharing is turned on, at least 10 predeclared live access-code requests are made, and every one must be received at its verification address within 5 minutes. Rejected and uncertain sends are assessed separately (SC-001). A task in the 002 task list records the evidence. Like the policy task (D-17), it may remain open at a release only while session sharing is off and the off behaviour has been verified for that release. The checks run on the private target with the switch on, before the application is opened to the public (Proposed, item 9 in 1.5).
 
 **D-17. The policy's Gmail-use sentence is amended, and the amended policy is published before session sharing is turned on.** (Decided: the amendment, what waits for it and when it is published, QR-006)
 
 - What: the `PrivacyPolicy` component in `apps/web/app/routes/branding.tsx` changes in two places. The sentence that says what `gmail.send` is used for gains verification codes that a client requests for their own shared session link. The "Last updated" date changes. The rest of the policy and the informational homepage stay as they are, and the Gmail permissions requested do not change.
 - Why: a code the client requests is not an owner-initiated message, so the current sentence would be inaccurate once a client can request a code (D-02).
 - How it is published: the change is its own pull request. A push to `main` that touches `branding.tsx` starts the existing branding workflow, which tests, publishes and then verifies the public site. Keeping the change separate means its publication date does not depend on the rest of this feature.
-- Order: session sharing is turned on only after the amended policy is live (D-16). A task in the 002 task list records that it is. That task may remain open at a release only while session sharing is off and the off behaviour has been verified for that release. Policy approval and publication remain a prerequisite for turning session sharing on. Every other release gate still applies: the release gate allows no other open task, and verifying the off behaviour is one of those tasks.
+- Order: session sharing is turned on only after the amended policy is live (D-16). A task in the 002 task list records that it is. That task may remain open at a release only while session sharing is off and the off behaviour has been verified for that release. Policy approval and publication remain a prerequisite for turning session sharing on. The delivery-evidence task follows the same rule (D-16). Every other release gate still applies: the release gate allows no other open task, and verifying the off behaviour is one of those tasks.
 - Owner input: Rebekah approves the final wording. The amended text is published as soon as she approves it (QR-006).
 - Google's review: the data-access review is in progress against the current text. If it is still open when the amended text is published, the review is told about the added use, and a task in the 002 task list records that it was. Turning session sharing on does not wait for the review's outcome on the amended wording (QR-006). 001 task T066 still gates launch as before.
 
 ### 1.3 How a client reaches their session details
 
-1. Rebekah opens the client record, writes the client-facing message and checks the verification address. Admin tells her when another client record has the same address.
+1. Rebekah opens the client record, writes the client-facing message and checks the verification address. It is the email on the client record unless she enters a separate verification address (FR-001). Admin tells her when another client record uses the same address.
 2. She turns sharing on, confirming each time that the address belongs to that client alone (FR-001). Admin shows the private link. She copies it and sends it herself.
 3. The client opens the link. The page shows no client information and offers to email an access code. Opening the page sends nothing.
-4. The client selects **Email me a code**. The API checks that the summary is shared and that the request limits allow another code. It then emails a code to the verification address through the existing Gmail connection and records the send in the client's email history with the code omitted. The new code replaces any earlier one for the link (FR-002). The page confirms the request in the same words for everyone and never shows the address.
+4. The client selects **Email me a code**. The API checks that the summary is shared and that the request limits allow another code. It then emails a code to the verification address through the existing Gmail connection and records the send in the client's email history with the code omitted. That entry is the only verification activity Admin shows. The new code replaces any earlier one for the link (FR-002). The page confirms the request in the same words for everyone and never shows the address.
 5. The client types or pastes the code within 15 minutes. The API checks that the summary is shared, that the code is the most recent one for this link and is unused and unexpired, and that the verification address has not changed since sharing.
 6. On success the page shows the first name, session type, session date and message. The browser keeps a remembered-access value for this link only, for 30 days.
 7. Every later load sends the link and that value. The API checks the sharing state again each time, so an edit appears on the next load and revocation takes effect on the next request.
@@ -213,7 +215,7 @@ The 001 architecture stays as it is:
 | Shared, and the browser is not yet verified or the client ended remembered access in it | The offer to email a code, then the code field. No client information |
 | Shared, browser verified | The four summary fields. A missing date or empty message omits that line |
 | Not shared, unknown or altered link, deleted client, after a restore, or while session sharing is off (D-16) | "This page is not available." The response is identical in every case |
-| Verification address changed | Not available, until Rebekah shares again and the new recipient verifies |
+| Verification address changed: a separate address entered, changed or removed, or the client's email changed while no separate address is entered | Not available, until Rebekah shares again and the new recipient verifies. Changing the client's email while a separate address is entered closes nothing |
 | A code that is wrong, already used, more than 15 minutes old or replaced by a newer code | One identical refusal. The client can request a new code |
 | A request limit is reached, including 10 wrong codes for the link within 10 minutes | A message to wait. Nothing about the client. After 10 wrong codes a correct code is refused as well, until the 10 minutes have passed. The code works afterwards if it has not expired or been replaced (FR-004) |
 | The code email was not sent, or its outcome is unknown | The page says so, and the client can request another code. Nothing is resent automatically |
@@ -225,7 +227,7 @@ The 001 architecture stays as it is:
 
 | Principle | Status | Evidence or open item |
 | --- | --- | --- |
-| I. Verifiable business value | Pass | Four prioritized stories, each independently testable. No booking, payment or client-account capability |
+| I. Verifiable business value | Pass | Four prioritized stories, each independently testable. No booking, payment or client-account capability. Mailbox receipt is checked separately from provider acceptance, for inquiries (SC-002) and for access-code messages (SC-001) |
 | II. React and Workers with explicit boundaries | Pass | D-01. Handlers, services and persistence stay separate. The web Worker keeps no domain logic (D-10) |
 | III. Test-driven development | Pass | Section 5 puts tests and observed failures before dependent implementation |
 | IV. End-to-end verification | Pass | New journeys run on the real local stack. Only Gmail, Turnstile and Google use test adapters |
@@ -265,20 +267,29 @@ Four more answers were recorded in the specification on the same date:
 - The amended policy is published as soon as Rebekah approves the wording. If Google's review is still open then, the review is told about the added use. Turning session sharing on does not wait for Google's outcome (D-17). Item 1 below is resolved.
 - When session sharing is turned on again, a summary Rebekah left shared and a remembered browser that has not expired work again (D-16).
 
+The last five answers were recorded in the specification on the same date:
+
+- The verification address is the email on the client record unless Rebekah enters a separate verification address, and changing whichever is in use closes sharing (D-02, 2.1, 2.3). This plan had already made that choice. It is now Decided.
+- Each access-code message is listed in the client's email history with the code left out, and Admin shows no other verification activity (D-02, 2.3). The owner view of a share no longer returns when a code was last requested, its status or the number of remembered browsers.
+- Before session sharing is turned on, every one of at least 10 predeclared live access-code requests must be received within 5 minutes (D-16, 3.8, phase 7). Item 9 below is new.
+- The access code has 8 characters of letters and digits (2.6). Item 2 below is resolved.
+- Rebekah can clear the hero, which returns Home to the decorative artwork and lets that photo be deleted (D-09, 2.3).
+
 | # | Decision | Default in this plan | If decided otherwise | Decided by |
 | --- | --- | --- | --- | --- |
 | 1 | When the amended policy is published (D-17) | Resolved on 2026-11-18. It is published as soon as Rebekah approves the wording. If Google's review is still open then, the review is told about the added use and that is recorded. Turning session sharing on does not wait for Google's outcome (QR-006) | Not applicable. Waiting for Google's review to finish against the current text first is no longer an option | Owner |
-| 2 | The access-code format still marked Proposed in section 2.6. That a new code replaces the previous one was decided on 2026-11-18 (FR-002) | As listed | The code field and code handling change | Owner |
+| 2 | The access-code format (2.6) | Resolved on 2026-11-18. The code has 8 characters of letters and digits. Either letter case is accepted, and characters that are easily confused are not used (FR-002). The 32-character set stays a choice of this plan | Not applicable. A 6-digit number is no longer an option | Owner |
 | 3 | Structured business information for readers that do not run page scripts (D-10) | Resolved on 2026-11-18. It ships as JSON-LD in the initial HTML, generated at build time from approved business details (FR-013) | Not applicable. The earlier default, generated in the browser only, is withdrawn | Owner |
 | 4 | Recovery copies taken before the migration (D-15) | Resolved on 2026-11-18. A copy made before the release stays restorable until its 28-day cutoff and is upgraded on restore (QR-005) | Not applicable. Accepting that older copies cannot be restored is no longer an option | Owner |
 | 5 | Policy reading for the new content | The summary is disclosed only to the verified client it belongs to. Testimonials are published only after Rebekah confirms the client's approval in Admin (FR-012). Apart from the D-17 sentence, the policy text does not change | If the owner wants the policy to describe either, that is a further policy change outside this feature | Owner |
 | 6 | A mailbox link in Admin, and a Pixieset link on the client page | Not included. The specification does not ask for them | Each is a small addition | Owner |
 | 7 | Pixieset plan coverage | Unverified, and outside this application | None for this plan | Owner |
 | 8 | Confirmation of the five answers that the specification first recorded as defaults: recovery copies made before the release (D-15), the limit on wrong codes for one link (2.6), the General tag (D-05), the text formats (2.6) and ending remembered access in a browser (2.3) | Resolved on 2026-11-18. The owner confirmed all five as recorded | Not applicable. No decision is revised | Owner |
+| 9 | Where the live access-code checks for SC-001 run (D-16) | On the private target with the switch on, before the application is opened to the public. They use synthetic client records, designated test mailboxes and a predeclared ledger, as the 001 live inquiry runs did | If the application is already public when the checks are due, they need a deployment with the switch on that no client can reach. That is a second private deployment, which D-01 does not include | Owner and reviewer |
 
 ### 1.6 Deliberately not built
 
-An inquiry list or mailbox access. An in-application client gallery. Client accounts or client sign-in. Automatic expiry or reminders for session links. A session-link placeholder in email templates. Any client-triggered email other than the access code. Social widgets, analytics or any new third-party script. A new service page, pricing section or header link for an added session type. Additional administrators.
+An inquiry list or mailbox access. An in-application client gallery. Client accounts or client sign-in. Automatic expiry or reminders for session links. A session-link placeholder in email templates. Any client-triggered email other than the access code. A view of verification activity in Admin beyond the access-code entries in email history. Social widgets, analytics or any new third-party script. A new service page, pricing section or header link for an added session type. Additional administrators.
 
 ---
 
@@ -291,23 +302,24 @@ An inquiry list or mailbox access. An in-application client gallery. Client acco
 | `categories` | New | `id`. `name`, 1 to 40 characters, unique ignoring case. `sort_order`, unique. `show_in_portfolio`. `offer_for_inquiries`. Either flag or both can be off on an entry Rebekah added, which withdraws it from that use without removing it. Up to 20 rows. `service_key` is empty or one of `maternity`, `newborn`, `family`; it is unique and never changes. Seeded with the three linked rows, both flags on. A linked row cannot be removed or have a flag turned off | Yes | Not applicable |
 | `gallery_images` | Changed | `tag` is replaced by `category_id`, an optional reference to `categories` with deletion restricted. Empty means General, which Rebekah can still choose when she saves or re-tags a photo (FR-010). Order, alternative text and dimensions are unchanged | Yes | Not applicable |
 | `clients` | Changed | `shoot_type` is replaced by `session_type_id`, a required reference to `categories` with deletion restricted | Yes | The record itself |
-| `client_session_details` | New | `client_id` (primary key). `client_message`, plain text up to 2,000 characters. `recipient_email`, an optional override of the client's email. `updated_at` | Yes | Yes |
+| `client_session_details` | New | `client_id` (primary key). `client_message`, plain text up to 2,000 characters. `recipient_email`, an optional separate verification address. It must be a valid email address and is used only for access-code messages (FR-001). `updated_at` | Yes | Yes |
 | `client_session_links` | New | `id`. `client_id`, unique. `token_hash`. `recipient_hash`, a keyed hash of the verification address at the time of sharing. `created_at`. A row exists only while the summary is shared | No | Yes |
 | `client_session_codes` | New | `link_id` (primary key, so a new code replaces the previous one, FR-002). `code_hash`, keyed. `requested_at`. `expires_at`, 15 minutes after the request. `used_at` | No | Yes |
 | `client_session_grants` | New | `grant_hash` (primary key). `link_id`. `created_at`. `expires_at`. One row per remembered browser | No | Yes |
 | `testimonials` | New | `id`. `quote`, 1 to 600 characters of plain text. `attribution`, 1 to 80 characters of plain text. `sort_order`, unique. `permission_confirmed_at`, required, and set again when the quote or attribution changes. No reference to a client record. Up to 12 rows | Yes | Not applicable |
-| `site_content` | New, single row | `hero_image_id`, an optional reference to `gallery_images` with deletion restricted. `home_intro_md`, safe Markdown. `service_area`, plain text. `social_links`, a JSON list with plain-text labels. `page_descriptions`, a JSON object keyed by page. `updated_at` | Yes | Not applicable |
+| `site_content` | New, single row | `hero_image_id`, an optional reference to `gallery_images` with deletion restricted. Rebekah can clear it (FR-009). `home_intro_md`, safe Markdown. `service_area`, plain text. `social_links`, a JSON list with plain-text labels. `page_descriptions`, a JSON object keyed by page. `updated_at` | Yes | Not applicable |
 
-Unchanged: `pricing_packages` (still keyed by the three service keys), `page_content`, `site_config`, `faq_entries`, `banners`, the questionnaire tables, `client_emails`, `inquiry_dedupe`, and `sessions`. `rate_limit_windows` gains group names only. `audit_events` gains action names only. There is still no table for inquiry content.
+Unchanged: `pricing_packages` (still keyed by the three service keys), `page_content`, `site_config`, `faq_entries`, `banners`, the questionnaire tables, `client_emails`, `inquiry_dedupe`, and `sessions`. `rate_limit_windows` gains group names only. `audit_events` gains action names only. `client_emails` keeps its columns: an access-code send adds a row with no template and no questionnaire invitation (FR-002). There is still no table for inquiry content.
 
 Rules that follow from the model:
 
-- The verification address is the override when present, otherwise the client's email. Changing it by either route deletes the link in the same transaction, which closes access.
+- The verification address is the separate address when one is entered, otherwise the client's email (FR-001). Entering, changing or removing the separate address deletes the link in the same transaction, which closes access. So does changing the client's email while no separate address is entered. Changing the client's email while a separate address is entered deletes nothing (specification edge cases).
 - Codes and remembered browsers belong to a link. Turning sharing off deletes the link, and they are removed with it. Ending remembered access in one browser removes that browser's entry only (FR-002).
 - The summary is read at request time from the client record, the category name and the client-facing message. No copy of it is stored.
 - Removing a category is refused while a photo, a client, a service page or pricing refers to it. The database restricts the deletion as a second safeguard.
 - A category with the Portfolio flag off cannot be newly chosen as a photo's tag. One with the inquiries flag off cannot be newly chosen as an inquiry type or a client's shoot type. A photo or client record that already refers to it keeps it and can still be saved.
 - A photo may have no category, which is General. Rebekah can choose General when she saves or re-tags any photo, and General is never a Portfolio filter (FR-010).
+- The hero reference can be cleared. A photo cannot be deleted while it is the hero, and can be once Rebekah chooses another hero or clears it (FR-009).
 - A testimonial does not refer to a client record. Deleting a client leaves it published until Rebekah removes it (QR-005).
 
 Lifecycle additions:
@@ -325,8 +337,8 @@ Lifecycle additions:
 | Inquiry | `sessionTypeId` replaces the fixed shoot type. New optional `dueDate`, `preferredTimeframe`, `childrenParticipating` and `childrenDetails`. Applicability is enforced as in D-12 |
 | Client | `sessionTypeId` replaces the fixed shoot type |
 | Gallery upload and edit | `categoryId` replaces the fixed tag. It is optional, and empty means General (FR-010) |
-| Session share | New. Owner view of the share, the details save, the share switch, the client summary, and the four client requests |
-| Testimonial, Home content, social links, page descriptions | New. The Home introduction is safe Markdown. Quotations, attributions, the service area and social labels are plain text (FR-012, FR-013) |
+| Session share | New. Owner view of the share, which carries no verification activity (FR-002). The details save, with an optional separate verification address (FR-001). The share switch, the client summary, and the four client requests |
+| Testimonial, Home content, social links, page descriptions | New. The hero is optional and can be cleared (FR-009). The Home introduction is safe Markdown. Quotations, attributions, the service area and social labels are plain text (FR-012, FR-013) |
 | Template helpers | The questionnaire-link check becomes a private-link check that also covers `/s/`. The `{{shootType}}` placeholder expands to the category name |
 | Constants | The three service keys remain for service pages and pricing. The gallery tag list is removed. The limits in 2.6 are added |
 
@@ -353,19 +365,19 @@ After 10 wrong codes for one link within 10 minutes, `verify` returns 429 `rate_
 
 While session sharing is off (D-16), all four operations return 404 `not_available`, including for a link that was shared earlier and a browser that is remembered. The check runs first, so no access code is created or emailed.
 
-The code request is the only client operation that sends email. Each call sends at most one message, and nothing is resent automatically. If Gmail accepts the message but its history record cannot be saved, the client still receives 202, because the code has been delivered. The failure is recorded for the health signal.
+The code request is the only client operation that sends email. Each call sends at most one message, and nothing is resent automatically. If Gmail accepts the message but its history record cannot be saved, the client still receives 202, because the code has been delivered. The failure is recorded for the health signal, so the missing email-history entry (FR-002) can be reconciled as for an owner-initiated send.
 
 **Owner (bearer session; 401 without one, 403 for a non-owner)**
 
 | Operation | Purpose | Notable outcomes |
 | --- | --- | --- |
-| `GET /admin/clients/{id}/session-share` | The message, the verification address and whether it is an override, how many other client records use that address, whether session sharing is on for the release, the sharing state, the link while shared, when a code was last requested and its status (none, pending, used, expired), and the number of remembered browsers | 404 for an unknown client |
-| `PUT /admin/clients/{id}/session-details` | Save the client-facing message and the optional address override | 400 with field errors. A changed verification address closes the active link, and the response says so |
+| `GET /admin/clients/{id}/session-share` | The message, the verification address and whether it is a separate address, how many other client records use that address, whether session sharing is on for the release, the sharing state, and the link while shared. It returns no verification activity: nothing about when a code was requested or used, or how many browsers are remembered (FR-002) | 404 for an unknown client |
+| `PUT /admin/clients/{id}/session-details` | Save the client-facing message and the optional separate verification address (FR-001) | 400 with field errors, including a separate address that is not a valid email address. Entering, changing or removing the separate address closes the active link, and the response says so |
 | `PUT /admin/clients/{id}/session-share` | Turn sharing on, which requires the "address belongs to this client alone" confirmation each time (FR-001), or off | 400 when the confirmation is missing, with nothing shared. Repeating either request has the same effect as making it once. Turning sharing on after it was off returns a new link. While session sharing is off (D-16), turning sharing on returns 409 `session_sharing_off` before a link is created or anything else changes |
 | `GET /admin/categories`, `PUT /admin/categories` | Read and save the complete category list. Turning a flag off withdraws an entry from that use without removing it | 400 with field errors, including a blank or duplicate name, more than 20 entries, and a flag turned off on a linked entry. 409 `category_in_use` naming each blocked entry and what uses it, with nothing changed |
 | `GET /admin/testimonials`, `PUT /admin/testimonials` | Read and save the complete, ordered list. A new entry, or one whose quote or attribution has changed, must carry a fresh permission confirmation | 400 with field errors, including a missing confirmation, with nothing published |
 | `GET /admin/site-content` | Home content, page descriptions and social links for the editors | None beyond the common ones |
-| `PUT /admin/home` | Hero photo, introduction and service area | 400 for an unknown photo or text over its limit |
+| `PUT /admin/home` | Hero photo, or none to clear the hero (FR-009), introduction and service area | 400 for an unknown photo or text over its limit |
 | `PUT /admin/page-descriptions` | The description for each marketing page. Empty means the built-in default | 400 for length, or for a description that matches another page's saved or default description |
 | `PUT /admin/social-links` | The complete, ordered list of labelled links | 400 for an address that is not a plain `https` address |
 
@@ -376,8 +388,8 @@ The code request is the only client operation that sends email. Each call sends 
 | `GET /public/bootstrap` | Extended as in D-07 |
 | `POST /inquiries` | Accepts the fields in 2.2. A session type removed or withdrawn since the form opened returns a field error, and nothing is sent |
 | `/admin/gallery` (list, upload, edit) | `categoryId` replaces `tag`. An empty `categoryId` saves the photo as General (FR-010) |
-| `DELETE /admin/gallery/{id}` | 409 `image_in_use` while the photo is the Home hero |
-| `/admin/clients` (list, create, edit, detail) | `sessionTypeId` replaces `shootType`, and the type name is returned. Changing a client's email closes an active link when that email is the verification address |
+| `DELETE /admin/gallery/{id}` | 409 `image_in_use` while the photo is the Home hero. It can be deleted once Rebekah chooses another hero or clears it (FR-009) |
+| `/admin/clients` (list, create, edit, detail) | `sessionTypeId` replaces `shootType`, and the type name is returned. Changing a client's email closes an active link when that email is the verification address, and closes nothing when a separate verification address is entered |
 | `POST /admin/clients/{id}/emails`, `PUT /admin/templates` | Reject any private application link, not only questionnaire links |
 
 Request limits use the existing rate-limit store. The values are in 2.6.
@@ -388,11 +400,11 @@ Request limits use the existing rate-limit store. The values are in 2.6.
 | --- | --- | --- | --- |
 | `/portfolio` | Yes | Indexed, in the sitemap, own title and description | All photos with a filter per category shown in the Portfolio. General photos, and photos in a category withdrawn from the Portfolio, stay under all photos and under no filter. An empty category says so and offers the full collection. A linked category offers its service page and the inquiry action |
 | `/s/:token` | No | `noindex`, `no-store`, `no-referrer`. Excluded from the sitemap and disallowed in `robots.txt` | The client session page. Served through the same private-route handling as `/admin` and `/q/` |
-| `/admin/categories`, `/admin/testimonials`, `/admin/site` | No | Not indexed | The new editors. `/admin/site` holds Home, page descriptions and social links |
+| `/admin/categories`, `/admin/testimonials`, `/admin/site` | No | Not indexed | The new editors. `/admin/site` holds Home, including choosing and clearing the hero, page descriptions and social links |
 | `/` | Yes | Unchanged | Adds the hero, the editable introduction, the service area, a Portfolio link and testimonials |
 | `/maternity`, `/newborn`, `/family` | Yes | Unchanged | Newborn and Family show the service area. Galleries filter by the linked category |
 | `/contact` | Yes | Unchanged | The new inquiry fields |
-| `/admin/clients/:id`, `/admin/gallery`, `/admin` | No | Not indexed | The session-details panel, the category selector with its General choice, and links to the new editors. While session sharing is off, the panel explains that it is not available yet and offers no control to turn it on (D-16) |
+| `/admin/clients/:id`, `/admin/gallery`, `/admin` | No | Not indexed | The session-details panel, the category selector with its General choice, and links to the new editors. The panel has a field for the separate verification address and shows no verification activity. Access-code messages appear in the email history on the same record (FR-001, FR-002). While session sharing is off, the panel explains that it is not available yet and offers no control to turn it on (D-16) |
 | Every public marketing page | Unchanged | Unchanged | Social links in the footer. A section with no entries is not rendered and leaves no space |
 
 The six header links, the questionnaire route and the standalone informational homepage are unchanged. The policy page changes in one sentence (D-17).
@@ -401,7 +413,7 @@ Client page behaviour:
 
 - The page offers **Email me a code** and sends nothing until it is selected. After a request it shows the code field, says that the code works once within 15 minutes, and says when another can be requested. After a further request it tells the client to use the most recent message, because the earlier code no longer works (FR-002). It never shows the address the code was sent to.
 - The access-code field is a single input that accepts paste and browser autofill, so entering the code does not depend on memory or transcription (WCAG 2.2 success criterion 3.3.8).
-- Codes are accepted in either letter case, with or without the separator.
+- A code has 8 characters and is accepted in either letter case (FR-002), with or without the separator.
 - After 10 wrong codes for the link within 10 minutes, the page asks the client to wait and accepts no code until the 10 minutes have passed. It says nothing about the client (FR-004).
 - The remembered-access value is kept in the browser's local storage for that link only. The summary itself is held in memory and never stored.
 - The verified page offers a control that ends remembered access in this browser. It removes the stored value, and the page returns to the offer to email a code. Other remembered browsers and the link are unaffected (FR-002).
@@ -412,19 +424,21 @@ Client page behaviour:
 | Message | Trigger | Content | Stored |
 | --- | --- | --- | --- |
 | Inquiry | A visitor submits the form | The existing fields, the session type name, and each new field that applies | Not stored. Only the short-lived duplicate-check hash remains, as today |
-| Access code | The person who opened a shared link selects **Email me a code** | Fixed wording: the client's first name, the code, that it works once within 15 minutes, and that the message can be ignored if they did not ask for it. It contains no link | In client email history with `[access code omitted]` in place of the code, with the Gmail message identifier |
+| Access code | The person who opened a shared link selects **Email me a code**. It is sent to the verification address (FR-001) | Fixed wording: the client's first name, the 8-character code, that it works once within 15 minutes, and that the message can be ignored if they did not ask for it. It contains no link | In client email history with `[access code omitted]` in place of the code, with the Gmail message identifier (FR-002) |
 
 No other email is added. Nothing is sent on a schedule, and the access code is the only message a client action can trigger.
 
 ### 2.6 Limits
 
-A limit or text format with a requirement as its source is Decided. The request limits for one network (IP) address are **Selected**, because FR-004 leaves the remaining request limits to planning. The access-code format is **Proposed**.
+A limit or text format with a requirement as its source is Decided. The request limits for one network (IP) address are **Selected**, because FR-004 leaves the remaining request limits to planning. The access-code format is Decided by FR-002, and the 32-character set that implements it is **Selected**.
 
 | Item | Limit | Source |
 | --- | --- | --- |
 | Client-facing message | Up to 2,000 characters of plain text. Line breaks are kept, and a web address is shown as text | FR-001, FR-003 |
+| Separate verification address | Optional. A valid email address, used only for access-code messages | FR-001 |
 | Access code | Single use. Valid for 15 minutes | FR-002 |
-| Access-code format | 8 characters from an unambiguous 32-character set | Proposed |
+| Access-code format | 8 characters of letters and digits. Either letter case is accepted, and characters that are easily confused are not used | FR-002 |
+| Access-code character set | 32 unambiguous letters and digits | Selected |
 | Access codes for one link | A new code replaces the previous one, so only the most recent code works | FR-002 |
 | Remembered browser | 30 days, then a new code is needed | FR-002 |
 | Wrong access codes for one link | After 10 in 10 minutes, further attempts for that link are refused until the 10 minutes have passed, including a correct code. The code stays usable until it expires or a newer code is requested | FR-004 |
@@ -463,7 +477,9 @@ A limit or text format with a requirement as its source is Decided. The request 
 - Every new owner operation is authenticated and authorized on the server by the existing `/admin/*` guard. Each is tested without a session, with an expired session and with a non-owner session.
 - The client page discloses nothing before verification. The summary contains only the four fields in 2.2. Tests seed marker text in owner notes, questionnaire answers and email history and assert it never appears in any client-session response.
 - A link, code or remembered-access value for one client grants nothing for another.
-- The code request needs a valid link, sends no more email than the limits in 2.6 allow, and returns the same body to every caller. No response or page contains the verification address.
+- The code request needs a valid link, sends no more email than the limits in 2.6 allow, and returns the same body to every caller. No client-session response or client page contains the verification address.
+- Each access-code message sent is listed in the client's email history with the code omitted. Admin shows no other verification activity. A test asserts that the owner view of a share returns nothing about when a code was requested or used, or how many browsers are remembered (FR-002).
+- A separate verification address receives access-code messages only. Owner-initiated client email and questionnaire invitations still go to the email on the client record (FR-001).
 - Guessing a code is bounded for each link. After 10 wrong codes within 10 minutes, every further attempt is refused until the 10 minutes have passed, and the refusal says nothing about the client (FR-004).
 - Unknown, altered, revoked and deleted links return one identical response, so the response cannot show whether a client exists.
 - Private links, access codes and remembered-access values are absent from logs, audit records, email history, recovery copies and test artifacts. The test-output sanitizer and the artifact privacy gate are extended to cover them.
@@ -481,7 +497,7 @@ A limit or text format with a requirement as its source is Decided. The request 
 | Questionnaire answers and client records are private to authorized business access. Identity may be verified before private information is disclosed | The summary is disclosed only to the verified client it belongs to, only while shared, and only the four fields |
 | Google sign-in is for the authorized business owner. Visitors do not need to connect a Google account | No Google sign-in for clients |
 | `gmail.send` is used to forward inquiries and to send owner-initiated client messages and questionnaire invitations | Amended to add verification codes that a client requests for their own shared session link (D-17). The access code is the only client-triggered email. No scheduled email |
-| Client email history stores the sent subject and body with questionnaire links omitted | Access-code sends are recorded with the code omitted. Private links cannot be put in application email (D-13) |
+| Client email history stores the sent subject and body with questionnaire links omitted | Access-code sends are recorded with the code omitted (FR-002). Private links cannot be put in application email (D-13) |
 | The application does not read inbox messages | No inquiry list and no mailbox access |
 | Cloudflare, Google and Pixieset are the service providers | No new provider. No data is exchanged with Pixieset |
 | Turnstile processes anti-abuse information when the inquiry form is used | No CAPTCHA on the client page |
@@ -523,8 +539,8 @@ A check at each release walks the full published policy text against the deliver
 
 ### 3.7 Observability and audit
 
-- Each new owner action writes an audit record with the actor, action, entity and outcome: sharing on and off, a details save, a recipient change, and saves of categories, testimonials, Home content, page descriptions and social links.
-- Code requests, verification successes, failures and rate-limit refusals on the client page are recorded with sanitized outcome codes only, and never as owner actions.
+- Each new owner action writes an audit record with the actor, action, entity and outcome: sharing on and off, a details save, a verification-address change, and saves of categories, testimonials, Home content, page descriptions and social links.
+- Code requests, verification successes, failures and rate-limit refusals on the client page are recorded with sanitized outcome codes only, and never as owner actions. They are operational records. Admin does not display them, so the access-code entries in email history remain the only verification activity Rebekah sees (FR-002).
 - Audit detail keeps the existing allow-list of a short code, a count and a duration. It never holds message text, addresses, links or codes.
 - The daily health signal gains a failure count for session sharing, access-code delivery and verification, alongside inquiry, sign-in and image publication.
 
@@ -538,7 +554,7 @@ A check at each release walks the full published policy text against the deliver
 | Component tests | The inquiry form's conditional fields, the client page states, the Portfolio filter, the editors |
 | End-to-end on the real local stack | The four story journeys with their failure and recovery paths, on mobile and desktop Chromium for each pull request and on Chromium, Firefox and WebKit nightly and before release |
 | Raw-response checks | Each marketing page fetched without running scripts: the JSON-LD is present and valid, contains no sample or placeholder value, and every value matches the visible content (D-10) |
-| Separate live checks | Mailbox receipt (SC-002), the human cohort (SC-003), the owner walkthrough (SC-004) |
+| Separate live checks | Mailbox receipt of inquiries (SC-002). Mailbox receipt of access-code messages before session sharing is turned on (SC-001, D-16). The human cohort (SC-003) and the owner walkthrough (SC-004) |
 
 Each test uses a fresh browser context, unique data and a controlled clock. Routine runs send no real email. Access codes are read from the existing synthetic mail adapter.
 
@@ -622,7 +638,7 @@ e2e/
 └── worker.ts, adapter.ts, providers.ts, performance-data.ts, fixtures/   ~
 scripts/
 ├── privacy-gates.ts, sanitize-test-output.ts   ~ cover session links, codes, remembered access
-├── prepare-release.ts, release-gate.ts      ~ read the 002 task list as well as 001; session-sharing switch and its policy task (D-16, D-17)
+├── prepare-release.ts, release-gate.ts      ~ read the 002 task list as well as 001; session-sharing switch and its policy and delivery-evidence tasks (D-16, D-17)
 ├── cloudflare-recovery-rehearsal/           ~ new tables
 └── tests/                                   ~ contract path, privacy gates, release gate
 specs/002-radiant-images-v1-intent/
@@ -670,7 +686,7 @@ No application code is written in this phase.
 | Step | Work | Result |
 | --- | --- | --- |
 | 0.1 | The owner approves the wording of the amended policy sentence. Publication follows as soon as it is approved, as its own pull request (D-17, step 3.6) | Approved wording |
-| 0.2 | The owner and reviewer settle the other items in 1.5, including the access-code format still marked Proposed in 2.6 | Recorded decisions |
+| 0.2 | The owner and reviewer settle the items in 1.5 that are still open: 5, 6, 7 and 9 | Recorded decisions |
 | 0.3 | Prove the D-06 migration on a populated local database and a disposable remote D1 database: row counts, content, foreign-key check, behaviour when a statement fails, rollback to a Time Travel bookmark | A recorded, repeatable procedure |
 | 0.4 | Design and test the version 1 to version 2 upgrade for recovery copies (D-15) | A recorded approach |
 | 0.5 | Confirm that JSON-LD in the prerendered HTML, and its replacement in the browser, are accepted under the existing hashed content security policy in Chromium, Firefox and WebKit | Recorded result |
@@ -701,14 +717,14 @@ Exit: the existing 001 suites pass on the new schema with no change a visitor ca
 
 | Step | Work |
 | --- | --- |
-| 3.1 | Owner API: save details, share and revoke idempotently, close the link on a recipient change, return the same link while shared. Refuse to turn sharing on without the address confirmation, with nothing shared, and report when another client record has the same verification address (FR-001). While session sharing is off, refuse to turn sharing on with `session_sharing_off` before a link is created (D-16). Authorization tests |
-| 3.2 | Client API: view, request a code, verify and forget. The uniform unavailable response. The code request: one response for every caller, the address never returned, the email outcomes, the redacted history record and the request limits. Wrong, used, expired and replaced codes, with the clock moved past 15 minutes and past 30 days. A second request ends the first code (FR-002). A code or remembered access from another link. Rate limits, including 10 wrong codes for a link: a correct code is then refused until the 10 minutes have passed, and works afterwards if it has not expired or been replaced. Forgetting one browser, with other remembered browsers and the link still working. The marker-text check for owner-only data. Client deletion. Restore. Session sharing off: every operation is unavailable, including for a link shared earlier and a remembered browser, and no code is created or sent. Access resumes when it is turned on again, for a summary left shared and for a remembered browser that has not expired |
-| 3.3 | The session-details panel on the client record, including the address confirmation each time sharing is turned on, the notice when another client record has the same address, and its explanation while session sharing is off |
+| 3.1 | Owner API: save details, including the optional separate verification address, and reject one that is not a valid email address. Share and revoke idempotently, and return the same link while shared. Close the link when the verification address changes: a separate address entered, changed or removed, or the client's email changed while no separate address is entered. Changing the client's email while a separate address is entered closes nothing. Refuse to turn sharing on without the address confirmation, with nothing shared, and report when another client record uses the same verification address (FR-001). The owner view returns no verification activity (FR-002). While session sharing is off, refuse to turn sharing on with `session_sharing_off` before a link is created (D-16). Authorization tests |
+| 3.2 | Client API: view, request a code, verify and forget. The uniform unavailable response. The code request: one response for every caller, the address never returned, the code sent to the separate verification address when one is entered and to the client's email otherwise (FR-001), the email outcomes, the redacted history record (FR-002) and the request limits. Wrong, used, expired and replaced codes, with the clock moved past 15 minutes and past 30 days. A second request ends the first code (FR-002). A code or remembered access from another link. Rate limits, including 10 wrong codes for a link: a correct code is then refused until the 10 minutes have passed, and works afterwards if it has not expired or been replaced. Forgetting one browser, with other remembered browsers and the link still working. The marker-text check for owner-only data. Client deletion. Restore. Session sharing off: every operation is unavailable, including for a link shared earlier and a remembered browser, and no code is created or sent. Access resumes when it is turned on again, for a summary left shared and for a remembered browser that has not expired |
+| 3.3 | The session-details panel on the client record, including the separate verification address field, the address confirmation each time sharing is turned on, the notice when another client record uses the same address, and its explanation while session sharing is off. The panel shows no verification activity, and access-code messages appear in the client's email history (FR-002) |
 | 3.4 | The client page: its states, requesting a code and requesting another, the prompt to use the most recent message, paste and autofill, retry, forgetting the browser, and the response headers |
 | 3.5 | End-to-end: the two-client exercise from the specification on mobile and desktop, with an accessibility scan and keyboard pass |
 | 3.6 | The policy amendment as its own pull request: the amended sentence and date, with the policy page test extended to check them (D-17). It is merged as soon as Rebekah approves the wording, which can be ahead of the rest of this phase. If Google's data-access review is still open when it is published, the review is told about the added use and that is recorded |
 
-Exit: every SC-001 case passes locally. FR-001 to FR-004 are covered.
+Exit: every SC-001 disclosure case passes locally. FR-001 to FR-004 are covered. The live mailbox check for SC-001 is a release activity in phase 7, before session sharing is turned on.
 
 ### 5.6 Phase 4: Story 2, inquiry detail (P1)
 
@@ -727,7 +743,7 @@ Exit: FR-005 to FR-008 are covered. The live mailbox check for SC-002 is a relea
 
 | Step | Work |
 | --- | --- |
-| 5.1 | The read model and Home against seeded content: hero, introduction, service area, Portfolio link, testimonials, footer social links, and sections omitted when empty |
+| 5.1 | The read model and Home against seeded content: hero, the decorative artwork when no hero is selected, introduction, service area, Portfolio link, testimonials, footer social links, and sections omitted when empty |
 | 5.2 | The Portfolio page: filter, return to all photos, the empty category, the empty collection, a single photo, General photos under all photos only, and an image that fails to load |
 | 5.3 | Metadata: a distinct shipped title and description in each page's source, saved descriptions applied in the browser, canonical addresses, sitemap and `robots.txt`. Structured business information: JSON-LD in the prerendered HTML, checked in the raw response without running scripts, validated, compared with the visible content, and replaced in the browser when owner content differs from the defaults |
 | 5.4 | End-to-end and the performance profile for the populated Portfolio |
@@ -740,7 +756,7 @@ Exit: FR-009, FR-010 and the visitor side of FR-012 and FR-013 are covered. The 
 | --- | --- |
 | 6.1 | Categories: the API and editor for add, rename, reorder, blocked removal, and withdrawing and re-offering an entry. The selectors in gallery tagging, client records and the inquiry form, including the General choice when a photo is saved or re-tagged |
 | 6.2 | The testimonials editor, including the permission confirmation for a new or changed quotation or attribution |
-| 6.3 | The Home and search editor (hero choice, introduction, service area, page descriptions) and the social links editor |
+| 6.3 | The Home and search editor (choosing and clearing the hero, introduction, service area, page descriptions) and the social links editor. A photo that is the hero cannot be deleted until Rebekah chooses another or clears the hero (FR-009) |
 | 6.4 | Failure behaviour: a failed save keeps the publication and the draft. The 60-second publication check for each editor |
 | 6.5 | End-to-end: the owner walkthrough from SC-004 |
 
@@ -757,10 +773,11 @@ Exit: FR-011 to FR-014 are covered.
 - The recovery rehearsal: delete a client, restore an older copy, confirm the link stays closed, and restore a version 1 copy. After that restore, photos keep their tags, clients keep their session types, and content added in V1 is at its shipped default or empty state (QR-005).
 - A private deployed rehearsal for front Worker CPU.
 - The policy audit against the full published text at each release (SC-006).
-- For a release with session sharing off, verification on the deployed target that sharing is refused with `session_sharing_off`, that session links are unavailable and that no access-code email is sent. This is a task of its own, and it must be closed for the policy task to stay open (D-17).
+- For a release with session sharing off, verification on the deployed target that sharing is refused with `session_sharing_off`, that session links are unavailable and that no access-code email is sent. This is a task of its own, and it must be closed for the policy task or the delivery-evidence task to stay open (D-16, D-17).
 - On the deployed release, the raw HTML response of each marketing page fetched without running scripts, with its JSON-LD validated against the approved business details and the visible content (FR-013).
 - Confirmation that the amended policy is live before session sharing is turned on and, if Google's data-access review was still open when it was published, the record that the review was told about the added use (D-16, D-17).
-- Live and human evidence: mailbox receipt (SC-002), the visitor cohort (SC-003) and the owner walkthrough (SC-004).
+- Before session sharing is turned on, the live access-code delivery check: at least 10 predeclared requests, each received at its verification address within 5 minutes. Every started request is counted, rejected and uncertain sends are assessed separately, and provider acceptance alone does not count as receipt (SC-001). One link sends at most five codes a day, so the requests are spread over at least two shared summaries of synthetic client records and paced within the limits in 2.6.
+- Live and human evidence: mailbox receipt of inquiries (SC-002), the visitor cohort (SC-003) and the owner walkthrough (SC-004).
 - `quickstart.md`, the acceptance record, and the release gate reading both task lists.
 
 ### 5.10 Gates outside this sequence
@@ -771,9 +788,10 @@ These are not re-planned here and still block launch:
 - Content from Rebekah: the hero photograph, testimonials with client approval, social profile addresses, the approved service-area wording, and her approval of the default page titles, descriptions and business details shipped with the release.
 - The owner's check that the Pixieset plan covers what she needs.
 
-This one may remain open at a release only while session sharing is off and the off behaviour has been verified. It still blocks turning session sharing on, and every gate above still applies (QR-006, D-16, D-17):
+These two may remain open at a release only while session sharing is off and the off behaviour has been verified. They still block turning session sharing on, and every gate above still applies (QR-006, SC-001, D-16, D-17):
 
 - The policy amendment: Rebekah's approval of the wording and its publication. If Google's data-access review, which is still open under 001 task T066, has not finished when the amendment is published, the review is also told about the added use and that is recorded. Turning session sharing on waits for no outcome from the review on the amended wording (D-17).
+- The access-code delivery evidence: at least 10 predeclared live requests, every one received within 5 minutes (SC-001, D-16).
 
 ### 5.11 Story coverage
 
