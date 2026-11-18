@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-17
 
-**Revised**: 2026-11-18, after all ten clarifications recorded in the specification on that date.
+**Revised**: 2026-11-18, after all twelve clarifications recorded in the specification on that date.
 
 **Status**: Draft for human review. This is the input to `/speckit.plan`. It authorizes no implementation.
 
@@ -16,7 +16,7 @@
 
 | Source | How it is used |
 | --- | --- |
-| [Feature specification](./spec.md) | Governs. Includes the owner clarification of 2026-11-17 that a client must verify their identity after opening the link, and the ten clarifications of 2026-11-18. |
+| [Feature specification](./spec.md) | Governs. Includes the owner clarification of 2026-11-17 that a client must verify their identity after opening the link, and the twelve clarifications of 2026-11-18. |
 | [V1 intent](./002-radiant-images-v1-intent.md) | Scope, the status of 001, and the open questions. The copy in `intent/` is byte-identical. |
 | [Owner requirements PDF](<../../intent/photography_website_requirements_for_santi (1).pdf>) | The original Version 1 requirements. Overridden where the owner later decided otherwise. |
 | [MVP technical specification](../../intent/Radiant-Images-MVP-Technical-Feature-Specification.md) and [website brief](../../intent/radiant-images-website-brief.md) | Background for what 001 built. |
@@ -31,6 +31,8 @@ The status of 001 items comes from the intent and from reading the code. No test
 - **Selected**: a choice made here because the specification delegates it to planning.
 - **Proposed**: a default supplied here where the specification is silent. It needs confirmation.
 - **Open**: needs an owner or reviewer decision before the dependent work starts.
+
+Every label describes a design decision in this draft. None of them means that anything has been built or verified.
 
 ### What this plan adds
 
@@ -139,13 +141,16 @@ The 001 architecture stays as it is:
 - Why: a portfolio photo has already passed validation, metadata removal, the alternative-text requirement and the publication-permission rule. No second upload path is needed.
 - The shared `HomeIntro` component and the homepage in `routes/branding.tsx` are not modified, because the standalone informational homepage must stay as it is (QR-006). The application Home gets its own hero component.
 
-**D-10. Page titles and default descriptions are in the page source. Owner-edited descriptions and structured business information are applied in the browser.** (Decided: what readers that do not run page scripts receive after an edit, FR-013. Selected: the delivery mechanism. Proposed: no structured business information in the page source, see 1.5 item 3)
+**D-10. Page titles, default descriptions and default structured business information are in the page source. Owner edits to them are applied in the browser.** (Decided: what readers that do not run page scripts receive, FR-013. Selected: the delivery mechanism)
 
-- What: each marketing page has a distinct title and a distinct default description defined in code and present in the prerendered HTML, with a canonical address and a sitemap entry. When Rebekah has saved a description, the page replaces the default from the public read model. Structured business information is generated in the browser from the same data that renders the visible content, so the two always agree.
-- Why: this meets the 60-second rule with the current static architecture. All other owner-managed content (service copy, FAQ, pricing) already reaches the page this way.
-- Consequence, accepted in FR-013: a search or link-preview service that does not run page scripts receives the titles and descriptions shipped with the release, without Rebekah's later edits. Visitors and services that run page scripts receive her edits within 60 seconds. Rebekah approves the shipped titles and descriptions for each release.
-- Structured business information is not in the page source, so a service that does not run page scripts receives none. FR-013 can also be read as requiring a shipped default (1.5 item 3).
-- Rejected: rewriting the HTML in the web Worker, or building pages from a content snapshot. Both put content logic and an API dependency into a Worker that 001 deliberately kept free of them.
+- What: each marketing page has a distinct title and a distinct default description defined in code and present in the prerendered HTML, with a canonical address and a sitemap entry. When Rebekah has saved a description, the page replaces the default from the public read model.
+- Structured business information is JSON-LD generated at build time and present in the prerendered HTML, so it is in the initial response and needs no browser JavaScript. It is built from approved default business details defined in code: the business name, the site address and the default service-area statement. Any other detail is included only when an approved value exists at build time. Otherwise the field is omitted. No sample or placeholder value is shipped.
+- Every shipped value is also visible in the prerendered page. The default service-area statement is therefore defined once in code, shown in the prerendered Home, Newborn and Family pages, and used to seed the database.
+- When the public read model differs from the defaults, for example after Rebekah changes the service area or adds social profiles, the browser replaces the JSON-LD from the same data that renders the visible content. The two agree before and after the read model loads.
+- Why: this meets the 60-second rule with the current static architecture, and the web Worker stays free of content logic. All other owner-managed content (service copy, FAQ, pricing) already reaches the page in the browser. Putting the JSON-LD in the HTML means reading it does not depend on a service rendering the page.
+- Consequence, accepted in FR-013: a search or link-preview service that does not run page scripts receives the titles, descriptions and business information shipped with the release, without Rebekah's later edits. Visitors and services that run page scripts receive her edits within 60 seconds. Rebekah approves the shipped titles, descriptions and business details for each release.
+- Verification: the JSON-LD is read from the raw HTML response without running scripts, validated, and compared with the visible content (3.5, 3.8).
+- Rejected: rewriting the HTML in the web Worker, or building pages from a content snapshot. Both put content logic and an API dependency into a Worker that 001 deliberately kept free of them. Generating the JSON-LD only in the browser was also rejected, because a reader that parses the HTML without running scripts would receive none.
 
 **D-11. The Portfolio filter runs in the browser.** (Selected)
 
@@ -171,12 +176,14 @@ The 001 architecture stays as it is:
 - Why: restore currently rejects a copy whose tables or columns differ from the live schema. Without an upgrade step, every copy taken before the migration becomes unusable, which opens a gap in the 28-day restore window.
 - What: restore accepts version 1, maps tags and shoot types to the seeded categories, and supplies defaults for the new tables.
 
-**D-16. One coordinated cutover: migration, then API, then web. Session sharing ships switched off and is turned on separately.** (Decided: the rest of V1 can be released with session sharing off, QR-006. Selected: the cutover order and the switch)
+**D-16. One coordinated cutover: migration, then API, then web. Session sharing ships switched off and is turned on separately.** (Decided: the rest of V1 can be released with session sharing off, and what off covers, QR-006. Selected: the cutover order and the switch)
 
 - Why one cutover: the previous API cannot run on the migrated schema, and the previous web build cannot parse the extended read model. The existing API deployment job already applies migrations immediately before deploying.
 - The application is not yet public, so no visitor is affected today. If it is public by release time, the cutover runs in an announced maintenance window.
-- Session sharing has its own switch: one deployment variable on the API Worker, off unless it is set. `scripts/prepare-release.ts` writes it into the release configuration from the production environment, as it does the two origins today.
-- While the switch is off, the API refuses to turn sharing on, every client-session operation returns the same `not_available` response as an unknown link, and no access code is sent. Admin says that session sharing is not available yet.
+- The switch is one deployment variable on the API Worker. Session sharing is off unless the variable explicitly enables it. A missing, empty or unrecognised value means off. `scripts/prepare-release.ts` is to write the variable into the release configuration from the production environment, as it writes the two origins today.
+- For Rebekah while it is off: a request to turn sharing on is refused with `session_sharing_off`. The check runs first, so no link is created and nothing else changes. The session-details panel explains that session sharing is not available yet and offers no control to turn it on.
+- For clients while it is off: every client-session operation returns the same `not_available` response as an unknown link. This covers a link Rebekah shared earlier and a browser that is already remembered. The check runs first, so no access code is created or emailed. The response stays neutral and does not say that session sharing is off (specification edge cases).
+- Turning it off suspends access and deletes nothing. The client-facing message is kept. A summary that Rebekah left shared, and a remembered browser that has not expired, work again when session sharing is turned on.
 - Why a switch: QR-006 lets Stories 2 to 4 be released before the amended policy is published. Google's review of the current policy text then cannot hold back the inquiry, public-site and owner-update work.
 - Turning it on is an API deployment with the variable set. It needs no migration and no new web build. It happens only after the amended policy is live (D-17).
 
@@ -185,7 +192,7 @@ The 001 architecture stays as it is:
 - What: the `PrivacyPolicy` component in `apps/web/app/routes/branding.tsx` changes in two places. The sentence that says what `gmail.send` is used for gains verification codes that a client requests for their own shared session link. The "Last updated" date changes. The rest of the policy and the informational homepage stay as they are, and the Gmail permissions requested do not change.
 - Why: a code the client requests is not an owner-initiated message, so the current sentence would be inaccurate once a client can request a code (D-02).
 - How it is published: the change is its own pull request. A push to `main` that touches `branding.tsx` starts the existing branding workflow, which tests, publishes and then verifies the public site. Keeping the change separate means its publication date does not depend on the rest of this feature.
-- Order: session sharing is turned on only after the amended policy is live (D-16). A task in the 002 task list records that it is. While that task is open, the release gate refuses a release with session sharing on and allows one with it off. The API and web deployments for the rest of V1 do not wait for the policy.
+- Order: session sharing is turned on only after the amended policy is live (D-16). A task in the 002 task list records that it is. That task may remain open at a release only while session sharing is off and the off behaviour has been verified for that release. Policy approval and publication remain a prerequisite for turning session sharing on. Every other release gate still applies: the release gate allows no other open task, and verifying the off behaviour is one of those tasks.
 - Owner input: Rebekah approves the final wording. Google's data-access review is in progress against the current text, so she also decides when the amended text is published.
 
 ### 1.3 How a client reaches their session details
@@ -203,7 +210,7 @@ The 001 architecture stays as it is:
 | --- | --- |
 | Shared, browser not yet verified | The offer to email a code, then the code field. No client information |
 | Shared, browser verified | The four summary fields. A missing date or empty message omits that line |
-| Not shared, unknown or altered link, deleted client, after a restore, or session sharing off for the release (D-16) | "This page is not available." The response is identical in every case |
+| Not shared, unknown or altered link, deleted client, after a restore, or while session sharing is off (D-16) | "This page is not available." The response is identical in every case |
 | Verification address changed | Not available, until Rebekah shares again and the new recipient verifies |
 | A code that is wrong, already used or more than 15 minutes old | One identical refusal. The client can request a new code |
 | A request limit is reached | A message to wait. Nothing about the client |
@@ -221,7 +228,7 @@ The 001 architecture stays as it is:
 | III. Test-driven development | Pass | Section 5 puts tests and observed failures before dependent implementation |
 | IV. End-to-end verification | Pass | New journeys run on the real local stack. Only Gmail, Turnstile and Google use test adapters |
 | V. Protect clients and photographs | Open | The policy amendment must be approved and published before session sharing is turned on (D-16, D-17). The policy audit and the privacy checks in section 3 must pass |
-| VI. Accessible, fast, discoverable | Open | What readers that do not run page scripts receive after an edit is decided (FR-013, D-10). Whether structured business information ships in the page source awaits confirmation (1.5 item 3). Manual keyboard and screen-reader review is required |
+| VI. Accessible, fast, discoverable | Open | The design questions are settled: what readers that do not run page scripts receive, and structured business information in the initial HTML (FR-013, D-10). Two checks must pass before this leaves Open: the JSON-LD verified in the raw HTML response (phases 5 and 7), and the manual keyboard and screen-reader review (phase 7) |
 | VII. Operable and reproducible delivery | Open | D-06 and D-15 await research. The open 001 release tasks still apply |
 
 ### 1.5 Decisions needing confirmation
@@ -237,11 +244,13 @@ The specification's clarifications of 2026-11-18 settled seven items that were l
 
 Three more answers changed decisions that were not listed here: withdrawing an in-use category or session type (D-05), the permission confirmation for testimonials (2.1 and 3.2), and releasing the rest of V1 with session sharing off (D-16, D-17).
 
+Two follow-up decisions on the same date are recorded as well. Item 3 below is resolved. What session sharing being off covers, and the condition for releasing with it off, are fixed in D-16 and D-17.
+
 | # | Decision | Default in this plan | If decided otherwise | Decided by |
 | --- | --- | --- | --- | --- |
 | 1 | When the amended policy is published (D-17) | As soon as Rebekah approves the wording, ahead of turning session sharing on | If Google's review must finish against the current text first, the policy change and session sharing both wait for it. The rest of V1 can still be released with session sharing off (D-16) | Owner |
 | 2 | The limits and text formats still marked Proposed in section 2.6: the access-code format, the request limits other than the per-link cap on access-code emails, and plain text or safe Markdown for owner-entered text | As listed | Schema, editor and request limits change | Owner |
-| 3 | Structured business information for readers that do not run page scripts (D-10) | Generated in the browser only, so those readers receive none | If FR-013 is read as requiring a shipped default, the prerendered pages also carry one built from the default content | Owner, reviewer |
+| 3 | Structured business information for readers that do not run page scripts (D-10) | Resolved on 2026-11-18. It ships as JSON-LD in the initial HTML, generated at build time from approved business details (FR-013) | Not applicable. The earlier default, generated in the browser only, is withdrawn | Owner |
 | 4 | Recovery copies taken before the migration (D-15) | Upgraded on restore | Accepting that older copies cannot be restored is safe only if no real client records exist at cutover | Owner, reviewer |
 | 5 | Policy reading for the new content | The summary is disclosed only to the verified client it belongs to. Testimonials are published only after Rebekah confirms the client's approval in Admin (FR-012). Apart from the D-17 sentence, the policy text does not change | If the owner wants the policy to describe either, that is a further policy change outside this feature | Owner |
 | 6 | A mailbox link in Admin, and a Pixieset link on the client page | Not included. The specification does not ask for them | Each is a small addition | Owner |
@@ -319,7 +328,7 @@ Every response carries `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofoll
 
 A code or remembered-access value issued for one link is never accepted for another.
 
-While session sharing is off for the release (D-16), all four operations return 404 `not_available` and no email is sent.
+While session sharing is off (D-16), all four operations return 404 `not_available`, including for a link that was shared earlier and a browser that is remembered. The check runs first, so no access code is created or emailed.
 
 The code request is the only client operation that sends email. Each call sends at most one message, and nothing is resent automatically. If Gmail accepts the message but its history record cannot be saved, the client still receives 202, because the code has been delivered. The failure is recorded for the health signal.
 
@@ -329,7 +338,7 @@ The code request is the only client operation that sends email. Each call sends 
 | --- | --- | --- |
 | `GET /admin/clients/{id}/session-share` | The message, the verification address and whether it is an override, how many other client records use that address, whether session sharing is on for the release, the sharing state, the link while shared, when a code was last requested and its status (none, pending, used, expired), and the number of remembered browsers | 404 for an unknown client |
 | `PUT /admin/clients/{id}/session-details` | Save the client-facing message and the optional address override | 400 with field errors. A changed verification address closes the active link, and the response says so |
-| `PUT /admin/clients/{id}/session-share` | Turn sharing on, which requires the "address belongs to this client alone" confirmation, or off | Repeating either request has the same effect as making it once. Turning sharing on after it was off returns a new link. 409 `session_sharing_off` when turning sharing on while session sharing is off for the release (D-16) |
+| `PUT /admin/clients/{id}/session-share` | Turn sharing on, which requires the "address belongs to this client alone" confirmation, or off | Repeating either request has the same effect as making it once. Turning sharing on after it was off returns a new link. While session sharing is off (D-16), turning sharing on returns 409 `session_sharing_off` before a link is created or anything else changes |
 | `GET /admin/categories`, `PUT /admin/categories` | Read and save the complete category list. Turning a flag off withdraws an entry from that use without removing it | 400 with field errors, including a blank or duplicate name, more than 20 entries, and a flag turned off on a linked entry. 409 `category_in_use` naming each blocked entry and what uses it, with nothing changed |
 | `GET /admin/testimonials`, `PUT /admin/testimonials` | Read and save the complete, ordered list. A new entry, or one whose quote or attribution has changed, must carry a fresh permission confirmation | 400 with field errors, including a missing confirmation, with nothing published |
 | `GET /admin/site-content` | Home content, page descriptions and social links for the editors | None beyond the common ones |
@@ -360,7 +369,7 @@ Request limits use the existing rate-limit store. The values are in 2.6.
 | `/` | Yes | Unchanged | Adds the hero, the editable introduction, the service area, a Portfolio link and testimonials |
 | `/maternity`, `/newborn`, `/family` | Yes | Unchanged | Newborn and Family show the service area. Galleries filter by the linked category |
 | `/contact` | Yes | Unchanged | The new inquiry fields |
-| `/admin/clients/:id`, `/admin/gallery`, `/admin` | No | Not indexed | The session-details panel, the category selector, and links to the new editors |
+| `/admin/clients/:id`, `/admin/gallery`, `/admin` | No | Not indexed | The session-details panel, the category selector, and links to the new editors. While session sharing is off, the panel explains that it is not available yet and offers no control to turn it on (D-16) |
 | Every public marketing page | Unchanged | Unchanged | Social links in the footer. A section with no entries is not rendered and leaves no space |
 
 The six header links, the questionnaire route and the standalone informational homepage are unchanged. The policy page changes in one sentence (D-17).
@@ -474,9 +483,9 @@ A check at each release walks the full published policy text against the deliver
 ### 3.5 Search and discoverability
 
 - Each marketing page, including Portfolio, has a distinct title, a description that is distinct both as shipped and after Rebekah's edits, a canonical address and a sitemap entry (SC-006).
-- A reader that does not run page scripts receives the titles and descriptions shipped with the release. Rebekah's edits reach visitors and readers that run page scripts within 60 seconds (FR-013, D-10).
-- Home, Newborn and Family show the approved service-area statement. The seeded default names Connecticut only. No town is named until Rebekah supplies it.
-- Structured business information uses only values that are also visible on the page.
+- A reader that does not run page scripts receives the titles, descriptions and structured business information shipped with the release. Rebekah's edits reach visitors and readers that run page scripts within 60 seconds (FR-013, D-10).
+- Home, Newborn and Family show the approved service-area statement. The default statement names Connecticut only, and it is the same text in the prerendered pages, the shipped JSON-LD and the seed. No town is named until Rebekah supplies it.
+- Structured business information is JSON-LD in the initial HTML response of each page that carries it, readable without running scripts. It uses only approved business details that are also visible on the page, never sample values, and it omits an optional field whose value is not known (FR-013, D-10).
 - Private pages never appear in the sitemap.
 
 ### 3.6 Compatibility
@@ -500,6 +509,7 @@ A check at each release walks the full published policy text against the deliver
 | Contract tests | Every response validated against contract 0.3.0 |
 | Component tests | The inquiry form's conditional fields, the client page states, the Portfolio filter, the editors |
 | End-to-end on the real local stack | The four story journeys with their failure and recovery paths, on mobile and desktop Chromium for each pull request and on Chromium, Firefox and WebKit nightly and before release |
+| Raw-response checks | Each marketing page fetched without running scripts: the JSON-LD is present and valid, contains no sample or placeholder value, and every value matches the visible content (D-10) |
 | Separate live checks | Mailbox receipt (SC-002), the human cohort (SC-003), the owner walkthrough (SC-004) |
 
 Each test uses a fresh browser context, unique data and a controlled clock. Routine runs send no real email. Access codes are read from the existing synthetic mail adapter.
@@ -635,7 +645,7 @@ No application code is written in this phase.
 | 0.2 | The owner and reviewer settle the other items in 1.5, including the limits still marked Proposed in 2.6 | Recorded decisions |
 | 0.3 | Prove the D-06 migration on a populated local database and a disposable remote D1 database: row counts, content, foreign-key check, behaviour when a statement fails, rollback to a Time Travel bookmark | A recorded, repeatable procedure |
 | 0.4 | Design and test the version 1 to version 2 upgrade for recovery copies (D-15) | A recorded approach |
-| 0.5 | Confirm structured business information renders under the existing hashed content security policy in Chromium, Firefox and WebKit | Recorded result |
+| 0.5 | Confirm that JSON-LD in the prerendered HTML, and its replacement in the browser, are accepted under the existing hashed content security policy in Chromium, Firefox and WebKit | Recorded result |
 | 0.6 | Confirm no new runtime dependency is needed. Pin and audit any that is | Recorded result |
 
 Exit: no item in 1.5 remains open without an explicit deferral, and the constitution check is repeated.
@@ -663,9 +673,9 @@ Exit: the existing 001 suites pass on the new schema with no change a visitor ca
 
 | Step | Work |
 | --- | --- |
-| 3.1 | Owner API: save details, share and revoke idempotently, close the link on a recipient change, return the same link while shared. Refuse to turn sharing on while session sharing is off for the release (D-16). Authorization tests |
-| 3.2 | Client API: view, request a code, verify and forget. The uniform unavailable response. The code request: one response for every caller, the address never returned, the email outcomes, the redacted history record and the request limits. Wrong, used and expired codes, with the clock moved past 15 minutes and past 30 days. A code or remembered access from another link. Rate limits. The marker-text check for owner-only data. Client deletion. Restore. Session sharing off for the release: every operation is unavailable and no code is sent |
-| 3.3 | The session-details panel on the client record |
+| 3.1 | Owner API: save details, share and revoke idempotently, close the link on a recipient change, return the same link while shared. While session sharing is off, refuse to turn sharing on with `session_sharing_off` before a link is created (D-16). Authorization tests |
+| 3.2 | Client API: view, request a code, verify and forget. The uniform unavailable response. The code request: one response for every caller, the address never returned, the email outcomes, the redacted history record and the request limits. Wrong, used and expired codes, with the clock moved past 15 minutes and past 30 days. A code or remembered access from another link. Rate limits. The marker-text check for owner-only data. Client deletion. Restore. Session sharing off: every operation is unavailable, including for a link shared earlier and a remembered browser, and no code is created or sent. Access resumes when it is turned on again |
+| 3.3 | The session-details panel on the client record, including its explanation while session sharing is off |
 | 3.4 | The client page: its states, requesting a code and requesting another, paste and autofill, retry, forgetting the browser, and the response headers |
 | 3.5 | End-to-end: the two-client exercise from the specification on mobile and desktop, with an accessibility scan and keyboard pass |
 | 3.6 | The policy amendment as its own pull request: the amended sentence and date, with the policy page test extended to check them (D-17) |
@@ -691,7 +701,7 @@ Exit: FR-005 to FR-008 are covered. The live mailbox check for SC-002 is a relea
 | --- | --- |
 | 5.1 | The read model and Home against seeded content: hero, introduction, service area, Portfolio link, testimonials, footer social links, and sections omitted when empty |
 | 5.2 | The Portfolio page: filter, return to all photos, the empty category, the empty collection, a single photo, and an image that fails to load |
-| 5.3 | Metadata: a distinct shipped title and description in each page's source, saved descriptions applied in the browser, canonical addresses, sitemap, `robots.txt` and structured business information |
+| 5.3 | Metadata: a distinct shipped title and description in each page's source, saved descriptions applied in the browser, canonical addresses, sitemap and `robots.txt`. Structured business information: JSON-LD in the prerendered HTML, checked in the raw response without running scripts, validated, compared with the visible content, and replaced in the browser when owner content differs from the defaults |
 | 5.4 | End-to-end and the performance profile for the populated Portfolio |
 
 Exit: FR-009, FR-010 and the visitor side of FR-012 and FR-013 are covered. The SC-003 path works from Home.
@@ -718,7 +728,9 @@ Exit: FR-011 to FR-014 are covered.
 - Security headers, the artifact privacy gate, and the marker-text and marker-value checks.
 - The recovery rehearsal: delete a client, restore an older copy, confirm the link stays closed, and restore a version 1 copy.
 - A private deployed rehearsal for front Worker CPU.
-- The policy audit against the full published text at each release (SC-006). A release with session sharing off is checked for refused sharing, unavailable session links and no access-code email.
+- The policy audit against the full published text at each release (SC-006).
+- For a release with session sharing off, verification on the deployed target that sharing is refused with `session_sharing_off`, that session links are unavailable and that no access-code email is sent. This is a task of its own, and it must be closed for the policy task to stay open (D-17).
+- On the deployed release, the raw HTML response of each marketing page fetched without running scripts, with its JSON-LD validated against the approved business details and the visible content (FR-013).
 - Confirmation that the amended policy is live before session sharing is turned on (D-16, D-17).
 - Live and human evidence: mailbox receipt (SC-002), the visitor cohort (SC-003) and the owner walkthrough (SC-004).
 - `quickstart.md`, the acceptance record, and the release gate reading both task lists.
@@ -728,10 +740,10 @@ Exit: FR-011 to FR-014 are covered.
 These are not re-planned here and still block launch:
 
 - The open 001 tasks: T001, T023, T025, T057, T058, T060, T061, T063, T066 and T067.
-- Content from Rebekah: the hero photograph, testimonials with client approval, social profile addresses, the approved service-area wording, and her approval of the default page titles and descriptions shipped with the release.
+- Content from Rebekah: the hero photograph, testimonials with client approval, social profile addresses, the approved service-area wording, and her approval of the default page titles, descriptions and business details shipped with the release.
 - The owner's check that the Pixieset plan covers what she needs.
 
-This one blocks only turning session sharing on. The rest of V1 can be released without it (QR-006, D-16):
+This one may remain open at a release only while session sharing is off and the off behaviour has been verified. It still blocks turning session sharing on, and every gate above still applies (QR-006, D-16, D-17):
 
 - The policy amendment: Rebekah's approval of the wording, its publication, and its reconciliation with Google's data-access review, which is still open under 001 task T066 (D-17).
 
