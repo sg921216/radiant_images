@@ -1,0 +1,2805 @@
+openapi: 3.1.0
+info:
+  title: Radiant Images API
+  version: 0.3.0
+  description: |
+    Cloudflare Worker API consumed by the Radiant Images SPA (Cloudflare Workers Static Assets, separate frontend origin).
+    Public endpoints are anonymous. Admin endpoints require `Authorization: Bearer <session token>`
+    issued to an allow-listed Google account. All request/response bodies are JSON unless noted.
+    Version 0.3.0 adds private verified session summaries, conditional inquiry fields and owner-managed public content.
+    Error shape everywhere: `{ "error": { "code": string, "message": string, "fields"?: { [name]: string }, "retryable"?: boolean } }`.
+    Frontend hosting is owner-approved. T001 technical feasibility remains open in feature 001. This contract is not implementation evidence.
+    Client deletion confirms the live cascade and durable private deletion receipt, not physical removal of all recovery copies.
+    The 001 retention policy continues under V1 QR-005: application recovery copies become unrestorable and enter verified deletion at day 28,
+    targeting removal by day 30; receipt cleanup targets day 31 subject to safe reconciliation.
+    Provider delays require retry, independent alerts and disclosure; expired or unsafe restores remain forbidden.
+servers:
+  - url: /
+    description: Root of the API Worker origin configured for the release.
+  - url: http://localhost:8787
+    description: wrangler dev
+
+tags:
+  - name: public
+  - name: inquiry
+  - name: auth
+  - name: admin-gallery
+  - name: admin-banners
+  - name: admin-pricing
+  - name: admin-content
+  - name: admin-config
+  - name: admin-clients
+  - name: questionnaire
+  - name: client-session
+  - name: admin-session-sharing
+  - name: admin-site
+
+components:
+  securitySchemes:
+    ownerSession:
+      type: http
+      scheme: bearer
+  parameters:
+    id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
+  responses:
+    BadRequest:
+      description: Validation failed; `fields` maps field name to message.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unauthorized:
+      description: Missing/expired session.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: Authenticated but not on owner allow-list.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Requested resource was not found.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    TooManyRequests:
+      description: Application fixed-window rate limit exceeded (see research
+        R-09/R-16). Seconds until the active window resets; does not authorize
+        retrying an uncertain email send.
+      headers:
+        Retry-After:
+          required: true
+          schema: { type: integer, minimum: 1 }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    PayloadTooLarge:
+      description: Upload body or binary part exceeds its byte ceiling; published
+        gallery remains unchanged.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Conflict:
+      description: Invariant violated (e.g. gallery cap, duplicate inquiry,
+        questionnaire already submitted).
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    BadGateway:
+      description: Upstream dependency failed before email dispatch. Never use this
+        response for an uncertain or accepted send; follow the
+        operation-specific recovery guidance.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    InternalError:
+      description: Internal operation failed. Do not infer that repeating a
+        side-effecting request is safe; verify its outcome first.
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    EmailNotSent:
+      description: Definite non-delivery (provider rejected the send or failure
+        occurred before dispatch). Preserve the draft; an explicit user retry is
+        allowed. No automatic resend.
+      content:
+        {
+          application/json: { schema: { $ref: '#/components/schemas/EmailNotSentError' } }
+        }
+    EmailOutcomeUnknown:
+      description: Dispatch may have reached the provider but acceptance cannot be
+        confirmed. Preserve the draft and any possibly delivered invitation;
+        manual mailbox/owner verification is required before an explicit new
+        send. No immediate or automatic retry.
+      content:
+        {
+          application/json: { schema: { $ref: '#/components/schemas/EmailOutcomeUnknownError' } }
+        }
+    EmailHistoryFailed:
+      description: Provider acceptance is confirmed but recording owner send history
+        failed. Report acceptance and the recording failure separately; require
+        manual reconciliation and never resend to repair history.
+      content:
+        {
+          application/json: { schema: { $ref: '#/components/schemas/EmailHistoryFailedError' } }
+        }
+    Maintenance:
+      description: Offline recovery is in progress. Access resumes only after verified
+        reconciliation.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+    BulkReadUnavailable:
+      description: Recovery is in progress, or this read model already has eight
+        active bulk reads. No stale content is served. Retry-After is present
+        when temporary read admission is exhausted.
+      headers:
+        Retry-After:
+          description: Suggested delay in seconds when read admission is exhausted.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    PrivateBadRequest:
+      description: Invalid JSON or input envelope.
+      headers:
+        Cache-Control:
+          required: true
+          schema: {const: no-store}
+        Referrer-Policy:
+          required: true
+          schema: {const: no-referrer}
+        X-Robots-Tag:
+          required: true
+          schema: {const: 'noindex, nofollow'}
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: object
+                additionalProperties: false
+                required: [code, message]
+                properties:
+                  code: {const: validation_failed}
+                  message: {type: string, minLength: 1}
+
+    PrivateTooLarge:
+      description: Request body exceeds the configured bound.
+      headers:
+        Cache-Control:
+          required: true
+          schema: {const: no-store}
+        Referrer-Policy:
+          required: true
+          schema: {const: no-referrer}
+        X-Robots-Tag:
+          required: true
+          schema: {const: 'noindex, nofollow'}
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: object
+                additionalProperties: false
+                required: [code, message]
+                properties:
+                  code: {const: payload_too_large}
+                  message: {type: string, minLength: 1}
+
+    PrivateInternal:
+      description: Internal failure. Expose no partial summary.
+      headers:
+        Cache-Control:
+          required: true
+          schema: {const: no-store}
+        Referrer-Policy:
+          required: true
+          schema: {const: no-referrer}
+        X-Robots-Tag:
+          required: true
+          schema: {const: 'noindex, nofollow'}
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: object
+                additionalProperties: false
+                required: [code, message]
+                properties:
+                  code: {const: internal_error}
+                  message: {type: string, minLength: 1}
+
+    PrivateMaintenance:
+      description: Recovery in progress. Retry once reconciliation is complete.
+      headers:
+        Cache-Control:
+          required: true
+          schema: {const: no-store}
+        Referrer-Policy:
+          required: true
+          schema: {const: no-referrer}
+        X-Robots-Tag:
+          required: true
+          schema: {const: 'noindex, nofollow'}
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: object
+                additionalProperties: false
+                required: [code, message]
+                properties:
+                  code: {const: maintenance}
+                  message: {type: string, minLength: 1}
+
+    SessionUnavailable:
+      description: Identical for an unknown, altered, revoked or deleted link, after restore and while
+        session sharing is switched off.
+      headers:
+        Cache-Control:
+          required: true
+          schema: {const: no-store}
+        Referrer-Policy:
+          required: true
+          schema: {const: no-referrer}
+        X-Robots-Tag:
+          required: true
+          schema: {const: 'noindex, nofollow'}
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: object
+                additionalProperties: false
+                required: [code, message]
+                properties:
+                  code: {const: not_available}
+                  message: {const: This page is not available.}
+
+    VerificationFailed:
+      description: Wrong, malformed, expired, replaced, used and wrong-link codes have the same response.
+        Invalid JSON or a missing request envelope uses the generic validation error.
+      headers:
+        Cache-Control:
+          required: true
+          schema: {const: no-store}
+        Referrer-Policy:
+          required: true
+          schema: {const: no-referrer}
+        X-Robots-Tag:
+          required: true
+          schema: {const: 'noindex, nofollow'}
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - type: object
+                additionalProperties: false
+                required: [error]
+                properties:
+                  error:
+                    type: object
+                    additionalProperties: false
+                    required: [code, message]
+                    properties:
+                      code: {const: verification_failed}
+                      message: {const: The code could not be verified.}
+              - type: object
+                additionalProperties: false
+                required: [error]
+                properties:
+                  error:
+                    type: object
+                    additionalProperties: false
+                    required: [code, message]
+                    properties:
+                      code: {const: validation_failed}
+                      message: {type: string, minLength: 1}
+
+    SessionRateLimited:
+      description: Wait for the indicated number of seconds. A refused resend leaves the current code
+        and its original expiry intact. A refused verification never consumes a code.
+      headers:
+        Cache-Control:
+          required: true
+          schema: {const: no-store}
+        Referrer-Policy:
+          required: true
+          schema: {const: no-referrer}
+        X-Robots-Tag:
+          required: true
+          schema: {const: 'noindex, nofollow'}
+        Retry-After:
+          required: true
+          schema: {type: integer, minimum: 1}
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: object
+                additionalProperties: false
+                required: [code, message]
+                properties:
+                  code: {const: rate_limited}
+                  message: {type: string, minLength: 1}
+
+    CodeNotSent:
+      description: Definite non-delivery. Discard this issuance only. Permit a new explicit request under
+        the limits.
+      headers:
+        Cache-Control:
+          required: true
+          schema: {const: no-store}
+        Referrer-Policy:
+          required: true
+          schema: {const: no-referrer}
+        X-Robots-Tag:
+          required: true
+          schema: {const: 'noindex, nofollow'}
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: object
+                additionalProperties: false
+                required: [code, message, retryable]
+                properties:
+                  code: {const: email_not_sent}
+                  message: {type: string, minLength: 1}
+                  retryable: {const: true}
+
+    CodeOutcomeUnknown:
+      description: Acceptance could not be established. Keep a possibly delivered code usable until expiry
+        or replacement. Check for the message before requesting again. Never resend automatically.
+      headers:
+        Cache-Control:
+          required: true
+          schema: {const: no-store}
+        Referrer-Policy:
+          required: true
+          schema: {const: no-referrer}
+        X-Robots-Tag:
+          required: true
+          schema: {const: 'noindex, nofollow'}
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [error]
+            properties:
+              error:
+                type: object
+                additionalProperties: false
+                required: [code, message, retryable]
+                properties:
+                  code: {const: email_outcome_unknown}
+                  message: {type: string, minLength: 1}
+                  retryable: {const: false}
+
+  schemas:
+    Error:
+      type: object
+      required: [ error ]
+      properties:
+        error:
+          type: object
+          required: [ code, message ]
+          properties:
+            code:
+              {
+                type: string,
+                examples:
+                  [
+                    validation_failed,
+                    captcha_failed,
+                    duplicate,
+                    gallery_full,
+                    stale_option,
+                    email_failed,
+                    forbidden
+                  ]
+              }
+            message: { type: string }
+            fields: { type: object, additionalProperties: { type: string } }
+            retryable:
+              {
+                type: boolean,
+                description: 'Whether an explicit user retry is permitted after recovery; never
+                  authorizes automatic email resend. Absence does not establish
+                  retry safety.'
+              }
+
+    EmailNotSentError:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - type: object
+          properties:
+            error:
+              type: object
+              required: [ retryable ]
+              properties:
+                code: { const: email_not_sent }
+                retryable: { const: true }
+    EmailOutcomeUnknownError:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - type: object
+          properties:
+            error:
+              type: object
+              required: [ retryable ]
+              properties:
+                code: { const: email_outcome_unknown }
+                retryable: { const: false }
+    EmailHistoryFailedError:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - type: object
+          properties:
+            error:
+              type: object
+              required: [ retryable ]
+              properties:
+                code: { const: email_history_failed }
+                retryable: { const: false }
+
+    ShootType: { type: string, enum: [ maternity, newborn, family ] }
+    GalleryImage:
+      type: object
+      required: [id, categoryId, altText, sortOrder, width, height, urls]
+      properties:
+        id: {type: string}
+        categoryId: {$ref: '#/components/schemas/CategoryIdOrNull'}
+        altText:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: Required descriptive alternative for an informative portfolio photograph; trim
+            before validation/storage.
+        sortOrder: {type: integer}
+        width: {type: integer, minimum: 1, maximum: 2000}
+        height: {type: integer, minimum: 1, maximum: 2000}
+        urls:
+          type: object
+          required: [full, card, thumb]
+          properties:
+            full: {type: string, format: uri}
+            card: {type: string, format: uri}
+            thumb: {type: string, format: uri}
+
+    Banner:
+      type: object
+      required: [ id, message, linkUrl, startsAt, endsAt ]
+      properties:
+        id: { type: string }
+        message: { type: string, minLength: 1, maxLength: 200 }
+        linkUrl: { type: [ string, 'null' ], format: uri }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+    BannerInput:
+      type: object
+      required: [ message, startsAt, endsAt ]
+      properties:
+        message: { type: string, minLength: 1, maxLength: 200 }
+        linkUrl: { type: [ string, 'null' ], format: uri }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+
+    Package:
+      type: object
+      required: [ id, shootType, sortOrder, name, priceCents, description, inclusions ]
+      properties:
+        id: { type: string }
+        shootType: { $ref: '#/components/schemas/ShootType' }
+        sortOrder: { type: integer }
+        name: { type: string, minLength: 1, maxLength: 60 }
+        priceCents: { type: integer, minimum: 0 }
+        description: { type: string, maxLength: 500 }
+        inclusions:
+          {
+            type: array,
+            minItems: 1,
+            maxItems: 15,
+            items: { type: string, maxLength: 120 }
+          }
+    PricingRevision:
+      type: object
+      required: [ revisionId, publishedAt, packages ]
+      properties:
+        revisionId: { type: string }
+        publishedAt: { type: string, format: date-time }
+        packages: { type: array, items: { $ref: '#/components/schemas/Package' } }
+    PricingDraftInput:
+      type: object
+      required: [ packages ]
+      description: Full replacement; must include ≥1 package per shoot type.
+      properties:
+        packages:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/Package'
+              - type: object
+                properties: { id: { type: string, description: 'ignored on publish' } }
+
+    HowItWorksStep:
+      type: object
+      required: [ title, body ]
+      properties:
+        title: { type: string, maxLength: 80 }
+        body: { type: string, maxLength: 600 }
+    PageContent:
+      type: object
+      required: [ page, introMd, howItWorks ]
+      properties:
+        page: { type: string, enum: [ about, maternity, newborn, family ] }
+        introMd: { type: string, maxLength: 4000 }
+        howItWorks:
+          {
+            type: array,
+            minItems: 0,
+            maxItems: 8,
+            items: { $ref: '#/components/schemas/HowItWorksStep' }
+          }
+    FaqEntry:
+      type: object
+      required: [ id, question, answer, sortOrder ]
+      properties:
+        id: { type: string }
+        question: { type: string, maxLength: 200 }
+        answer: { type: string, maxLength: 2000 }
+        sortOrder: { type: integer }
+
+    PublicConfig:
+      type: object
+      description: Public settings, including an explicitly owner-approved recovery
+        email. Private recipient/sender addresses are never inferred or exposed
+        through this schema.
+      required: [ shootLocations, referralSources, timezone, publicContactEmail ]
+      properties:
+        shootLocations: { type: array, items: { type: string } }
+        referralSources: { type: array, items: { type: string } }
+        timezone: { type: string }
+        publicContactEmail:
+          {
+            type: string,
+            format: email,
+            minLength: 1,
+            maxLength: 254,
+            description: 'Required public business contact address for manual inquiry
+              recovery; separately owner-approved. Local example.invalid
+              fixtures are not valid launch configuration.'
+          }
+    SiteConfig:
+      allOf:
+        - $ref: '#/components/schemas/PublicConfig'
+        - type: object
+          required: [ inquiryRecipient, senderAddress ]
+          properties:
+            inquiryRecipient: { type: string, format: email }
+            senderAddress:
+              {
+                type: string,
+                format: email,
+                description: 'Must match the Gmail primary identity or an accepted verified
+                  send-as alias. Server lookup requires gmail.settings.basic in
+                  addition to gmail.send; failed verification leaves the entire
+                  configuration unchanged.'
+              }
+
+    InquirySubmission:
+      type: object
+      required: [firstName, lastName, email, contactMethod, sessionTypeId, turnstileToken]
+      properties:
+        firstName: {type: string, minLength: 1, maxLength: 80}
+        lastName: {type: string, minLength: 1, maxLength: 80}
+        email: {type: string, format: email, maxLength: 254}
+        phone: {type: string, minLength: 7, maxLength: 20, description: required when contactMethod is
+            call or text}
+        contactMethod:
+          type: string
+          enum: [email, call, text]
+        postalCode: {type: string, minLength: 3, maxLength: 12}
+        sessionTypeId: {$ref: '#/components/schemas/Id'}
+        preferredDay: {type: string, format: date, description: today..today+18 months in site timezone}
+        specialRequests: {type: string, maxLength: 2000}
+        sessionLengthHours: {type: integer, minimum: 1, maximum: 4}
+        numberOfPeople: {type: integer, minimum: 1, maximum: 12}
+        shootLocation: {type: string, description: must be a current configured option}
+        referralSource: {type: string, description: must be a current configured option}
+        message: {type: string, maxLength: 2000}
+        turnstileToken: {type: string}
+        dueDate:
+          type: string
+          format: date
+          description: For linked Maternity and Newborn only. Real date at most 18 calendar months ahead
+            in the configured timezone. Past dates are valid.
+        preferredTimeframe: {type: string, minLength: 0, maxLength: 2000}
+        childrenParticipating: {type: boolean}
+        childrenDetails:
+          type: string
+          minLength: 0
+          maxLength: 2000
+          description: Optional first names and ages for Family or when children participate. Discard
+            hidden values before processing the submission.
+      allOf:
+        - if:
+            properties:
+              contactMethod:
+                enum: [call, text]
+          then:
+            required: [phone]
+      description: Server resolves the current offered category and its immutable service key. Ignore
+        inapplicable or hidden values before validation, deduplication and composition. Exact day and
+        free-text timeframe are independently optional.
+
+    Session:
+      type: object
+      required: [ email, expiresAt ]
+      properties:
+        email: { type: string, format: email }
+        expiresAt: { type: string, format: date-time }
+
+    Client:
+      type: object
+      required: [id, firstName, lastName, email, phone, sessionTypeId, sessionDate, notes, createdAt,
+        sessionTypeName]
+      properties:
+        id: {type: string}
+        firstName: {type: string, maxLength: 80}
+        lastName: {type: string, maxLength: 80}
+        email: {type: string, format: email}
+        phone:
+          type: [string, 'null']
+        sessionTypeId: {$ref: '#/components/schemas/Id'}
+        sessionDate:
+          type: [string, 'null']
+          format: date
+        notes: {type: string, maxLength: 4000}
+        createdAt: {type: string, format: date-time}
+        sessionTypeName: {type: string, minLength: 1, maxLength: 40}
+
+    ClientInput:
+      type: object
+      required: [firstName, lastName, email, sessionTypeId]
+      properties:
+        firstName: {type: string, minLength: 1, maxLength: 80}
+        lastName: {type: string, minLength: 1, maxLength: 80}
+        email: {type: string, format: email}
+        phone:
+          type: [string, 'null']
+        sessionTypeId: {$ref: '#/components/schemas/Id'}
+        sessionDate:
+          type: [string, 'null']
+          format: date
+        notes: {type: string, maxLength: 4000}
+      description: Require an offered session type for a new or reassigned record. Editing an existing
+        record may preserve its withdrawn session type.
+
+    ClientDetail:
+      allOf:
+        - $ref: '#/components/schemas/Client'
+        - type: object
+          required: [ emails, checklist, questionnaires ]
+          properties:
+            emails: { type: array, items: { $ref: '#/components/schemas/ClientEmail' } }
+            checklist: { type: array, items: { $ref: '#/components/schemas/ChecklistState' } }
+            questionnaires: { type: array, items: { $ref: '#/components/schemas/QuestionnaireInvite' } }
+    ClientEmail:
+      type: object
+      description: History of accepted messages. For client-requested verification, store redacted fixed
+        wording with [access code omitted], the provider message identifier internally and null template
+        and invitation IDs. Return no raw private URL, code or grant.
+      required: [id, templateId, questionnaireInviteId, subject, body, sentAt]
+      properties:
+        id: {type: string}
+        templateId:
+          type: [string, 'null']
+        questionnaireInviteId:
+          type: [string, 'null']
+          description: Same-client invitation associated with this send; null for ordinary email. Owner
+            UI uses this ID to open authenticated invitation detail, never a public token URL.
+        subject:
+          type: string
+          description: Rendered subject with every questionnaire link replaced by [questionnaire link
+            omitted].
+        body:
+          type: string
+          description: Rendered body with every questionnaire link replaced by [questionnaire link omitted].
+        sentAt: {type: string, format: date-time}
+
+    SendEmailInput:
+      type: object
+      description: Reject literal private application URLs for questionnaires and session summaries in
+        the subject or body with a field error. The existing questionnaireLink placeholder expands only
+        transiently. Send owner messages to the address on the client record.
+      required: [subject, body]
+      properties:
+        templateId:
+          type: string
+          description: Recorded for history; questionnaireLink placeholders are resolved server-side in
+            subject/body, with only redacted content retained.
+        subject: {type: string, minLength: 1, maxLength: 200}
+        body: {type: string, minLength: 1, maxLength: 10000}
+
+    EmailTemplate:
+      type: object
+      description: Allow existing placeholders including questionnaireLink and shootType (current category
+        name). Reject literal private application URLs for questionnaires and session summaries before
+        persistence.
+      required: [id, name, subject, body, sortOrder]
+      properties:
+        id: {type: string}
+        name: {type: string, maxLength: 80}
+        subject: {type: string, maxLength: 200}
+        body: {type: string, maxLength: 10000}
+        sortOrder: {type: integer}
+
+    ChecklistItem:
+      type: object
+      required: [ id, label, sortOrder ]
+      properties:
+        id: { type: string }
+        label: { type: string, maxLength: 120 }
+        sortOrder: { type: integer }
+    ChecklistState:
+      type: object
+      required: [ itemId, label, completedAt ]
+      properties:
+        itemId: { type: string }
+        label: { type: string }
+        completedAt: { type: [ string, 'null' ], format: date-time }
+    Question:
+      type: object
+      required: [ id, prompt, kind, options, required, sortOrder ]
+      properties:
+        id: { type: string }
+        prompt: { type: string, maxLength: 300 }
+        kind: { type: string, enum: [ short_text, long_text, single_choice ] }
+        options:
+          {
+            type: [ array, 'null' ],
+            items: { type: string },
+            minItems: 2,
+            maxItems: 10
+          }
+        required: { type: boolean }
+        sortOrder: { type: integer }
+    QuestionnaireInvite:
+      type: object
+      required: [ id, sentAt, expiresAt, submittedAt, status, questionsSnapshot, answers ]
+      properties:
+        id: { type: string }
+        sentAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        submittedAt: { type: [ string, 'null' ], format: date-time }
+        status: { type: string, enum: [ pending, submitted, expired ] }
+        questionsSnapshot:
+          type: array
+          description: 'Immutable questions captured when this invitation was sent; render
+            owner history from these IDs, prompts, types, choices, required
+            flags and sortOrder, never from the current master. Included in
+            owner-authorized invitation responses only.'
+          items: { $ref: '#/components/schemas/Question' }
+        answers:
+          type: [ object, 'null' ]
+          description: 'Null before submission; otherwise values keyed by question ID from
+            questionsSnapshot. Historical answer labels and choices come from
+            that same snapshot.'
+          additionalProperties: true
+    QuestionnairePublic:
+      type: object
+      required: [ clientFirstName, questions, status ]
+      properties:
+        clientFirstName: { type: string }
+        questions: { type: array, items: { $ref: '#/components/schemas/Question' } }
+        status: { type: string, enum: [ pending, submitted, expired ] }
+
+    OrderInput:
+      type: object
+      required: [ ids ]
+      properties:
+        ids:
+          {
+            type: array,
+            items: { type: string },
+            description: 'complete ordered list of ids'
+          }
+
+    Id: {type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'}
+
+    CategoryIdOrNull:
+      type: [string, 'null']
+      pattern: ^[0-9A-HJKMNP-TV-Z]{26}$
+      description: A category ID or null for General.
+
+    Category:
+      type: object
+      additionalProperties: false
+      required: [id, name, sortOrder, showInPortfolio, offerForInquiries, serviceKey]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        name: {type: string, minLength: 1, maxLength: 40, pattern: \S}
+        sortOrder: {type: integer, minimum: 0}
+        showInPortfolio: {type: boolean}
+        offerForInquiries: {type: boolean}
+        serviceKey:
+          enum: [maternity, newborn, family, null]
+      description: The server assigns the immutable service key. Linked entries always carry both flags.
+        Flags may be withdrawn separately on owner-created entries.
+
+    CategoryInput:
+      type: object
+      additionalProperties: false
+      required: [id, name, sortOrder, showInPortfolio, offerForInquiries]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        name: {type: string, minLength: 1, maxLength: 40, pattern: \S}
+        sortOrder: {type: integer, minimum: 0}
+        showInPortfolio: {type: boolean}
+        offerForInquiries: {type: boolean}
+      description: Replace an existing entry by its stable ID. Assign a fresh browser-generated ID to
+        a new entry. Linked entries remain present and offered for both uses.
+
+    CategoryList:
+      type: array
+      maxItems: 20
+      items: {$ref: '#/components/schemas/Category'}
+      minItems: 3
+
+    CategoryListInput:
+      type: array
+      maxItems: 20
+      items: {$ref: '#/components/schemas/CategoryInput'}
+      minItems: 3
+      description: Complete ordered list. Require distinct IDs, trimmed case-insensitive names and sort
+        positions. Return a conflict with dependency reasons when removal is blocked. Save all rows and
+        the audit event atomically.
+
+    Testimonial:
+      type: object
+      additionalProperties: false
+      required: [id, quote, attribution, sortOrder]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        quote: {type: string, minLength: 1, maxLength: 600, pattern: \S}
+        attribution: {type: string, minLength: 1, maxLength: 80, pattern: \S}
+        sortOrder: {type: integer, minimum: 0}
+
+    TestimonialList:
+      type: array
+      maxItems: 12
+      items: {$ref: '#/components/schemas/Testimonial'}
+
+    TestimonialInput:
+      type: object
+      additionalProperties: false
+      required: [id, quote, attribution, sortOrder]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        quote: {type: string, minLength: 1, maxLength: 600, pattern: \S}
+        attribution: {type: string, minLength: 1, maxLength: 80, pattern: \S}
+        sortOrder: {type: integer, minimum: 0}
+        permissionConfirmed: {type: boolean}
+      description: Require true on creation and whenever quotation or attribution changes. Reordering
+        identical text preserves the existing confirmation.
+
+    TestimonialListInput:
+      type: array
+      maxItems: 12
+      items: {$ref: '#/components/schemas/TestimonialInput'}
+      description: Complete list with distinct IDs and sort positions. Store consent time on the server.
+        Publish only quotation and display attribution in the supplied order.
+
+    SocialProfile:
+      type: object
+      additionalProperties: false
+      required: [id, label, url]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        label: {type: string, minLength: 1, maxLength: 40, pattern: \S}
+        url: {type: string, format: uri, pattern: '^https://'}
+      description: Ordinary outbound HTTPS URL with a host and no embedded user information. Array position
+        determines display order.
+
+    SocialLinks:
+      type: array
+      maxItems: 8
+      items: {$ref: '#/components/schemas/SocialProfile'}
+      description: Complete ordered list. IDs are stable and unique.
+
+    HomeContent:
+      type: object
+      additionalProperties: false
+      required: [heroImageId, homeIntroMd, serviceArea]
+      properties:
+        heroImageId:
+          oneOf:
+            - {$ref: '#/components/schemas/Id'}
+            - {type: 'null'}
+        homeIntroMd: {type: string, minLength: 0, maxLength: 1200}
+        serviceArea: {type: string, minLength: 1, maxLength: 200, pattern: \S}
+      description: heroImageId references a published portfolio image, or null to show the decorative
+        artwork. Use the existing safe Markdown subset for the introduction and plain text for the service
+        area.
+
+    PageDescriptions:
+      type: object
+      additionalProperties: false
+      required: [home, maternity, newborn, family, about, faq, contact, portfolio]
+      properties:
+        home:
+          oneOf:
+            - {const: ''}
+            - {type: string, minLength: 50, maxLength: 160, pattern: \S}
+        maternity:
+          oneOf:
+            - {const: ''}
+            - {type: string, minLength: 50, maxLength: 160, pattern: \S}
+        newborn:
+          oneOf:
+            - {const: ''}
+            - {type: string, minLength: 50, maxLength: 160, pattern: \S}
+        family:
+          oneOf:
+            - {const: ''}
+            - {type: string, minLength: 50, maxLength: 160, pattern: \S}
+        about:
+          oneOf:
+            - {const: ''}
+            - {type: string, minLength: 50, maxLength: 160, pattern: \S}
+        faq:
+          oneOf:
+            - {const: ''}
+            - {type: string, minLength: 50, maxLength: 160, pattern: \S}
+        contact:
+          oneOf:
+            - {const: ''}
+            - {type: string, minLength: 50, maxLength: 160, pattern: \S}
+        portfolio:
+          oneOf:
+            - {const: ''}
+            - {type: string, minLength: 50, maxLength: 160, pattern: \S}
+      description: Complete set of eight overrides. The empty string selects the shipped default for that
+        page. Compare all effective descriptions after default substitution and reject duplicates.
+
+    SiteContent:
+      type: object
+      additionalProperties: false
+      required: [home, pageDescriptions, socialLinks]
+      properties:
+        home: {$ref: '#/components/schemas/HomeContent'}
+        pageDescriptions: {$ref: '#/components/schemas/PageDescriptions'}
+        socialLinks: {$ref: '#/components/schemas/SocialLinks'}
+
+    SessionLinkToken: {type: string, pattern: '^[0-9a-f]{64}$', description: Opaque 256-bit share token.
+        Private to a single link.}
+
+    RememberedAccess: {type: string, pattern: '^[A-Za-z0-9_-]{43}$', description: Opaque 256-bit random
+        grant presented with its own link only. Expires after 30 days.}
+
+    SessionViewInput:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token: {$ref: '#/components/schemas/SessionLinkToken'}
+        rememberedAccess: {$ref: '#/components/schemas/RememberedAccess'}
+
+    CodeRequestInput:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token: {$ref: '#/components/schemas/SessionLinkToken'}
+
+    CodeVerificationInput:
+      type: object
+      additionalProperties: false
+      required: [token, code]
+      properties:
+        token: {$ref: '#/components/schemas/SessionLinkToken'}
+        code:
+          type: string
+          pattern: ^[A-HJ-NP-Za-hj-np-z2-9]{4}-?[A-HJ-NP-Za-hj-np-z2-9]{4}$
+          description: Eight case-insensitive characters. An optional display hyphen after four is ignored.
+            Invalid code text gets the same refusal as a wrong code.
+
+    ForgetBrowserInput:
+      type: object
+      additionalProperties: false
+      required: [token, rememberedAccess]
+      properties:
+        token: {$ref: '#/components/schemas/SessionLinkToken'}
+        rememberedAccess: {$ref: '#/components/schemas/RememberedAccess'}
+
+    ClientSummary:
+      type: object
+      additionalProperties: false
+      required: [firstName, sessionType, sessionDate, message]
+      properties:
+        firstName: {type: string, minLength: 1, maxLength: 80}
+        sessionType: {type: string, minLength: 1, maxLength: 40}
+        sessionDate:
+          type: [string, 'null']
+          format: date
+        message: {type: string, minLength: 0, maxLength: 2000}
+      description: Current client and category data plus the owner-authored plain text message. A missing
+        date is null and a blank message is empty. Omit their lines when displayed. Preserve line breaks
+        and render URLs as text.
+
+    SessionView:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [status]
+          properties:
+            status: {const: verification_required}
+        - type: object
+          additionalProperties: false
+          required: [status, summary]
+          properties:
+            status: {const: verified}
+            summary: {$ref: '#/components/schemas/ClientSummary'}
+
+    CodeRequested:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {const: code_requested}
+
+    VerificationResult:
+      type: object
+      additionalProperties: false
+      required: [status, summary, rememberedAccess, expiresAt]
+      properties:
+        status: {const: verified}
+        summary: {$ref: '#/components/schemas/ClientSummary'}
+        rememberedAccess: {$ref: '#/components/schemas/RememberedAccess'}
+        expiresAt: {type: string, format: date-time}
+
+    SessionDetailsInput:
+      type: object
+      additionalProperties: false
+      required: [message, recipientEmail]
+      properties:
+        message: {type: string, minLength: 0, maxLength: 2000}
+        recipientEmail:
+          oneOf:
+            - {type: string, minLength: 1, maxLength: 254, format: email}
+            - {type: 'null'}
+      description: Full details save. null selects the email on the client record. Entering, changing
+        or clearing a separate address atomically revokes any active link, even when the resulting address
+        happens to be the same.
+
+    SessionShareInput:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [shared, addressConfirmed, confirmedAddress]
+          properties:
+            shared: {const: true}
+            addressConfirmed: {const: true}
+            confirmedAddress: {type: string, minLength: 1, maxLength: 254, format: email}
+        - type: object
+          additionalProperties: false
+          required: [shared]
+          properties:
+            shared: {const: false}
+
+    OwnerSessionShare:
+      type: object
+      additionalProperties: false
+      required: [message, verificationAddress, usesSeparateAddress, otherClientCount, sharingEnabled,
+        shared, shareUrl]
+      properties:
+        message: {type: string, minLength: 0, maxLength: 2000}
+        verificationAddress: {type: string, minLength: 1, maxLength: 254, format: email}
+        usesSeparateAddress: {type: boolean}
+        otherClientCount: {type: integer, minimum: 0}
+        sharingEnabled: {type: boolean}
+        shared: {type: boolean}
+        shareUrl:
+          oneOf:
+            - {type: string, format: uri}
+            - {type: 'null'}
+      description: Show the effective address and count other records using it. A positive count warns
+        but permits sharing. A shared record keeps its state during global suspension. Return a copyable
+        URL only when sharing is enabled and the record is shared. Contains no verification activity.
+      allOf:
+        - if:
+            properties:
+              shared: {const: true}
+              sharingEnabled: {const: true}
+          then:
+            properties:
+              shareUrl: {type: string, format: uri}
+          else:
+            properties:
+              shareUrl: {type: 'null'}
+
+    DetailsSaved:
+      type: object
+      additionalProperties: false
+      required: [share, linkClosed]
+      properties:
+        share: {$ref: '#/components/schemas/OwnerSessionShare'}
+        linkClosed: {type: boolean}
+
+paths:
+  # ───────────── Public ─────────────
+  /public/bootstrap:
+    get:
+      tags: [public]
+      summary: Everything a public page needs in one call
+      responses:
+        '200':
+          description: Public read model including ordered photos, current categories and owner content.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [banner, config, gallery, pages, faq, pricing, categories, home, testimonials,
+                  socialLinks, pageDescriptions]
+                properties:
+                  banner:
+                    oneOf:
+                      - {$ref: '#/components/schemas/Banner'}
+                      - {type: 'null'}
+                  config: {$ref: '#/components/schemas/PublicConfig'}
+                  gallery:
+                    type: array
+                    items: {$ref: '#/components/schemas/GalleryImage'}
+                  pages:
+                    type: array
+                    items: {$ref: '#/components/schemas/PageContent'}
+                  faq:
+                    type: array
+                    items: {$ref: '#/components/schemas/FaqEntry'}
+                  pricing: {$ref: '#/components/schemas/PricingRevision'}
+                  categories: {$ref: '#/components/schemas/CategoryList'}
+                  home: {$ref: '#/components/schemas/HomeContent'}
+                  testimonials: {$ref: '#/components/schemas/TestimonialList'}
+                  socialLinks: {$ref: '#/components/schemas/SocialLinks'}
+                  pageDescriptions: {$ref: '#/components/schemas/PageDescriptions'}
+                description: Return categories offered for at least one public use. Gallery contains
+                  published photos in owner order, including General and photos with a withdrawn category.
+                  Consumers select offered flags by purpose.
+                additionalProperties: false
+          headers:
+            Cache-Control:
+              required: true
+              schema: {const: 'public, max-age=0, s-maxage=20, must-revalidate'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/BulkReadUnavailable'}
+
+  /pricing:
+    get:
+      tags: [ public ]
+      summary: Current published pricing revision (source for sections, print, PDF)
+      responses:
+        '200':
+          {
+            "description": "OK",
+            "content":
+              {
+                "application/json": { "schema": { "$ref": "#/components/schemas/PricingRevision" } }
+              }
+          }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+  /images/{id}/{variant}:
+    get:
+      tags: [ public ]
+      summary: Serve an image variant from R2 (immutable cache)
+      parameters:
+        - $ref: '#/components/parameters/id'
+        - {
+            name: variant,
+            in: path,
+            required: true,
+            schema: { type: string, enum: [ full, card, thumb ] }
+          }
+      responses:
+        '200': { "description": "image/webp" }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '404': { "$ref": "#/components/responses/NotFound" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+
+  # ───────────── Inquiry ─────────────
+  /inquiries:
+    post:
+      tags: [inquiry]
+      summary: Submit contact-form inquiry (CAPTCHA → validate → dedupe → Gmail send)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InquirySubmission'}
+      responses:
+        '202':
+          description: Email accepted by Gmail API. NOT a booking confirmation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {const: sent}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '502': {$ref: '#/components/responses/EmailNotSent'}
+        '504': {$ref: '#/components/responses/EmailOutcomeUnknown'}
+        '503': {$ref: '#/components/responses/Maintenance'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+      description: Validate current offered type and applicable fields, verify Turnstile, check the
+        two-minute duplicate guard and forward exactly the applicable fields to the configured recipient.
+        Stale options return a field error with no send. Only a transient fingerprint and sanitized
+        outcomes enter storage. Definite rejection allows explicit retry. On uncertain dispatch retain
+        input and ask the visitor to check with the owner.
+
+
+  # ───────────── Auth ─────────────
+  /auth/google/start:
+    get:
+      tags: [ auth ]
+      summary: Begin Google OIDC (PKCE) — 302 to Google
+      responses:
+        '302': { "description": "redirect" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+  /auth/google/callback:
+    get:
+      tags: [ auth ]
+      summary: Google redirect target; validates ID token + allow-list; 302 to SPA
+        /admin/callback#code=…
+      description: Consumes browser-bound OAuth state and stores only a hashed
+        60-second exchange grant for the verified owner identity. Creates no
+        session or bearer token. Raw codes must not enter logs or response
+        caches.
+      parameters:
+        - { name: code, in: query, required: true, schema: { type: string } }
+        - { name: state, in: query, required: true, schema: { type: string } }
+      responses:
+        '302':
+          {
+            "description": "redirect to SPA with one-time exchange code, or to /admin/denied"
+          }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        '502': { "$ref": "#/components/responses/BadGateway" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+  /auth/exchange:
+    post:
+      tags: [ auth ]
+      summary: Atomically redeem a one-time identity grant and create a bearer session
+      description: |
+        Recheck the owner allow-list. Atomically consume exactly one unexpired grant and
+        insert a session containing only a newly generated bearer-token hash. Return the
+        raw bearer once, after commit, with Cache-Control no-store. Concurrent redemption
+        has one winner. Invalid/expired/used codes return 400; removed owners return 403
+        and their grant is invalidated. Transaction failure leaves no session and preserves
+        the grant. After a lost response the SPA starts a fresh Google sign-in, not a replay
+        or token-recovery request. Raw codes/bearers are excluded from logs and backups.
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema: { type: object, required: [ code ], properties: { code: { type: string } } }
+                }
+            }
+        }
+      responses:
+        '200':
+          description: New session committed; raw bearer returned once.
+          headers:
+            Cache-Control:
+              required: true
+              schema: { type: string, const: 'no-store' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ token, session ]
+                properties:
+                  token: { type: string }
+                  session: { $ref: '#/components/schemas/Session' }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+  /auth/session:
+    get:
+      tags: [ auth ]
+      security: [ { ownerSession: [] } ]
+      summary: Current session (also extends sliding expiry)
+      responses:
+        '200':
+          {
+            "description": "OK",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Session" } } }
+          }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+  /auth/logout:
+    post:
+      tags: [ auth ]
+      security: [ { ownerSession: [] } ]
+      responses:
+        '204': { "description": "session deleted" }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+
+  # ───────────── Admin: gallery ─────────────
+  /admin/gallery:
+    get:
+      tags: [admin-gallery]
+      security:
+        - ownerSession: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/GalleryImage'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/BulkReadUnavailable'}
+    post:
+      tags: [admin-gallery]
+      security:
+        - ownerSession: []
+      summary: Upload private original and browser-prepared variants for server validation — multipart
+      description: 'Original bytes are required for authoritative validation and private recovery.
+
+        MIME, byte counts, dimensions, full decoding and safe derivative metadata are verified
+
+        server-side; client assertions are not trusted. Reject mismatched claims, malformed or
+
+        animated input. Preserve visual orientation and strip GPS/unnecessary public metadata.
+
+        Original dimensions must be 1–16384 per axis and at most 40000000 total pixels.
+
+        Variant long edges must be at most 2000/800/320 pixels, each axis at least 1.
+
+        No original or staged object is public. Commit publication only after all validated
+
+        objects exist; failed writes require cleanup/reconciliation with no partial publication.
+
+        Byte ceilings are enforced while reading, regardless of Content-Length. Oversized
+
+        requests return 413; invalid content/dimensions/claims return 400 with field errors.
+
+        The private portfolio coordinator reserves at most 300 admitted owner-authorized
+
+        upload attempts per rolling 30 days; failures after reservation consume a slot.
+
+        Authentication and byte-limit rejections precede reservation. Exhaustion returns
+
+        429 with Retry-After before image processing. Reads and deletion remain available.
+
+        This application allowance is not an account-wide billing cap.
+
+        Before provider processing, enumerate both application R2 buckets, including
+
+        staged and recovery objects. Refuse with 503 storage_capacity_unavailable if
+
+        current bytes plus the maximum new object bytes exceed 6 GiB minus 32 MiB
+
+        headroom, or inventory cannot be verified. Enumeration is limited to 20 pages
+
+        per bucket and 30 seconds overall. This is admission control, not an atomic
+
+        storage reservation. Existing reads, deletion and recovery remain available.
+
+        T001''s bounded decoder feasibility proof is still required before implementation.
+
+        Header inspection alone does not establish full decoding. Flattening an animation
+
+        is not rejection of animated input. Provider failure must never publish unvalidated
+
+        bytes or fall back to exposing the private original. See research R-16''s follow-up;
+
+        local development is owner-approved, but no image-provider subscription is approved.
+
+        '
+      x-upload-limits:
+        requestBytes: 16777216
+        originalBytes: 10485760
+        originalMaxAxis: 16384
+        originalMaxPixels: 40000000
+        fullBytes: 2097152
+        cardBytes: 1048576
+        thumbBytes: 262144
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [altText, original, full, card, thumb, width, height, originalMime, originalBytes]
+              properties:
+                altText:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: \S
+                  description: Required descriptive alternative; trim before validation/storage.
+                original:
+                  type: string
+                  format: binary
+                  description: Actual JPEG/PNG/WebP source, 1–10485760 bytes; private storage only.
+                    Dimensions and full content are independently checked.
+                full: {type: string, format: binary, description: 'Static metadata-clean WebP, long
+                    edge ≤ 2000px, 1–2097152 bytes.'}
+                card: {type: string, format: binary, description: 'Static metadata-clean WebP, long
+                    edge ≤ 800px, 1–1048576 bytes.'}
+                thumb: {type: string, format: binary, description: 'Static metadata-clean WebP, long
+                    edge ≤ 320px, 1–262144 bytes.'}
+                width: {type: integer, minimum: 1, maximum: 2000, description: Claimed full-variant
+                    width; must match decoded content.}
+                height: {type: integer, minimum: 1, maximum: 2000, description: Claimed full-variant
+                    height; must match decoded content.}
+                originalMime:
+                  type: string
+                  enum: [image/jpeg, image/png, image/webp]
+                originalBytes: {type: integer, minimum: 1, maximum: 10485760, description: Claim must
+                    equal actual original byte length.}
+                categoryId:
+                  type: string
+                  pattern: ^(?:[0-9A-HJKMNP-TV-Z]{26})?$
+                  description: Omit the multipart field or send it empty for General. Otherwise choose
+                    a category currently shown in Portfolio.
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GalleryImage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503':
+          description: Restore is in progress, or combined storage capacity is exhausted or cannot be
+            verified (storage_capacity_unavailable).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /admin/gallery/order:
+    put:
+      tags: [ admin-gallery ]
+      security: [ { ownerSession: [] } ]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/OrderInput' } } }
+        }
+      responses:
+        '204': { "description": "reordered" }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+  /admin/gallery/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/id'}
+    patch:
+      tags: [admin-gallery]
+      security:
+        - ownerSession: []
+      summary: Update photo category or alternative text
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                altText:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  pattern: \S
+                  description: When provided, must remain descriptive and nonblank after trimming; omission
+                    preserves existing text.
+                categoryId: {$ref: '#/components/schemas/CategoryIdOrNull'}
+              minProperties: 1
+              additionalProperties: false
+              description: An omitted category preserves the current tag, including a withdrawn entry.
+                Set null for General. A newly selected category must be offered for Portfolio.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GalleryImage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+    delete:
+      tags: [admin-gallery]
+      security:
+        - ownerSession: []
+      responses:
+        '204': {description: deleted (row + R2 objects)}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '409':
+          description: Hero image is in use. Choose or clear the hero before deletion.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [error]
+                properties:
+                  error:
+                    type: object
+                    additionalProperties: false
+                    required: [code, message]
+                    properties:
+                      code: {const: image_in_use}
+                      message: {type: string, minLength: 1}
+
+
+  # ───────────── Admin: banners ─────────────
+  /admin/banners:
+    get:
+      tags: [ admin-banners ]
+      security: [ { ownerSession: [] } ]
+      responses:
+        '200':
+          {
+            "description": "OK",
+            "content":
+              {
+                "application/json":
+                  {
+                    "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Banner" } }
+                  }
+              }
+          }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+    post:
+      tags: [ admin-banners ]
+      security: [ { ownerSession: [] } ]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/BannerInput' } } }
+        }
+      responses:
+        '201':
+          {
+            "description": "Created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Banner" } } }
+          }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+  /admin/banners/{id}:
+    parameters: [ { $ref: '#/components/parameters/id' } ]
+    put:
+      tags: [ admin-banners ]
+      security: [ { ownerSession: [] } ]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/BannerInput' } } }
+        }
+      responses:
+        '200': { "description": "OK" }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '404': { "$ref": "#/components/responses/NotFound" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+    delete:
+      tags: [ admin-banners ]
+      security: [ { ownerSession: [] } ]
+      responses:
+        '204': { "description": "deleted" }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '404': { "$ref": "#/components/responses/NotFound" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+
+  # ───────────── Admin: pricing ─────────────
+  /admin/pricing:
+    get:
+      tags: [ admin-pricing ]
+      security: [ { ownerSession: [] } ]
+      summary: Current published revision (same as public) for editing
+      responses:
+        '200':
+          {
+            "description": "OK",
+            "content":
+              {
+                "application/json": { "schema": { "$ref": "#/components/schemas/PricingRevision" } }
+              }
+          }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+    put:
+      tags: [ admin-pricing ]
+      security: [ { ownerSession: [] } ]
+      summary: Publish a complete immutable revision and atomically replace the
+        singleton current-revision pointer; last committed publication wins even
+        with equal timestamps
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/PricingDraftInput' } }
+            }
+        }
+      responses:
+        '200':
+          {
+            "description": "New revision",
+            "content":
+              {
+                "application/json": { "schema": { "$ref": "#/components/schemas/PricingRevision" } }
+              }
+          }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+
+  # ───────────── Admin: content ─────────────
+  /admin/pages/{page}:
+    parameters:
+      [
+        {
+            name: page,
+            in: path,
+            required: true,
+            schema: { type: string, enum: [ about, maternity, newborn, family ] }
+          }
+      ]
+    put:
+      tags: [ admin-content ]
+      security: [ { ownerSession: [] } ]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/PageContent' } } }
+        }
+      responses:
+        '200': { "description": "OK" }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+  /admin/faq:
+    put:
+      tags: [ admin-content ]
+      security: [ { ownerSession: [] } ]
+      summary: Full replacement of FAQ list (ordered)
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema: { type: array, minItems: 4, items: { $ref: '#/components/schemas/FaqEntry' } }
+                }
+            }
+        }
+      responses:
+        '200': { "description": "OK" }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+
+  # ───────────── Admin: config ─────────────
+  /admin/config:
+    get:
+      tags: [ admin-config ]
+      security: [ { ownerSession: [] } ]
+      responses:
+        '200':
+          {
+            "description": "OK",
+            "content":
+              {
+                "application/json": { "schema": { "$ref": "#/components/schemas/SiteConfig" } }
+              }
+          }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+    put:
+      tags: [ admin-config ]
+      security: [ { ownerSession: [] } ]
+      summary: Atomic save; validate senderAddress and required owner-approved
+        publicContactEmail
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/SiteConfig' } } }
+        }
+      responses:
+        '200': { "description": "OK" }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        '502': { "$ref": "#/components/responses/BadGateway" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+
+  # ───────────── Admin: clients & workflow ─────────────
+  /admin/clients:
+    get:
+      tags: [ admin-clients ]
+      security: [ { ownerSession: [] } ]
+      parameters:
+        [
+          {
+              name: q,
+              in: query,
+              schema: { type: string },
+              description: 'name/email contains'
+            }
+        ]
+      responses:
+        '200':
+          {
+            "description": "OK",
+            "content":
+              {
+                "application/json":
+                  {
+                    "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Client" } }
+                  }
+              }
+          }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/BulkReadUnavailable"
+    post:
+      tags: [ admin-clients ]
+      security: [ { ownerSession: [] } ]
+      requestBody:
+        {
+          required: true,
+          content: { application/json: { schema: { $ref: '#/components/schemas/ClientInput' } } }
+        }
+      responses:
+        '201':
+          {
+            "description": "Created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Client" } } }
+          }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+  /admin/clients/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/id'}
+    get:
+      tags: [admin-clients]
+      security:
+        - ownerSession: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClientDetail'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
+    put:
+      tags: [admin-clients]
+      security:
+        - ownerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ClientInput'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Client'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+      description: Changing the client's record email closes sharing atomically if that email is the
+        verification address. An existing separate verification address leaves sharing active.
+    delete:
+      tags: [admin-clients]
+      security:
+        - ownerSession: []
+      responses:
+        '204': {description: deleted with cascade}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+      description: Delete the record and all related live details, links, codes and grants. Preserve
+        the 001 deletion receipt guarantee and independently published testimonials.
+
+  /admin/clients/{id}/emails:
+    parameters: [ { $ref: '#/components/parameters/id' } ]
+    post:
+      tags: [ admin-clients ]
+      security: [ { ownerSession: [] } ]
+      summary: Send client email; expand questionnaireLink server-side and retain
+        token-redacted history
+      description: Ordinary placeholders are expanded before preview. Each explicit
+        send with questionnaireLink in subject/body creates one new same-client
+        invitation and substitutes the same URL for every occurrence only in
+        transient dispatch data. Reject literal application questionnaire URLs.
+        Store the omission marker and invitation ID in history; never return a
+        raw token. Existing uncertain-delivery rules apply.
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { $ref: '#/components/schemas/SendEmailInput' } }
+            }
+        }
+      responses:
+        '201':
+          {
+            "description": "Sent & recorded",
+            "content":
+              {
+                "application/json": { "schema": { "$ref": "#/components/schemas/ClientEmail" } }
+              }
+          }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '404': { "$ref": "#/components/responses/NotFound" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500':
+          description: Internal failure before dispatch or known acceptance with failed
+            history; never infer retry safety.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/EmailHistoryFailedError"
+                  - allOf:
+                      - $ref: "#/components/schemas/Error"
+                      - properties:
+                          error:
+                            properties:
+                              code:
+                                not:
+                                  const: email_history_failed
+        '502': { "$ref": "#/components/responses/EmailNotSent" }
+        '504': { "$ref": "#/components/responses/EmailOutcomeUnknown" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+  /admin/clients/{id}/checklist/{itemId}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+      - { name: itemId, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [ admin-clients ]
+      security: [ { ownerSession: [] } ]
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    {
+                      type: object,
+                      required: [ completed ],
+                      properties: { completed: { type: boolean } }
+                    }
+                }
+            }
+        }
+      responses:
+        '200':
+          {
+            "description": "OK",
+            "content":
+              {
+                "application/json": { "schema": { "$ref": "#/components/schemas/ChecklistState" } }
+              }
+          }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '404': { "$ref": "#/components/responses/NotFound" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+  /admin/clients/{id}/questionnaires:
+    parameters: [ { $ref: '#/components/parameters/id' } ]
+    post:
+      tags: [ admin-clients ]
+      security: [ { ownerSession: [] } ]
+      summary: Create invite (snapshot questions, 30-day expiry) and email the
+        /q/{token} link
+      description: Uses the same server-only link expansion and token-redacted
+        email-history path as template sends. Retain the invitation ID and
+        omitted-link marker; expose no raw token in the response, history, logs,
+        or backups.
+      responses:
+        '201':
+          {
+            "description": "Created",
+            "content":
+              {
+                "application/json": { "schema": { "$ref": "#/components/schemas/QuestionnaireInvite" } }
+              }
+          }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '404': { "$ref": "#/components/responses/NotFound" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500':
+          description: Internal failure before dispatch or known acceptance with failed
+            history; never infer retry safety.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/EmailHistoryFailedError"
+                  - allOf:
+                      - $ref: "#/components/schemas/Error"
+                      - properties:
+                          error:
+                            properties:
+                              code:
+                                not:
+                                  const: email_history_failed
+        '502': { "$ref": "#/components/responses/EmailNotSent" }
+        '504': { "$ref": "#/components/responses/EmailOutcomeUnknown" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+
+  /admin/templates:
+    get:
+      tags: [ admin-clients ]
+      security: [ { ownerSession: [] } ]
+      responses:
+        '200':
+          {
+            "description": "OK",
+            "content":
+              {
+                "application/json":
+                  {
+                    "schema": { "type": "array", "items": { "$ref": "#/components/schemas/EmailTemplate" } }
+                  }
+              }
+          }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+    put:
+      tags: [ admin-clients ]
+      security: [ { ownerSession: [] } ]
+      summary: Full ordered replacement
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema: { type: array, items: { $ref: '#/components/schemas/EmailTemplate' } }
+                }
+            }
+        }
+      responses:
+        '200': { "description": "OK" }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+  /admin/checklist:
+    get:
+      tags: [ admin-clients ]
+      security: [ { ownerSession: [] } ]
+      responses:
+        '200':
+          {
+            "description": "OK",
+            "content":
+              {
+                "application/json":
+                  {
+                    "schema": { "type": "array", "items": { "$ref": "#/components/schemas/ChecklistItem" } }
+                  }
+              }
+          }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+    put:
+      tags: [ admin-clients ]
+      security: [ { ownerSession: [] } ]
+      summary: Full ordered replacement; existing ids keep per-client state
+      description: >-
+        Atomically apply the updated master to all retained clients. Added items
+        receive incomplete per-client state (completedAt null); retained item
+        IDs preserve each client's completion state through renaming,
+        reordering, and repeated saves. Removed items and their per-client state
+        are deleted. Repeated saves never duplicate state or reset progress, and
+        a failed save leaves the master and all per-client state unchanged. New
+        clients receive every current master item as incomplete.
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema: { type: array, items: { $ref: '#/components/schemas/ChecklistItem' } }
+                }
+            }
+        }
+      responses:
+        '200': { "description": "OK" }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+  /admin/questionnaire:
+    get:
+      tags: [ admin-clients ]
+      security: [ { ownerSession: [] } ]
+      responses:
+        '200':
+          {
+            "description": "OK",
+            "content":
+              {
+                "application/json":
+                  {
+                    "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Question" } }
+                  }
+              }
+          }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+    put:
+      tags: [ admin-clients ]
+      security: [ { ownerSession: [] } ]
+      summary: Full ordered replacement; sent invites keep their snapshot
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Question' } } }
+            }
+        }
+      responses:
+        '200': { "description": "OK" }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '401': { "$ref": "#/components/responses/Unauthorized" }
+        '403': { "$ref": "#/components/responses/Forbidden" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+
+  # ───────────── Public questionnaire ─────────────
+  /questionnaire/{token}:
+    parameters:
+      [
+        {
+            name: token,
+            in: path,
+            required: true,
+            schema: { type: string, minLength: 32 }
+          }
+      ]
+    get:
+      tags: [ questionnaire ]
+      summary: Load questionnaire for a client link (no other client data exposed)
+      responses:
+        '200':
+          {
+            "description": "OK",
+            "content":
+              {
+                "application/json": { "schema": { "$ref": "#/components/schemas/QuestionnairePublic" } }
+              }
+          }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '404': { "$ref": "#/components/responses/NotFound" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+    post:
+      tags: [ questionnaire ]
+      summary: Submit answers (single-use; rejected if submitted or expired)
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    {
+                      type: object,
+                      required: [ answers ],
+                      properties: { answers: { type: object, additionalProperties: true } }
+                    }
+                }
+            }
+        }
+      responses:
+        '201': { "description": "Recorded" }
+        '400': { "$ref": "#/components/responses/BadRequest" }
+        '404': { "$ref": "#/components/responses/NotFound" }
+        '409': { "$ref": "#/components/responses/Conflict" }
+        '429': { "$ref": "#/components/responses/TooManyRequests" }
+        '500': { "$ref": "#/components/responses/InternalError" }
+        "503":
+          $ref: "#/components/responses/Maintenance"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+
+  /client-session/view:
+    post:
+      operationId: viewClientSession
+      tags: [client-session]
+      summary: Open or reload a session summary
+      description: Opening the page never sends mail. A malformed or altered token receives the identical
+        404 as an unknown link. Check the release switch, active share and verification address on every
+        load. Missing, expired, invalid or different-link grants on a live link return verification_required.
+        Only a matching unexpired grant reveals the current four fields. Limit 30 views per network
+        address per 10 minutes.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SessionViewInput'}
+      responses:
+        '200':
+          description: Current state of this link for this browser.
+          headers:
+            Cache-Control:
+              required: true
+              schema: {const: no-store}
+            Referrer-Policy:
+              required: true
+              schema: {const: no-referrer}
+            X-Robots-Tag:
+              required: true
+              schema: {const: 'noindex, nofollow'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SessionView'}
+        '400': {$ref: '#/components/responses/PrivateBadRequest'}
+        '404': {$ref: '#/components/responses/SessionUnavailable'}
+        '413': {$ref: '#/components/responses/PrivateTooLarge'}
+        '429': {$ref: '#/components/responses/SessionRateLimited'}
+        '500': {$ref: '#/components/responses/PrivateInternal'}
+        '503': {$ref: '#/components/responses/PrivateMaintenance'}
+
+  /client-session/request-code:
+    post:
+      operationId: requestClientSessionCode
+      tags: [client-session]
+      summary: Request one email verification code
+      description: Only an explicit request on an active link can trigger a send to its bound address.
+        Reserve capacity before replacing a code. One issuance per rolling minute and five per rolling
+        24 hours per link, plus five per network address per 10 minutes. A throttled request sends nothing
+        and preserves the current code and original expiry. An admitted request replaces the previous
+        code immediately. Persist only the keyed verifier. Acceptance produces the same 202 for every
+        caller, including when a redacted history write requires reconciliation. Never return the address
+        or infer mailbox receipt.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CodeRequestInput'}
+      responses:
+        '202':
+          description: The provider accepted the message. The response is independent of the recipient.
+          headers:
+            Cache-Control:
+              required: true
+              schema: {const: no-store}
+            Referrer-Policy:
+              required: true
+              schema: {const: no-referrer}
+            X-Robots-Tag:
+              required: true
+              schema: {const: 'noindex, nofollow'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CodeRequested'}
+        '400': {$ref: '#/components/responses/PrivateBadRequest'}
+        '404': {$ref: '#/components/responses/SessionUnavailable'}
+        '413': {$ref: '#/components/responses/PrivateTooLarge'}
+        '429': {$ref: '#/components/responses/SessionRateLimited'}
+        '500': {$ref: '#/components/responses/PrivateInternal'}
+        '502': {$ref: '#/components/responses/CodeNotSent'}
+        '503': {$ref: '#/components/responses/PrivateMaintenance'}
+        '504': {$ref: '#/components/responses/CodeOutcomeUnknown'}
+
+  /client-session/verify:
+    post:
+      operationId: verifyClientSessionCode
+      tags: [client-session]
+      summary: Redeem the latest code for this link
+      description: Accept one code exactly once within 15 minutes. Require the same active link and
+        current bound address. Consume the code and issue the grant atomically. Ten wrong attempts for
+        one link within 10 minutes block all further attempts, including the correct code, during the
+        lock. Rate limits never consume or extend the code. Limit ten attempts per network address per
+        10 minutes.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CodeVerificationInput'}
+      responses:
+        '200':
+          description: Return one new browser grant, its absolute 30-day expiry and the current summary.
+          headers:
+            Cache-Control:
+              required: true
+              schema: {const: no-store}
+            Referrer-Policy:
+              required: true
+              schema: {const: no-referrer}
+            X-Robots-Tag:
+              required: true
+              schema: {const: 'noindex, nofollow'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VerificationResult'}
+        '400': {$ref: '#/components/responses/VerificationFailed'}
+        '404': {$ref: '#/components/responses/SessionUnavailable'}
+        '413': {$ref: '#/components/responses/PrivateTooLarge'}
+        '429': {$ref: '#/components/responses/SessionRateLimited'}
+        '500': {$ref: '#/components/responses/PrivateInternal'}
+        '503': {$ref: '#/components/responses/PrivateMaintenance'}
+
+  /client-session/forget:
+    post:
+      operationId: forgetClientSessionBrowser
+      tags: [client-session]
+      summary: End this browser's remembered access
+      description: For an active link, remove only the grant matching both inputs. Repeating the request
+        or supplying a different link's grant discloses no grant state and removes no other access.
+        The browser clears its local grant. A suspended or unavailable link always returns the neutral
+        response.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ForgetBrowserInput'}
+      responses:
+        '204':
+          description: This browser must verify again. No response body.
+          headers:
+            Cache-Control:
+              required: true
+              schema: {const: no-store}
+            Referrer-Policy:
+              required: true
+              schema: {const: no-referrer}
+            X-Robots-Tag:
+              required: true
+              schema: {const: 'noindex, nofollow'}
+        '400': {$ref: '#/components/responses/PrivateBadRequest'}
+        '404': {$ref: '#/components/responses/SessionUnavailable'}
+        '413': {$ref: '#/components/responses/PrivateTooLarge'}
+        '500': {$ref: '#/components/responses/PrivateInternal'}
+        '503': {$ref: '#/components/responses/PrivateMaintenance'}
+
+  /admin/clients/{id}/session-share:
+    parameters:
+      - {$ref: '#/components/parameters/id'}
+    get:
+      operationId: readOwnerSessionShare
+      tags: [admin-session-sharing]
+      summary: Read the summary's owner controls
+      description: Return current details and sharing state, including whether other records use the
+        effective address, without verification activity.
+      security:
+        - ownerSession: []
+      responses:
+        '200':
+          description: Owner view.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerSessionShare'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
+    put:
+      operationId: setOwnerSessionShare
+      tags: [admin-session-sharing]
+      summary: Share or revoke the current summary
+      description: For an authorized enable request, check the global switch before any mutation. Require
+        confirmation of the displayed effective address for each transition into shared. Compare it
+        to the current effective address in the same transaction. Repeated requests are idempotent.
+        While shared return the same link. Revocation removes all codes and grants. A later share creates
+        a new link; duplicate-address warnings do not prevent the save.
+      security:
+        - ownerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SessionShareInput'}
+      responses:
+        '200':
+          description: Resulting owner view.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OwnerSessionShare'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: Session sharing is switched off, or the confirmed address went stale before sharing.
+            Neither case changes state.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    additionalProperties: false
+                    required: [error]
+                    properties:
+                      error:
+                        type: object
+                        additionalProperties: false
+                        required: [code, message]
+                        properties:
+                          code: {const: session_sharing_off}
+                          message: {type: string, minLength: 1}
+                  - type: object
+                    additionalProperties: false
+                    required: [error]
+                    properties:
+                      error:
+                        type: object
+                        additionalProperties: false
+                        required: [code, message]
+                        properties:
+                          code: {const: verification_address_changed}
+                          message: {type: string, minLength: 1}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
+
+  /admin/clients/{id}/session-details:
+    parameters:
+      - {$ref: '#/components/parameters/id'}
+    put:
+      operationId: saveOwnerSessionDetails
+      tags: [admin-session-sharing]
+      summary: Save a message and the optional verification address
+      description: Save atomically with audit. A material separate-address change closes the active
+        link and all dependent access. Editing only the message is visible on the next authorized read.
+        Other client email continues to use the record address.
+      security:
+        - ownerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SessionDetailsInput'}
+      responses:
+        '200':
+          description: Updated state and whether this save closed an active link.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DetailsSaved'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
+
+  /admin/categories:
+    get:
+      operationId: readCategories
+      tags: [admin-site]
+      summary: Read ordered categories
+      description: Return the complete owner-editable collection.
+      security:
+        - ownerSession: []
+      responses:
+        '200':
+          description: Ordered collection.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CategoryList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
+    put:
+      operationId: saveCategories
+      tags: [admin-site]
+      summary: Replace ordered categories
+      description: Reject invalid or duplicate names and linked entries with disabled flags. Preserve
+        references on rename, withdrawal and re-offer. Removal reports every dependency on a photo,
+        client, service page or pricing and changes nothing.
+      security:
+        - ownerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CategoryListInput'}
+      responses:
+        '200':
+          description: Published ordered collection.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CategoryList'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409':
+          description: fields maps every blocked category ID to a message identifying all dependent
+            uses.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [error]
+                properties:
+                  error:
+                    type: object
+                    additionalProperties: false
+                    required: [code, message, fields]
+                    properties:
+                      code: {const: category_in_use}
+                      message: {type: string, minLength: 1}
+                      fields:
+                        type: object
+                        minProperties: 1
+                        propertyNames: {pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'}
+                        additionalProperties: {type: string, minLength: 1}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
+
+  /admin/testimonials:
+    get:
+      operationId: readTestimonials
+      tags: [admin-site]
+      summary: Read ordered testimonials
+      description: Return the complete owner-editable collection.
+      security:
+        - ownerSession: []
+      responses:
+        '200':
+          description: Ordered collection.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TestimonialList'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
+    put:
+      operationId: saveTestimonials
+      tags: [admin-site]
+      summary: Replace ordered testimonials
+      description: Require fresh owner confirmation for new or changed words and attribution. Persist
+        this confirmation with the atomic publication. Public reads never include consent timestamps
+        or client record IDs.
+      security:
+        - ownerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TestimonialListInput'}
+      responses:
+        '200':
+          description: Published ordered collection.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TestimonialList'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
+
+  /admin/site-content:
+    get:
+      operationId: readSiteContent
+      tags: [admin-site]
+      summary: Read Home, search and social content
+      description: The three editors use independent writes. A successful save to one section preserves
+        the other two.
+      security:
+        - ownerSession: []
+      responses:
+        '200':
+          description: Saved sections.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SiteContent'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
+
+  /admin/home:
+    put:
+      operationId: saveHome
+      tags: [admin-site]
+      summary: Save home
+      description: Require a currently published photo or null to clear the hero. Accept safe Markdown
+        for the intro and plain text for service area.
+      security:
+        - ownerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/HomeContent'}
+      responses:
+        '200':
+          description: Published section.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HomeContent'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
+
+  /admin/page-descriptions:
+    put:
+      operationId: savePageDescriptions
+      tags: [admin-site]
+      summary: Save page descriptions
+      description: Compare effective descriptions for all eight pages. Clearing an override selects
+        the approved shipped default. An invalid length or duplicate prevents the entire save.
+      security:
+        - ownerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PageDescriptions'}
+      responses:
+        '200':
+          description: Published section.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PageDescriptions'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
+
+  /admin/social-links:
+    put:
+      operationId: saveSocialLinks
+      tags: [admin-site]
+      summary: Save social links
+      description: Replace the ordered list of ordinary secure links. Reject invalid labels or URLs
+        and keep the previous publication.
+      security:
+        - ownerSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SocialLinks'}
+      responses:
+        '200':
+          description: Published section.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SocialLinks'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
