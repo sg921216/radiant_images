@@ -10,6 +10,8 @@
 
 **Governing documents**: [feature specification](./spec.md) · [constitution v1.0.0](../../.specify/memory/constitution.md) · [published privacy policy](https://radiantimagesct.com/privacy)
 
+**Later decision, 2026-11-18.** This document preserves the original planning input. The subsequent owner decision supersedes D-10 and its release-default examples throughout this draft. The studio must serve approved edits to script-free readers and browsers within 60 seconds. The current [feature specification](./spec.md), [implementation plan](./plan.md) and [task list](./tasks.md) govern delivery, including the updated recovery, editor and capacity requirements.
+
 ## Inputs and reading guide
 
 ### Sources analysed

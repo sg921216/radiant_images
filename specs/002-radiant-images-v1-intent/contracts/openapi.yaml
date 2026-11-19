@@ -40,12 +40,34 @@ components:
       type: http
       scheme: bearer
   parameters:
+    EditorIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: One strong tag from the last owner read of this section. A wildcard, weak tag or list is invalid.
+      schema: {$ref: '#/components/schemas/EditorTag'}
     id:
       name: id
       in: path
       required: true
       schema: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
   responses:
+    StaleEditor:
+      description: Another save or restore changed this section. Keep the draft and read the latest publication.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties: {error: {properties: {code: {const: stale_edit}}}}
+    EditorPreconditionRequired:
+      description: Read the current section and supply its strong revision tag.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - {$ref: '#/components/schemas/Error'}
+              - properties: {error: {properties: {code: {const: edit_version_required}}}}
     BadRequest:
       description: Validation failed; `fields` maps field name to message.
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
@@ -609,6 +631,7 @@ components:
 
     InquirySubmission:
       type: object
+      additionalProperties: false
       required: [firstName, lastName, email, contactMethod, sessionTypeId, turnstileToken]
       properties:
         firstName: {type: string, minLength: 1, maxLength: 80}
@@ -630,18 +653,11 @@ components:
         message: {type: string, maxLength: 2000}
         turnstileToken: {type: string}
         dueDate:
-          type: string
-          format: date
-          description: For linked Maternity and Newborn only. Real date at most 18 calendar months ahead
-            in the configured timezone. Past dates are valid.
+          description: Raw conditional input. Resolve the offered service key before applying the normalized date rule.
         preferredTimeframe: {type: string, minLength: 0, maxLength: 2000}
         childrenParticipating: {type: boolean}
         childrenDetails:
-          type: string
-          minLength: 0
-          maxLength: 2000
-          description: Optional first names and ages for Family or when children participate. Discard
-            hidden values before processing the submission.
+          description: Raw conditional input. Drop it when hidden before applying the normalized text rule.
       allOf:
         - if:
             properties:
@@ -649,9 +665,19 @@ components:
                 enum: [call, text]
           then:
             required: [phone]
+      x-normalized-schema: NormalizedInquiry
       description: Server resolves the current offered category and its immutable service key. Ignore
         inapplicable or hidden values before validation, deduplication and composition. Exact day and
         free-text timeframe are independently optional.
+
+    NormalizedInquiry:
+      description: Validate the server projection after removing inapplicable fields. A retained due date must also meet the owner-timezone 18-month bound. A retained child detail must be text of at most 2,000 characters.
+      allOf:
+        - {$ref: '#/components/schemas/InquirySubmission'}
+        - type: object
+          properties:
+            dueDate: {type: string, format: date}
+            childrenDetails: {type: string, maxLength: 2000}
 
     Session:
       type: object
@@ -709,7 +735,7 @@ components:
       type: object
       description: History of accepted messages. For client-requested verification, store redacted fixed
         wording with [access code omitted], the provider message identifier internally and null template
-        and invitation IDs. Return no raw private URL, code or grant.
+        and invitation IDs. Return no raw private URL, code or grant. Use one history entry per confirmed issuance, labeled Accepted for sending. Rejection or uncertainty alone produces no sent entry. The timestamp refers to provider acceptance.
       required: [id, templateId, questionnaireInviteId, subject, body, sentAt]
       properties:
         id: {type: string}
@@ -833,13 +859,21 @@ components:
       pattern: ^[0-9A-HJKMNP-TV-Z]{26}$
       description: A category ID or null for General.
 
+    CategoryName:
+      type: string
+      minLength: 1
+      maxLength: 40
+      pattern: '^\S(?:[\s\S]{0,38}\S)?$'
+      not: {pattern: '^\s*[Gg][Ee][Nn][Ee][Rr][Aa][Ll]\s*$'}
+      description: Compare trimmed names ignoring case. General is reserved for an unassigned photo.
+
     Category:
       type: object
       additionalProperties: false
       required: [id, name, sortOrder, showInPortfolio, offerForInquiries, serviceKey]
       properties:
         id: {$ref: '#/components/schemas/Id'}
-        name: {type: string, minLength: 1, maxLength: 40, pattern: \S}
+        name: {$ref: '#/components/schemas/CategoryName'}
         sortOrder: {type: integer, minimum: 0}
         showInPortfolio: {type: boolean}
         offerForInquiries: {type: boolean}
@@ -848,13 +882,19 @@ components:
       description: The server assigns the immutable service key. Linked entries always carry both flags.
         Flags may be withdrawn separately on owner-created entries.
 
+    CategoryNameInput:
+      type: string
+      pattern: '^\s*\S(?:[\s\S]{0,38}\S)?\s*$'
+      not: {pattern: '^\s*[Gg][Ee][Nn][Ee][Rr][Aa][Ll]\s*$'}
+      description: Trim outer whitespace before counting the 1–40 characters. Persist and return the trimmed name.
+
     CategoryInput:
       type: object
       additionalProperties: false
       required: [id, name, sortOrder, showInPortfolio, offerForInquiries]
       properties:
         id: {$ref: '#/components/schemas/Id'}
-        name: {type: string, minLength: 1, maxLength: 40, pattern: \S}
+        name: {$ref: '#/components/schemas/CategoryNameInput'}
         sortOrder: {type: integer, minimum: 0}
         showInPortfolio: {type: boolean}
         offerForInquiries: {type: boolean}
@@ -983,11 +1023,24 @@ components:
       description: Complete set of eight overrides. The empty string selects the shipped default for that
         page. Compare all effective descriptions after default substitution and reject duplicates.
 
+    EditorTag:
+      type: string
+      pattern: '^"[0-9a-f]{32}"$'
+      description: Opaque strong entity tag with quotes included.
+
     SiteContent:
       type: object
       additionalProperties: false
-      required: [home, pageDescriptions, socialLinks]
+      required: [home, pageDescriptions, socialLinks, editTags]
       properties:
+        editTags:
+          type: object
+          additionalProperties: false
+          required: [home, pageDescriptions, socialLinks]
+          properties:
+            home: {$ref: '#/components/schemas/EditorTag'}
+            pageDescriptions: {$ref: '#/components/schemas/EditorTag'}
+            socialLinks: {$ref: '#/components/schemas/EditorTag'}
         home: {$ref: '#/components/schemas/HomeContent'}
         pageDescriptions: {$ref: '#/components/schemas/PageDescriptions'}
         socialLinks: {$ref: '#/components/schemas/SocialLinks'}
@@ -1046,7 +1099,7 @@ components:
         message: {type: string, minLength: 0, maxLength: 2000}
       description: Current client and category data plus the owner-authored plain text message. A missing
         date is null and a blank message is empty. Omit their lines when displayed. Preserve line breaks
-        and render URLs as text.
+        and render URLs as text. Resolve the current session type name when loading the summary.
 
     SessionView:
       oneOf:
@@ -1112,25 +1165,25 @@ components:
       type: object
       additionalProperties: false
       required: [message, verificationAddress, usesSeparateAddress, otherClientCount, sharingEnabled,
-        shared, shareUrl]
+        linkState, shareUrl]
       properties:
         message: {type: string, minLength: 0, maxLength: 2000}
         verificationAddress: {type: string, minLength: 1, maxLength: 254, format: email}
         usesSeparateAddress: {type: boolean}
         otherClientCount: {type: integer, minimum: 0}
         sharingEnabled: {type: boolean}
-        shared: {type: boolean}
+        linkState: {type: string, enum: [private, shared, replacement_required]}
         shareUrl:
           oneOf:
             - {type: string, format: uri}
             - {type: 'null'}
       description: Show the effective address and count other records using it. A positive count warns
         but permits sharing. A shared record keeps its state during global suspension. Return a copyable
-        URL only when sharing is enabled and the record is shared. Contains no verification activity.
+        URL only when sharing is enabled and the record is shared. A retired signing key yields replacement_required until revoke or a newly confirmed share. Contains no verification activity.
       allOf:
         - if:
             properties:
-              shared: {const: true}
+              linkState: {const: shared}
               sharingEnabled: {const: true}
           then:
             properties:
@@ -1235,6 +1288,7 @@ paths:
     post:
       tags: [inquiry]
       summary: Submit contact-form inquiry (CAPTCHA → validate → dedupe → Gmail send)
+
       requestBody:
         required: true
         content:
@@ -1250,7 +1304,28 @@ paths:
                 required: [status]
                 properties:
                   status: {const: sent}
-        '400': {$ref: '#/components/responses/BadRequest'}
+        '400':
+          description: A validation error, or inquiry_form_updated for a legacy Contact draft.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Error'}
+                  - if:
+                      properties:
+                        error:
+                          properties: {code: {const: inquiry_form_updated}}
+                    then:
+                      properties:
+                        error:
+                          properties:
+                            message: {const: 'The inquiry form has changed. Nothing was sent. Keep this tab open and open Contact in a new tab to review and send your inquiry.'}
+              examples:
+                previousContactForm:
+                  value:
+                    error:
+                      code: inquiry_form_updated
+                      message: The inquiry form has changed. Nothing was sent. Keep this tab open and open Contact in a new tab to review and send your inquiry.
         '409': {$ref: '#/components/responses/Conflict'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -1262,7 +1337,7 @@ paths:
         two-minute duplicate guard and forward exactly the applicable fields to the configured recipient.
         Stale options return a field error with no send. Only a transient fingerprint and sanitized
         outcomes enter storage. Definite rejection allows explicit retry. On uncertain dispatch retain
-        input and ask the visitor to check with the owner.
+        input and ask the visitor to check with the owner. An old Contact body with shootType and no sessionTypeId receives the upgrade response before dispatch.
 
 
   # ───────────── Auth ─────────────
@@ -2366,7 +2441,7 @@ paths:
         and preserves the current code and original expiry. An admitted request replaces the previous
         code immediately. Persist only the keyed verifier. Acceptance produces the same 202 for every
         caller, including when a redacted history write requires reconciliation. Never return the address
-        or infer mailbox receipt.
+        or infer mailbox receipt. An uncertain response alone creates no accepted-history row. Repair only against positive evidence for this issuance.
       security: []
       requestBody:
         required: true
@@ -2502,7 +2577,7 @@ paths:
         confirmation of the displayed effective address for each transition into shared. Compare it
         to the current effective address in the same transaction. Repeated requests are idempotent.
         While shared return the same link. Revocation removes all codes and grants. A later share creates
-        a new link; duplicate-address warnings do not prevent the save.
+        a new link; duplicate-address warnings do not prevent the save. Replacing a retired link requires fresh address confirmation and yields a new URL for manual delivery.
       security:
         - ownerSession: []
       requestBody:
@@ -2597,6 +2672,10 @@ paths:
       responses:
         '200':
           description: Ordered collection.
+          headers:
+            ETag:
+              required: true
+              schema: {type: string, pattern: '^"[0-9a-f]{32}"$'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/CategoryList'}
@@ -2605,12 +2684,14 @@ paths:
         '500': {$ref: '#/components/responses/InternalError'}
         '503': {$ref: '#/components/responses/Maintenance'}
     put:
+      parameters:
+        - {$ref: '#/components/parameters/EditorIfMatch'}
       operationId: saveCategories
       tags: [admin-site]
       summary: Replace ordered categories
       description: Reject invalid or duplicate names and linked entries with disabled flags. Preserve
         references on rename, withdrawal and re-offer. Removal reports every dependency on a photo,
-        client, service page or pricing and changes nothing.
+        client, service page or pricing and changes nothing. Create and rename reject General after trimming and case folding. A rename updates current summaries and new mail while preserving previously sent text.
       security:
         - ownerSession: []
       requestBody:
@@ -2649,6 +2730,8 @@ paths:
                         minProperties: 1
                         propertyNames: {pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'}
                         additionalProperties: {type: string, minLength: 1}
+        '412': {$ref: '#/components/responses/StaleEditor'}
+        '428': {$ref: '#/components/responses/EditorPreconditionRequired'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -2665,6 +2748,10 @@ paths:
       responses:
         '200':
           description: Ordered collection.
+          headers:
+            ETag:
+              required: true
+              schema: {type: string, pattern: '^"[0-9a-f]{32}"$'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/TestimonialList'}
@@ -2673,6 +2760,8 @@ paths:
         '500': {$ref: '#/components/responses/InternalError'}
         '503': {$ref: '#/components/responses/Maintenance'}
     put:
+      parameters:
+        - {$ref: '#/components/parameters/EditorIfMatch'}
       operationId: saveTestimonials
       tags: [admin-site]
       summary: Replace ordered testimonials
@@ -2695,6 +2784,8 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '412': {$ref: '#/components/responses/StaleEditor'}
+        '428': {$ref: '#/components/responses/EditorPreconditionRequired'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -2722,6 +2813,8 @@ paths:
 
   /admin/home:
     put:
+      parameters:
+        - {$ref: '#/components/parameters/EditorIfMatch'}
       operationId: saveHome
       tags: [admin-site]
       summary: Save home
@@ -2743,6 +2836,8 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '412': {$ref: '#/components/responses/StaleEditor'}
+        '428': {$ref: '#/components/responses/EditorPreconditionRequired'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -2750,6 +2845,8 @@ paths:
 
   /admin/page-descriptions:
     put:
+      parameters:
+        - {$ref: '#/components/parameters/EditorIfMatch'}
       operationId: savePageDescriptions
       tags: [admin-site]
       summary: Save page descriptions
@@ -2771,6 +2868,8 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '412': {$ref: '#/components/responses/StaleEditor'}
+        '428': {$ref: '#/components/responses/EditorPreconditionRequired'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
         '500': {$ref: '#/components/responses/InternalError'}
@@ -2778,6 +2877,8 @@ paths:
 
   /admin/social-links:
     put:
+      parameters:
+        - {$ref: '#/components/parameters/EditorIfMatch'}
       operationId: saveSocialLinks
       tags: [admin-site]
       summary: Save social links
@@ -2799,6 +2900,8 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '412': {$ref: '#/components/responses/StaleEditor'}
+        '428': {$ref: '#/components/responses/EditorPreconditionRequired'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
         '500': {$ref: '#/components/responses/InternalError'}
