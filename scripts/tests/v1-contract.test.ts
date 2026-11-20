@@ -4,7 +4,7 @@ import addFormats from 'ajv-formats';
 import { expect, test } from 'vitest';
 import { parse } from 'yaml';
 import { siteConfigSchema } from '../../packages/shared/src/schemas/config';
-import { bootstrapSchema } from '../../packages/shared/src/schemas/content';
+import { bootstrapSchema, galleryImageSchema } from '../../packages/shared/src/schemas/content';
 
 type Reference = { $ref: string };
 type WriteOperation = {
@@ -48,6 +48,30 @@ test('public bootstrap config rejects each private delivery field in both contra
     expect(accepts(schema, config)).toBe(false);
     expect(bootstrapSchema.shape.config.safeParse(config).success).toBe(false);
   }
+});
+
+test('public gallery photographs expose only the published fields and three derivative URLs', () => {
+  const urls = {
+    full: 'https://studio.example.invalid/full',
+    card: 'https://studio.example.invalid/card',
+    thumb: 'https://studio.example.invalid/thumb',
+  };
+  const photo = {
+    id: '0'.repeat(26),
+    categoryId: null,
+    altText: 'Two hands holding a flower',
+    sortOrder: 0,
+    width: 800,
+    height: 600,
+    urls,
+  };
+  const image = '#/components/schemas/GalleryImage';
+  expect(accepts(image, photo)).toBe(true);
+  expect(galleryImageSchema.shape.urls.safeParse(urls).success).toBe(true);
+  const extraUrl = { ...urls, original: 'https://studio.example.invalid/private' };
+  expect(galleryImageSchema.shape.urls.safeParse(extraUrl).success).toBe(false);
+  expect(accepts(image, { ...photo, urls: extraUrl })).toBe(false);
+  expect(accepts(image, { ...photo, permissionNotes: 'synthetic marker' })).toBe(false);
 });
 
 test('admin config requires both delivery fields and rejects unknown fields', () => {

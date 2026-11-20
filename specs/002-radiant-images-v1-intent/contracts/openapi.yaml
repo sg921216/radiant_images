@@ -487,6 +487,7 @@ components:
     ShootType: { type: string, enum: [ maternity, newborn, family ] }
     GalleryImage:
       type: object
+      additionalProperties: false
       required: [id, categoryId, altText, sortOrder, width, height, urls]
       properties:
         id: {type: string}
@@ -503,6 +504,7 @@ components:
         height: {type: integer, minimum: 1, maximum: 2000}
         urls:
           type: object
+          additionalProperties: false
           required: [full, card, thumb]
           properties:
             full: {type: string, format: uri}
