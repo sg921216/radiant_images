@@ -592,11 +592,8 @@ components:
         answer: { type: string, maxLength: 2000 }
         sortOrder: { type: integer }
 
-    PublicConfig:
+    CommonConfigFields:
       type: object
-      description: Public settings, including an explicitly owner-approved recovery
-        email. Private recipient/sender addresses are never inferred or exposed
-        through this schema.
       required: [ shootLocations, referralSources, timezone, publicContactEmail ]
       properties:
         shootLocations: { type: array, items: { type: string } }
@@ -612,9 +609,16 @@ components:
               recovery; separately owner-approved. Local example.invalid
               fixtures are not valid launch configuration.'
           }
+    PublicConfig:
+      description: Settings visible to visitors, including the owner-approved public recovery email.
+      $ref: '#/components/schemas/CommonConfigFields'
+      unevaluatedProperties: false
+
     SiteConfig:
+      description: Owner configuration for studio settings and mail delivery.
+      unevaluatedProperties: false
       allOf:
-        - $ref: '#/components/schemas/PublicConfig'
+        - $ref: '#/components/schemas/CommonConfigFields'
         - type: object
           required: [ inquiryRecipient, senderAddress ]
           properties:
@@ -1145,7 +1149,7 @@ components:
     SharingRevision:
       type: string
       pattern: '^[0-9a-f]{32}$'
-      description: Opaque owner-only version of one client's sharing controls and summary details.
+      description: Opaque owner-only version of the editable client record, sharing controls and summary details.
 
     SharingConflict:
       type: object
@@ -2097,13 +2101,15 @@ paths:
         '503': {$ref: '#/components/responses/Maintenance'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '409':
-          description: This draft predates a sharing or effective-address change. The entire client write is refused.
+          description: The reviewed client record, sharing controls or summary details have changed. The entire client write is refused.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/SharingConflict'}
       description: Compare expectedRevision before writing any field or success audit. Missing or malformed revisions return 400.
-        An effective record email change closes sharing and rotates the revision atomically. With an active separate
-        address, editing the record email preserves the share and revision. Refresh client detail after a save or conflict.
+        Advance the revision once in the same transaction as any change to editable client fields.
+        A current no-op retains its revision. An effective verification address change also closes sharing.
+        With a separate verification address, correcting the ordinary email advances the revision and preserves
+        the existing link, codes and browser grants. Refresh client detail after a save or conflict.
     delete:
       tags: [admin-clients]
       security:

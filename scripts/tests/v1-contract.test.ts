@@ -3,6 +3,8 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { expect, test } from 'vitest';
 import { parse } from 'yaml';
+import { siteConfigSchema } from '../../packages/shared/src/schemas/config';
+import { bootstrapSchema } from '../../packages/shared/src/schemas/content';
 
 type Reference = { $ref: string };
 type WriteOperation = {
@@ -24,6 +26,46 @@ validator.addSchema({ components: contract.components, paths: contract.paths }, 
 function accepts(reference: string, value: unknown) {
   return validator.validate(schemaId + reference, value);
 }
+
+const publicSettings = {
+  shootLocations: ['Studio'],
+  referralSources: ['Search'],
+  timezone: 'America/New_York',
+  publicContactEmail: 'studio@example.invalid',
+};
+const deliverySettings = {
+  inquiryRecipient: 'recipient@example.invalid',
+  senderAddress: 'sender@example.invalid',
+};
+
+test('public bootstrap config rejects each private delivery field in both contracts', () => {
+  const schema =
+    '#/paths/~1public~1bootstrap/get/responses/200/content/application~1json/schema/properties/config';
+  expect(accepts(schema, publicSettings)).toBe(true);
+  expect(bootstrapSchema.shape.config.safeParse(publicSettings).success).toBe(true);
+  for (const [key, value] of Object.entries(deliverySettings)) {
+    const config = { ...publicSettings, [key]: value };
+    expect(accepts(schema, config)).toBe(false);
+    expect(bootstrapSchema.shape.config.safeParse(config).success).toBe(false);
+  }
+});
+
+test('admin config requires both delivery fields and rejects unknown fields', () => {
+  const read = '#/paths/~1admin~1config/get/responses/200/content/application~1json/schema';
+  const write =
+    contract.paths['/admin/config']!.put!.requestBody.content['application/json'].schema.$ref;
+  const config = { ...publicSettings, ...deliverySettings };
+  for (const [value, expected] of [
+    [config, true],
+    [{ ...publicSettings, senderAddress: config.senderAddress }, false],
+    [{ ...publicSettings, inquiryRecipient: config.inquiryRecipient }, false],
+    [{ ...config, unexpected: true }, false],
+  ] as const) {
+    expect(accepts(read, value)).toBe(expected);
+    expect(accepts(write, value)).toBe(expected);
+    expect(siteConfigSchema.safeParse(value).success).toBe(expected);
+  }
+});
 
 const inquiry = {
   firstName: 'Test',
