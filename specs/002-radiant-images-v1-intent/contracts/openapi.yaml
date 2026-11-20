@@ -1207,7 +1207,10 @@ components:
         message: {type: string, minLength: 0, maxLength: 2000}
         verificationAddress: {type: string, minLength: 1, maxLength: 254, format: email}
         usesSeparateAddress: {type: boolean}
-        otherClientCount: {type: integer, minimum: 0}
+        otherClientCount:
+          type: integer
+          minimum: 0
+          description: Count distinct other live client records whose ordinary email or separate verification email matches this effective address, regardless of sharing state. Compare trimmed addresses case-insensitively, preserving dots and plus tags.
         sharingEnabled: {type: boolean}
         linkState: {type: string, enum: [private, shared, replacement_required]}
         shareUrl:
@@ -2610,8 +2613,9 @@ paths:
       summary: End this browser's remembered access
       description: For an active link, remove only the grant matching both inputs. Repeating the request
         or supplying a different link's grant discloses no grant state and removes no other access.
-        The browser clears its local grant. A suspended or unavailable link always returns the neutral
-        response.
+        The browser immediately clears this link's grant, expiry and displayed private data across its tabs.
+        During suspension an explicit forget retires only a matching link/grant pair. Matching, unknown,
+        mismatched and repeated requests all receive the same private 404 not_available response.
       security: []
       requestBody:
         required: true
