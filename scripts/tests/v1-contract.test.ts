@@ -5,6 +5,7 @@ import { expect, test } from 'vitest';
 import { parse } from 'yaml';
 import { siteConfigSchema } from '../../packages/shared/src/schemas/config';
 import { bootstrapSchema, galleryImageSchema } from '../../packages/shared/src/schemas/content';
+import { pricingDraftSchema } from '../../packages/shared/src/schemas/pricing';
 
 type Reference = { $ref: string };
 type WriteOperation = {
@@ -38,16 +39,96 @@ const deliverySettings = {
   senderAddress: 'sender@example.invalid',
 };
 
-test('public bootstrap config rejects each private delivery field in both contracts', () => {
-  const schema =
-    '#/paths/~1public~1bootstrap/get/responses/200/content/application~1json/schema/properties/config';
-  expect(accepts(schema, publicSettings)).toBe(true);
-  expect(bootstrapSchema.shape.config.safeParse(publicSettings).success).toBe(true);
-  for (const [key, value] of Object.entries(deliverySettings)) {
-    const config = { ...publicSettings, [key]: value };
-    expect(accepts(schema, config)).toBe(false);
-    expect(bootstrapSchema.shape.config.safeParse(config).success).toBe(false);
+test.each(['~1public~1bootstrap', '~1public~1v1~1bootstrap'])(
+  'public bootstrap config at %s rejects each private delivery field',
+  (path) => {
+    const schema =
+      '#/paths/' + path + '/get/responses/200/content/application~1json/schema/properties/config';
+    expect(accepts(schema, publicSettings)).toBe(true);
+    expect(bootstrapSchema.shape.config.safeParse(publicSettings).success).toBe(true);
+    for (const [key, value] of Object.entries(deliverySettings)) {
+      const config = { ...publicSettings, [key]: value };
+      expect(accepts(schema, config)).toBe(false);
+      expect(bootstrapSchema.shape.config.safeParse(config).success).toBe(false);
+    }
+  },
+);
+
+test('legacy and V1 bootstrap routes accept their respective gallery shapes', () => {
+  const legacy = '#/paths/~1public~1bootstrap/get/responses/200/content/application~1json/schema';
+  const current =
+    '#/paths/~1public~1v1~1bootstrap/get/responses/200/content/application~1json/schema';
+  const id = '0'.repeat(26);
+  const url = 'https://studio.example.invalid/images/flower/card';
+  const photo = {
+    id,
+    altText: 'A flower in the studio',
+    sortOrder: 0,
+    width: 800,
+    height: 600,
+    urls: { full: url, card: url, thumb: url },
+  };
+  const snapshot = {
+    banner: null,
+    config: publicSettings,
+    pages: [],
+    faq: [],
+    pricing: { revisionId: id, publishedAt: '2026-11-20T12:00:00.000Z', packages: [] },
+  };
+  const legacyPhoto = { ...photo, tag: 'general' };
+  const legacySnapshot = { ...snapshot, gallery: [legacyPhoto] };
+  const services = ['maternity', 'newborn', 'family'];
+  const pages = ['home', ...services, 'about', 'faq', 'contact', 'portfolio'];
+  const currentSnapshot = {
+    ...snapshot,
+    gallery: [{ ...photo, categoryId: null }],
+    categories: services.map((serviceKey, sortOrder) => ({
+      id: String(sortOrder).padStart(26, '0'),
+      name: serviceKey,
+      serviceKey,
+      sortOrder,
+      showInPortfolio: true,
+      offerForInquiries: true,
+    })),
+    home: { heroImageId: null, homeIntroMd: '', serviceArea: 'Connecticut' },
+    testimonials: [],
+    socialLinks: [],
+    pageDescriptions: Object.fromEntries(pages.map((page) => [page, ''])),
+  };
+  for (const [path, response] of [
+    [legacy, legacySnapshot],
+    [current, currentSnapshot],
+  ] as const) {
+    expect(accepts(path, response)).toBe(true);
+    expect(accepts(path, { ...response, gallery: [] })).toBe(true);
   }
+  expect(accepts(current, legacySnapshot)).toBe(false);
+  expect(accepts(legacy, currentSnapshot)).toBe(false);
+  expect(
+    accepts(legacy, { ...legacySnapshot, gallery: [{ ...legacyPhoto, categoryId: null }] }),
+  ).toBe(false);
+});
+
+test('pricing drafts accept packages without IDs and published revisions require IDs', () => {
+  const write =
+    contract.paths['/admin/pricing']!.put!.requestBody.content['application/json'].schema.$ref;
+  const published = '#/paths/~1admin~1pricing/put/responses/200/content/application~1json/schema';
+  const packages = ['maternity', 'newborn', 'family'].map((shootType) => ({
+    shootType,
+    sortOrder: 0,
+    name: 'Studio session',
+    priceCents: 25000,
+    description: '',
+    inclusions: ['Portrait session'],
+  }));
+  const withIds = packages.map((pkg, i) => ({ ...pkg, id: String(i).padStart(26, '0') }));
+  for (const draft of [{ packages }, { packages: withIds }]) {
+    expect(pricingDraftSchema.safeParse(draft).success).toBe(true);
+    expect(accepts(write, draft)).toBe(true);
+  }
+  const revision = { revisionId: '0'.repeat(26), publishedAt: '2026-11-20T12:00:00Z' };
+  expect(accepts(published, { ...revision, packages })).toBe(false);
+  expect(accepts(published, { ...revision, packages: withIds })).toBe(true);
 });
 
 test('public gallery photographs expose only the published fields and three derivative URLs', () => {

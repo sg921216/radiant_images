@@ -485,13 +485,11 @@ components:
                 retryable: { const: false }
 
     ShootType: { type: string, enum: [ maternity, newborn, family ] }
-    GalleryImage:
+    GalleryImageFields:
       type: object
-      additionalProperties: false
-      required: [id, categoryId, altText, sortOrder, width, height, urls]
+      required: [id, altText, sortOrder, width, height, urls]
       properties:
         id: {type: string}
-        categoryId: {$ref: '#/components/schemas/CategoryIdOrNull'}
         altText:
           type: string
           minLength: 1
@@ -511,6 +509,20 @@ components:
             card: {type: string, format: uri}
             thumb: {type: string, format: uri}
 
+    GalleryImage:
+      $ref: '#/components/schemas/GalleryImageFields'
+      required: [categoryId]
+      properties:
+        categoryId: {$ref: '#/components/schemas/CategoryIdOrNull'}
+      unevaluatedProperties: false
+
+    LegacyGalleryImage:
+      $ref: '#/components/schemas/GalleryImageFields'
+      required: [tag]
+      properties:
+        tag: {enum: [maternity, newborn, family, general]}
+      unevaluatedProperties: false
+
     Banner:
       type: object
       required: [ id, message, linkUrl, startsAt, endsAt ]
@@ -529,13 +541,14 @@ components:
         startsAt: { type: string, format: date-time }
         endsAt: { type: string, format: date-time }
 
-    Package:
+    DraftPackage:
       type: object
-      required: [ id, shootType, sortOrder, name, priceCents, description, inclusions ]
+      additionalProperties: false
+      required: [ shootType, sortOrder, name, priceCents, description, inclusions ]
       properties:
         id: { type: string }
         shootType: { $ref: '#/components/schemas/ShootType' }
-        sortOrder: { type: integer }
+        sortOrder: { type: integer, minimum: 0 }
         name: { type: string, minLength: 1, maxLength: 60 }
         priceCents: { type: integer, minimum: 0 }
         description: { type: string, maxLength: 500 }
@@ -546,6 +559,10 @@ components:
             maxItems: 15,
             items: { type: string, maxLength: 120 }
           }
+    Package:
+      $ref: '#/components/schemas/DraftPackage'
+      required: [id]
+      description: Each published package has a server-assigned ID.
     PricingRevision:
       type: object
       required: [ revisionId, publishedAt, packages ]
@@ -560,11 +577,10 @@ components:
       properties:
         packages:
           type: array
-          items:
-            allOf:
-              - $ref: '#/components/schemas/Package'
-              - type: object
-                properties: { id: { type: string, description: 'ignored on publish' } }
+          minItems: 3
+          maxItems: 60
+          items: {$ref: '#/components/schemas/DraftPackage'}
+          description: A draft may omit package IDs. The server assigns IDs on publication.
 
     HowItWorksStep:
       type: object
@@ -1247,6 +1263,32 @@ components:
 paths:
   # ───────────── Public ─────────────
   /public/bootstrap:
+    get:
+      tags: [public]
+      summary: Current public content for the 001 browser bundle
+      description: Project the same current publication into the six fields accepted by the 001 client. Map the three fixed service keys to their original tags and all other published photos to general. Preserve gallery order and exclude unpublished photos.
+      responses:
+        '200':
+          description: The legacy shape remains readable by already-open marketing pages.
+          headers:
+            Cache-Control: {required: true, schema: {const: 'public, max-age=0, s-maxage=20, must-revalidate'}}
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [banner, config, gallery, pages, faq, pricing]
+                properties:
+                  banner: {oneOf: [{$ref: '#/components/schemas/Banner'}, {type: 'null'}]}
+                  config: {$ref: '#/components/schemas/PublicConfig'}
+                  gallery: {type: array, items: {$ref: '#/components/schemas/LegacyGalleryImage'}}
+                  pages: {type: array, items: {$ref: '#/components/schemas/PageContent'}}
+                  faq: {type: array, items: {$ref: '#/components/schemas/FaqEntry'}}
+                  pricing: {$ref: '#/components/schemas/PricingRevision'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/BulkReadUnavailable'}
+
+  /public/v1/bootstrap:
     get:
       tags: [public]
       summary: Everything a public page needs in one call
