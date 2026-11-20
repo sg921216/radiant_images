@@ -1132,11 +1132,31 @@ components:
         rememberedAccess: {$ref: '#/components/schemas/RememberedAccess'}
         expiresAt: {type: string, format: date-time}
 
+    SharingRevision:
+      type: string
+      pattern: '^[0-9a-f]{32}$'
+      description: Opaque owner-only version of one client's sharing controls and summary details.
+
+    SharingConflict:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: {const: session_share_changed}
+            message: {type: string, minLength: 1}
+      description: Read the current owner view and review the change before applying another action.
+
     SessionDetailsInput:
       type: object
       additionalProperties: false
-      required: [message, recipientEmail]
+      required: [message, recipientEmail, expectedRevision]
       properties:
+        expectedRevision: {$ref: '#/components/schemas/SharingRevision'}
         message: {type: string, minLength: 0, maxLength: 2000}
         recipientEmail:
           oneOf:
@@ -1150,23 +1170,26 @@ components:
       oneOf:
         - type: object
           additionalProperties: false
-          required: [shared, addressConfirmed, confirmedAddress]
+          required: [shared, addressConfirmed, confirmedAddress, expectedRevision]
           properties:
+            expectedRevision: {$ref: '#/components/schemas/SharingRevision'}
             shared: {const: true}
             addressConfirmed: {const: true}
             confirmedAddress: {type: string, minLength: 1, maxLength: 254, format: email}
         - type: object
           additionalProperties: false
-          required: [shared]
+          required: [shared, expectedRevision]
           properties:
+            expectedRevision: {$ref: '#/components/schemas/SharingRevision'}
             shared: {const: false}
 
     OwnerSessionShare:
       type: object
       additionalProperties: false
       required: [message, verificationAddress, usesSeparateAddress, otherClientCount, sharingEnabled,
-        linkState, shareUrl]
+        linkState, shareUrl, sharingRevision]
       properties:
+        sharingRevision: {$ref: '#/components/schemas/SharingRevision'}
         message: {type: string, minLength: 0, maxLength: 2000}
         verificationAddress: {type: string, minLength: 1, maxLength: 254, format: email}
         usesSeparateAddress: {type: boolean}
@@ -1236,7 +1259,8 @@ paths:
                   testimonials: {$ref: '#/components/schemas/TestimonialList'}
                   socialLinks: {$ref: '#/components/schemas/SocialLinks'}
                   pageDescriptions: {$ref: '#/components/schemas/PageDescriptions'}
-                description: Return categories offered for at least one public use. Gallery contains
+                description: Read all fields at one D1 transaction boundary using one effective time.
+                  Return categories offered for at least one public use. Gallery contains
                   published photos in owner order, including General and photos with a withdrawn category.
                   Consumers select offered flags by purpose.
                 additionalProperties: false
@@ -2439,9 +2463,11 @@ paths:
         Reserve capacity before replacing a code. One issuance per rolling minute and five per rolling
         24 hours per link, plus five per network address per 10 minutes. A throttled request sends nothing
         and preserves the current code and original expiry. An admitted request replaces the previous
-        code immediately. Persist only the keyed verifier. Acceptance produces the same 202 for every
+        code immediately. Persist only the keyed verifier for the code. A durable acceptance receipt produces the same 202 for every
         caller, including when a redacted history write requires reconciliation. Never return the address
-        or infer mailbox receipt. An uncertain response alone creates no accepted-history row. Repair only against positive evidence for this issuance.
+        or infer mailbox receipt. If the provider reply is lost before its ID and acceptance time are
+        durably associated with this issuance, classify it as uncertain (504 if a reply is possible).
+        Preserve the valid code and require a new client action for any new send.
       security: []
       requestBody:
         required: true
@@ -2450,7 +2476,7 @@ paths:
             schema: {$ref: '#/components/schemas/CodeRequestInput'}
       responses:
         '202':
-          description: The provider accepted the message. The response is independent of the recipient.
+          description: The provider acceptance and its issuance ID are durably recorded. The response is independent of the recipient.
           headers:
             Cache-Control:
               required: true
@@ -2575,7 +2601,9 @@ paths:
       summary: Share or revoke the current summary
       description: For an authorized enable request, check the global switch before any mutation. Require
         confirmation of the displayed effective address for each transition into shared. Compare it
-        to the current effective address in the same transaction. Repeated requests are idempotent.
+        to the current effective address in the same transaction as the expectedRevision check.
+        A repeated action using the current revision preserves the result. An obsolete revision
+        returns a conflict even if the requested state happens to match. After a lost reply, read again.
         While shared return the same link. Revocation removes all codes and grants. A later share creates
         a new link; duplicate-address warnings do not prevent the save. Replacing a retired link requires fresh address confirmation and yields a new URL for manual delivery.
       security:
@@ -2596,12 +2624,13 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
-          description: Session sharing is switched off, or the confirmed address went stale before sharing.
-            Neither case changes state.
+          description: Sharing is off, the confirmed address changed, or the owner's revision is stale.
+            Each conflict preserves the current state.
           content:
             application/json:
               schema:
                 oneOf:
+                  - {$ref: '#/components/schemas/SharingConflict'}
                   - type: object
                     additionalProperties: false
                     required: [error]
@@ -2636,7 +2665,7 @@ paths:
       operationId: saveOwnerSessionDetails
       tags: [admin-session-sharing]
       summary: Save a message and the optional verification address
-      description: Save atomically with audit. A material separate-address change closes the active
+      description: Compare expectedRevision and save atomically with the sharing revision and audit. A material separate-address change closes the active
         link and all dependent access. Editing only the message is visible on the next authorized read.
         Other client email continues to use the record address.
       security:
@@ -2656,6 +2685,11 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: The owner's sharing revision is stale. The current details and link are preserved.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SharingConflict'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
         '500': {$ref: '#/components/responses/InternalError'}

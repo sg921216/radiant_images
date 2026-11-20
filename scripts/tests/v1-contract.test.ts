@@ -19,7 +19,7 @@ const contract = parse(
 const schemaId = 'urn:radiant:feature-contract';
 const validator = new Ajv2020({ strict: false });
 addFormats(validator);
-validator.addSchema({ components: contract.components }, schemaId);
+validator.addSchema({ components: contract.components, paths: contract.paths }, schemaId);
 
 function accepts(reference: string, value: unknown) {
   return validator.validate(schemaId + reference, value);
@@ -36,6 +36,39 @@ const inquiry = {
 const wire =
   contract.paths['/inquiries']!.post!.requestBody.content['application/json'].schema.$ref;
 const normalized = '#/components/schemas/NormalizedInquiry';
+
+test.each([
+  ['SessionShareInput', { shared: true, addressConfirmed: true, confirmedAddress: inquiry.email }],
+  ['SessionShareInput', { shared: false }],
+  ['SessionDetailsInput', { message: 'Meet at the studio.', recipientEmail: null }],
+] as const)('%s binds the owner action to the reviewed revision', (schema, action) => {
+  const reference = '#/components/schemas/' + schema;
+  expect(accepts(reference, action)).toBe(false);
+  expect(accepts(reference, { ...action, expectedRevision: '' })).toBe(false);
+  expect(accepts(reference, { ...action, expectedRevision: 'a'.repeat(32) })).toBe(true);
+});
+
+test('owner reads supply a revision even when sharing is private', () => {
+  const share = {
+    message: '',
+    verificationAddress: inquiry.email,
+    usesSeparateAddress: false,
+    otherClientCount: 0,
+    sharingEnabled: true,
+    linkState: 'private',
+    shareUrl: null,
+  };
+  const reference = '#/components/schemas/OwnerSessionShare';
+  expect(accepts(reference, share)).toBe(false);
+  expect(accepts(reference, { ...share, sharingRevision: 'b'.repeat(32) })).toBe(true);
+});
+
+test.each(['session-share', 'session-details'])('%s declares the stale owner response', (route) => {
+  const schema = `#/paths/~1admin~1clients~1%7Bid%7D~1${route}/put/responses/409/content/application~1json/schema`;
+  const error = { code: 'session_share_changed', message: 'Review the current sharing status.' };
+  expect(accepts(schema, { error })).toBe(true);
+  expect(accepts(schema, { error: { ...error, shareUrl: 'unexpected' } })).toBe(false);
+});
 
 test.each([{ dueDate: 'invalid-date' }, { childrenDetails: 'a'.repeat(2001) }])(
   'conditional fields can reach applicability checks and must be valid if retained',
