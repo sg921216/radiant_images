@@ -2614,6 +2614,7 @@ paths:
       description: For an active link, remove only the grant matching both inputs. Repeating the request
         or supplying a different link's grant discloses no grant state and removes no other access.
         The browser immediately clears this link's grant, expiry and displayed private data across its tabs.
+        A late view or verification response from before Forget cannot restore private details or remembered access.
         During suspension an explicit forget retires only a matching link/grant pair. Matching, unknown,
         mismatched and repeated requests all receive the same private 404 not_available response.
       security: []
