@@ -6,6 +6,7 @@ import { parse } from 'yaml';
 import { siteConfigSchema } from '../../packages/shared/src/schemas/config';
 import { bootstrapSchema, galleryImageSchema } from '../../packages/shared/src/schemas/content';
 import { pricingDraftSchema } from '../../packages/shared/src/schemas/pricing';
+import { socialProfileSchema } from '../../packages/shared/src/schemas/siteContent';
 
 type Reference = { $ref: string };
 type WriteOperation = {
@@ -38,6 +39,23 @@ const deliverySettings = {
   inquiryRecipient: 'recipient@example.invalid',
   senderAddress: 'sender@example.invalid',
 };
+
+test.each([
+  ['https://social.example.invalid/@radiant', true],
+  ['https://social.example.invalid:8443/profile?handle=@radiant#work', true],
+  ['https://[2001:db8::1]/studio', true],
+  ['https://name@social.example.invalid/studio', false],
+  ['https://name:pass@social.example.invalid/studio', false],
+  ['https://@social.example.invalid/studio', false],
+  ['https:///studio', false],
+  ['https://:443/studio', false],
+  ['http://social.example.invalid/studio', false],
+] as const)('social profile destination %s has the expected eligibility', (url, expected) => {
+  const profile = { id: '0'.repeat(26), label: 'Studio portfolio', url };
+  const input = contract.paths['/admin/social-links']!.put!.requestBody.content['application/json'];
+  expect(accepts(input.schema.$ref, [profile])).toBe(expected);
+  expect(socialProfileSchema.safeParse(profile).success).toBe(expected);
+});
 
 test.each(['~1public~1bootstrap', '~1public~1v1~1bootstrap'])(
   'public bootstrap config at %s rejects each private delivery field',

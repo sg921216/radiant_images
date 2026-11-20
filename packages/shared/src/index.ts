@@ -3,6 +3,7 @@ export * from './schemas/common';
 export * from './schemas/content';
 export * from './schemas/inquiry';
 export * from './schemas/contentEdit';
+export * from './schemas/siteContent';
 export * from './schemas/pricing';
 export * from './imageHeader';
 export * from './schemas/gallery';

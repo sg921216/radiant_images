@@ -990,7 +990,10 @@ components:
       properties:
         id: {$ref: '#/components/schemas/Id'}
         label: {type: string, minLength: 1, maxLength: 40, pattern: \S}
-        url: {type: string, format: uri, pattern: '^https://'}
+        url:
+          type: string
+          format: uri
+          pattern: '^https://(?![^/?#]*@)[^:/?#\\\s][^\\\s]*$'
       description: Ordinary outbound HTTPS URL with a host and no embedded user information. Array position
         determines display order.
 
