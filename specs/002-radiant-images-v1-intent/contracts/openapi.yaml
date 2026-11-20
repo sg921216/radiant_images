@@ -722,12 +722,22 @@ components:
       description: Require an offered session type for a new or reassigned record. Editing an existing
         record may preserve its withdrawn session type.
 
+    ClientUpdateInput:
+      allOf:
+        - {$ref: '#/components/schemas/ClientInput'}
+        - type: object
+          required: [expectedRevision]
+          properties:
+            expectedRevision: {$ref: '#/components/schemas/SharingRevision'}
+      description: Every full update submits the revision from the client detail read that supplied this draft.
+
     ClientDetail:
       allOf:
         - $ref: '#/components/schemas/Client'
         - type: object
-          required: [ emails, checklist, questionnaires ]
+          required: [ emails, checklist, questionnaires, sharingRevision ]
           properties:
+            sharingRevision: {$ref: '#/components/schemas/SharingRevision'}
             emails: { type: array, items: { $ref: '#/components/schemas/ClientEmail' } }
             checklist: { type: array, items: { $ref: '#/components/schemas/ChecklistState' } }
             questionnaires: { type: array, items: { $ref: '#/components/schemas/QuestionnaireInvite' } }
@@ -1221,7 +1231,9 @@ components:
       required: [share, linkClosed]
       properties:
         share: {$ref: '#/components/schemas/OwnerSessionShare'}
-        linkClosed: {type: boolean}
+        linkClosed:
+          type: boolean
+          description: True when this save closed an existing shared link, including during release-wide suspension. A message-only save or already private record returns false.
 
 paths:
   # ───────────── Public ─────────────
@@ -1801,24 +1813,23 @@ paths:
       summary: Current published revision (same as public) for editing
       responses:
         '200':
-          {
-            "description": "OK",
-            "content":
-              {
-                "application/json": { "schema": { "$ref": "#/components/schemas/PricingRevision" } }
-              }
-          }
+          description: Current pricing and its owner edit tag from one read.
+          headers:
+            ETag: {required: true, schema: {$ref: '#/components/schemas/EditorTag'}}
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/PricingRevision'}}
         '401': { "$ref": "#/components/responses/Unauthorized" }
         '403': { "$ref": "#/components/responses/Forbidden" }
         '500': { "$ref": "#/components/responses/InternalError" }
         "503":
           $ref: "#/components/responses/Maintenance"
     put:
+      parameters:
+        - {$ref: '#/components/parameters/EditorIfMatch'}
       tags: [ admin-pricing ]
       security: [ { ownerSession: [] } ]
-      summary: Publish a complete immutable revision and atomically replace the
-        singleton current-revision pointer; last committed publication wins even
-        with equal timestamps
+      summary: Publish the full price list conditional on the reviewed pricing tag
+      description: Commit the new immutable revision, current pointer, edit tag and success audit together.
       requestBody:
         {
           required: true,
@@ -1839,6 +1850,8 @@ paths:
         '400': { "$ref": "#/components/responses/BadRequest" }
         '401': { "$ref": "#/components/responses/Unauthorized" }
         '403': { "$ref": "#/components/responses/Forbidden" }
+        '412': {$ref: '#/components/responses/StaleEditor'}
+        '428': {$ref: '#/components/responses/EditorPreconditionRequired'}
         '429': { "$ref": "#/components/responses/TooManyRequests" }
         '500': { "$ref": "#/components/responses/InternalError" }
         "503":
@@ -1857,7 +1870,25 @@ paths:
             schema: { type: string, enum: [ about, maternity, newborn, family ] }
           }
       ]
+    get:
+      operationId: readOwnerPage
+      tags: [admin-content]
+      security: [{ownerSession: []}]
+      summary: Read the current publication and its section tag together
+      responses:
+        '200':
+          description: Page copy and How It Works
+          headers:
+            ETag: {required: true, schema: {$ref: '#/components/schemas/EditorTag'}}
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/PageContent'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
     put:
+      parameters:
+        - {$ref: '#/components/parameters/EditorIfMatch'}
       tags: [ admin-content ]
       security: [ { ownerSession: [] } ]
       requestBody:
@@ -1870,6 +1901,8 @@ paths:
         '400': { "$ref": "#/components/responses/BadRequest" }
         '401': { "$ref": "#/components/responses/Unauthorized" }
         '403': { "$ref": "#/components/responses/Forbidden" }
+        '412': {$ref: '#/components/responses/StaleEditor'}
+        '428': {$ref: '#/components/responses/EditorPreconditionRequired'}
         '429': { "$ref": "#/components/responses/TooManyRequests" }
         '500': { "$ref": "#/components/responses/InternalError" }
         "503":
@@ -1877,7 +1910,25 @@ paths:
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
   /admin/faq:
+    get:
+      operationId: readOwnerFaq
+      tags: [admin-content]
+      security: [{ownerSession: []}]
+      summary: Read the current publication and its section tag together
+      responses:
+        '200':
+          description: Ordered FAQ list
+          headers:
+            ETag: {required: true, schema: {$ref: '#/components/schemas/EditorTag'}}
+          content:
+            application/json: {schema: {type: array, items: {$ref: '#/components/schemas/FaqEntry'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Maintenance'}
     put:
+      parameters:
+        - {$ref: '#/components/parameters/EditorIfMatch'}
       tags: [ admin-content ]
       security: [ { ownerSession: [] } ]
       summary: Full replacement of FAQ list (ordered)
@@ -1897,6 +1948,8 @@ paths:
         '400': { "$ref": "#/components/responses/BadRequest" }
         '401': { "$ref": "#/components/responses/Unauthorized" }
         '403': { "$ref": "#/components/responses/Forbidden" }
+        '412': {$ref: '#/components/responses/StaleEditor'}
+        '428': {$ref: '#/components/responses/EditorPreconditionRequired'}
         '429': { "$ref": "#/components/responses/TooManyRequests" }
         '500': { "$ref": "#/components/responses/InternalError" }
         "503":
@@ -2028,7 +2081,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/ClientInput'}
+            schema: {$ref: '#/components/schemas/ClientUpdateInput'}
       responses:
         '200':
           description: OK
@@ -2043,8 +2096,14 @@ paths:
         '500': {$ref: '#/components/responses/InternalError'}
         '503': {$ref: '#/components/responses/Maintenance'}
         '413': {$ref: '#/components/responses/PayloadTooLarge'}
-      description: Changing the client's record email closes sharing atomically if that email is the
-        verification address. An existing separate verification address leaves sharing active.
+        '409':
+          description: This draft predates a sharing or effective-address change. The entire client write is refused.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SharingConflict'}
+      description: Compare expectedRevision before writing any field or success audit. Missing or malformed revisions return 400.
+        An effective record email change closes sharing and rotates the revision atomically. With an active separate
+        address, editing the record email preserves the share and revision. Refresh client detail after a save or conflict.
     delete:
       tags: [admin-clients]
       security:

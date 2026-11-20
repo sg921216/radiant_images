@@ -70,6 +70,68 @@ test.each(['session-share', 'session-details'])('%s declares the stale owner res
   expect(accepts(schema, { error: { ...error, shareUrl: 'unexpected' } })).toBe(false);
 });
 
+test('ordinary client edits carry the revision read with the draft', () => {
+  const route = contract.paths['/admin/clients/{id}']!;
+  const update = route.put!.requestBody.content['application/json'].schema.$ref;
+  const create =
+    contract.paths['/admin/clients']!.post!.requestBody.content['application/json'].schema.$ref;
+  const input = {
+    firstName: 'Test',
+    lastName: 'Client',
+    email: inquiry.email,
+    sessionTypeId: inquiry.sessionTypeId,
+  };
+  const revision = 'a'.repeat(32);
+  expect(accepts(create, input)).toBe(true);
+  expect(accepts(update, input)).toBe(false);
+  expect(accepts(update, { ...input, expectedRevision: '' })).toBe(false);
+  expect(accepts(update, { ...input, expectedRevision: revision })).toBe(true);
+  const detail = {
+    ...input,
+    id: 'test',
+    phone: null,
+    sessionDate: null,
+    notes: '',
+    createdAt: '2026-11-18T12:00:00Z',
+    sessionTypeName: 'Family',
+    emails: [],
+    checklist: [],
+    questionnaires: [],
+  };
+  const read =
+    '#/paths/~1admin~1clients~1%7Bid%7D/get/responses/200/content/application~1json/schema';
+  expect(accepts(read, detail)).toBe(false);
+  expect(accepts(read, { ...detail, sharingRevision: revision })).toBe(true);
+  const conflict =
+    '#/paths/~1admin~1clients~1%7Bid%7D/put/responses/409/content/application~1json/schema';
+  expect(
+    accepts(conflict, { error: { code: 'session_share_changed', message: 'Review this client.' } }),
+  ).toBe(true);
+});
+
+test('share and details saves each return their documented owner response', () => {
+  const owner = {
+    message: '',
+    verificationAddress: inquiry.email,
+    usesSeparateAddress: false,
+    otherClientCount: 0,
+    sharingEnabled: true,
+    linkState: 'private',
+    shareUrl: null,
+    sharingRevision: 'a'.repeat(32),
+  };
+  const response = (route: string) =>
+    '#/paths/~1admin~1clients~1%7Bid%7D~1' +
+    route +
+    '/put/responses/200/content/application~1json/schema';
+  expect(accepts(response('session-share'), owner)).toBe(true);
+  expect(accepts(response('session-share'), { share: owner, linkClosed: true })).toBe(false);
+  expect(accepts(response('session-details'), owner)).toBe(false);
+  for (const linkClosed of [true, false]) {
+    expect(accepts(response('session-details'), { share: owner, linkClosed })).toBe(true);
+  }
+});
+
 test.each([{ dueDate: 'invalid-date' }, { childrenDetails: 'a'.repeat(2001) }])(
   'conditional fields can reach applicability checks and must be valid if retained',
   (conditional) => {
@@ -99,12 +161,28 @@ test('category input counts trimmed characters and published names are canonical
   expect(accepts('#/components/schemas/Category', { ...published, name: label })).toBe(true);
 });
 
-test.each(['categories', 'testimonials', 'home', 'page-descriptions', 'social-links'])(
-  'the %s editor declares stale and missing version handling',
-  (section) => {
-    const write = contract.paths[`/admin/${section}`]!.put!;
-    expect(write.parameters).toContainEqual({ $ref: '#/components/parameters/EditorIfMatch' });
-    expect(write.responses['412']?.$ref).toBe('#/components/responses/StaleEditor');
-    expect(write.responses['428']?.$ref).toBe('#/components/responses/EditorPreconditionRequired');
+test.each([
+  'categories',
+  'testimonials',
+  'home',
+  'page-descriptions',
+  'social-links',
+  'pricing',
+  'faq',
+  'pages/{page}',
+])('the %s editor declares stale and missing version handling', (section) => {
+  const write = contract.paths[`/admin/${section}`]!.put!;
+  expect(write.parameters).toContainEqual({ $ref: '#/components/parameters/EditorIfMatch' });
+  expect(write.responses['412']?.$ref).toBe('#/components/responses/StaleEditor');
+  expect(write.responses['428']?.$ref).toBe('#/components/responses/EditorPreconditionRequired');
+});
+
+test.each(['pricing', 'faq', 'pages/{page}'])(
+  'the %s owner read supplies its section tag',
+  (route) => {
+    const response = contract.paths['/admin/' + route]!.get?.responses['200'];
+    expect(response).toMatchObject({
+      headers: { ETag: { required: true, schema: { $ref: '#/components/schemas/EditorTag' } } },
+    });
   },
 );
