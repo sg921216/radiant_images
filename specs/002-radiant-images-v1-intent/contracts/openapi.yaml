@@ -2648,9 +2648,11 @@ paths:
       tags: [client-session]
       summary: Redeem the latest code for this link
       description: Accept one code exactly once within 15 minutes. Require the same active link and
-        current bound address. Consume the code and issue the grant atomically. Ten wrong attempts for
-        one link within 10 minutes block all further attempts, including the correct code, during the
-        lock. Rate limits never consume or extend the code. Limit ten attempts per network address per
+        current bound address. Consume the code and issue the grant atomically. Count wrong attempts for this link strictly newer
+        than ten minutes ago. With ten counted, return 429 even for a correct code. Retry-After gives
+        whole seconds rounded up until the oldest counted attempt ages out. Refused attempts during
+        this lock leave the window and code unchanged. At the exact boundary a valid code may succeed
+        subject to the independent network limit. Rate limits never consume or extend the code. Limit ten attempts per network address per
         10 minutes.
       security: []
       requestBody:
