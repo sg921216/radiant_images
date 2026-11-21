@@ -240,6 +240,15 @@ test('pricing drafts accept packages without IDs and published revisions require
     expect(pricingDraftSchema.safeParse(draft).success).toBe(true);
     expect(accepts(write, draft)).toBe(true);
   }
+  for (const missing of packages) {
+    const remaining = packages.filter((pkg) => pkg.shootType !== missing.shootType);
+    const draft = { packages: [...remaining, { ...remaining[0]!, sortOrder: 1 }] };
+    expect(pricingDraftSchema.safeParse(draft).success).toBe(false);
+    expect(accepts(write, draft), `Missing ${missing.shootType} pricing`).toBe(false);
+  }
+  const extraField = { packages, extra: true };
+  expect(pricingDraftSchema.safeParse(extraField).success).toBe(false);
+  expect(accepts(write, extraField)).toBe(false);
   const revision = { revisionId: '0'.repeat(26), publishedAt: '2026-11-20T12:00:00Z' };
   expect(accepts(published, { ...revision, packages })).toBe(false);
   expect(accepts(published, { ...revision, packages: withIds })).toBe(true);

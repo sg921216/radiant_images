@@ -576,6 +576,7 @@ components:
         packages: { type: array, items: { $ref: '#/components/schemas/Package' } }
     PricingDraftInput:
       type: object
+      additionalProperties: false
       required: [ packages ]
       description: Full replacement; must include ≥1 package per shoot type.
       properties:
@@ -584,6 +585,10 @@ components:
           minItems: 3
           maxItems: 60
           items: {$ref: '#/components/schemas/DraftPackage'}
+          allOf:
+            - contains: {properties: {shootType: {const: maternity}}}
+            - contains: {properties: {shootType: {const: newborn}}}
+            - contains: {properties: {shootType: {const: family}}}
           description: A draft may omit package IDs. The server assigns IDs on publication.
 
     HowItWorksStep:
