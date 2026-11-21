@@ -489,7 +489,7 @@ components:
       type: object
       required: [id, altText, sortOrder, width, height, urls]
       properties:
-        id: {type: string}
+        id: {$ref: '#/components/schemas/Id'}
         altText:
           type: string
           minLength: 1
@@ -525,9 +525,10 @@ components:
 
     Banner:
       type: object
+      additionalProperties: false
       required: [ id, message, linkUrl, startsAt, endsAt ]
       properties:
-        id: { type: string }
+        id: {$ref: '#/components/schemas/Id'}
         message: { type: string, minLength: 1, maxLength: 200 }
         linkUrl: { type: [ string, 'null' ], format: uri }
         startsAt: { type: string, format: date-time }
@@ -549,25 +550,28 @@ components:
         id: { type: string }
         shootType: { $ref: '#/components/schemas/ShootType' }
         sortOrder: { type: integer, minimum: 0 }
-        name: { type: string, minLength: 1, maxLength: 60 }
-        priceCents: { type: integer, minimum: 0 }
+        name: { type: string, minLength: 1, maxLength: 60, pattern: '\S' }
+        priceCents: { type: integer, minimum: 0, maximum: 9007199254740991 }
         description: { type: string, maxLength: 500 }
         inclusions:
           {
             type: array,
             minItems: 1,
             maxItems: 15,
-            items: { type: string, maxLength: 120 }
+            items: { type: string, minLength: 1, maxLength: 120 }
           }
     Package:
       $ref: '#/components/schemas/DraftPackage'
       required: [id]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
       description: Each published package has a server-assigned ID.
     PricingRevision:
       type: object
+      additionalProperties: false
       required: [ revisionId, publishedAt, packages ]
       properties:
-        revisionId: { type: string }
+        revisionId: {$ref: '#/components/schemas/Id'}
         publishedAt: { type: string, format: date-time }
         packages: { type: array, items: { $ref: '#/components/schemas/Package' } }
     PricingDraftInput:
@@ -584,12 +588,14 @@ components:
 
     HowItWorksStep:
       type: object
+      additionalProperties: false
       required: [ title, body ]
       properties:
         title: { type: string, maxLength: 80 }
         body: { type: string, maxLength: 600 }
     PageContent:
       type: object
+      additionalProperties: false
       required: [ page, introMd, howItWorks ]
       properties:
         page: { type: string, enum: [ about, maternity, newborn, family ] }
@@ -603,20 +609,28 @@ components:
           }
     FaqEntry:
       type: object
+      additionalProperties: false
       required: [ id, question, answer, sortOrder ]
       properties:
-        id: { type: string }
-        question: { type: string, maxLength: 200 }
-        answer: { type: string, maxLength: 2000 }
+        id: {$ref: '#/components/schemas/Id'}
+        question: { type: string, minLength: 1, maxLength: 200 }
+        answer: { type: string, minLength: 1, maxLength: 2000 }
         sortOrder: { type: integer }
 
+    StudioOptionList:
+      type: array
+      minItems: 1
+      maxItems: 20
+      uniqueItems: true
+      items: { type: string, minLength: 1, maxLength: 80, pattern: '\S' }
+      description: Trim options before checking their lengths and uniqueness. Publish the normalized values.
     CommonConfigFields:
       type: object
       required: [ shootLocations, referralSources, timezone, publicContactEmail ]
       properties:
-        shootLocations: { type: array, items: { type: string } }
-        referralSources: { type: array, items: { type: string } }
-        timezone: { type: string }
+        shootLocations: {$ref: '#/components/schemas/StudioOptionList'}
+        referralSources: {$ref: '#/components/schemas/StudioOptionList'}
+        timezone: { type: string, minLength: 1, description: A time zone accepted by the shipped reader's Intl.DateTimeFormat. }
         publicContactEmail:
           {
             type: string,
@@ -1272,7 +1286,7 @@ paths:
       description: Project the same current publication into the six fields accepted by the 001 client. Map the three fixed service keys to their original tags and all other published photos to general. Preserve gallery order and exclude unpublished photos.
       responses:
         '200':
-          description: The legacy shape remains readable by already-open marketing pages.
+          description: Validate the complete six-field publication with the shipped 001 bootstrap reader before caching or serving it, including its runtime checks for studio settings.
           headers:
             Cache-Control: {required: true, schema: {const: 'public, max-age=0, s-maxage=20, must-revalidate'}}
           content:
@@ -1936,6 +1950,20 @@ paths:
             ETag: {required: true, schema: {$ref: '#/components/schemas/EditorTag'}}
           content:
             application/json: {schema: {$ref: '#/components/schemas/PageContent'}}
+        '400':
+          description: After owner authorization, an unsupported page key returns a field error without reading page copy or issuing an edit tag.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+                properties:
+                  error:
+                    required: [fields]
+                    properties:
+                      code: {const: validation_failed}
+                      fields:
+                        required: [page]
+                        properties: {page: {type: string, minLength: 1}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '500': {$ref: '#/components/responses/InternalError'}

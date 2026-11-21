@@ -1,5 +1,6 @@
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
+import { bootstrapSchema } from '@radiant/shared';
 export type ContractDocument = {
   paths: Record<string, Record<string, unknown>>;
   components: Record<string, unknown>;
@@ -114,5 +115,11 @@ export async function assertContract(
     const value: unknown = await response.clone().json();
     if (!ajv.validate(schemaWithDefinitions(document, schema), value))
       throw new Error(`Contract schema mismatch: ${method} ${path} ${response.status}`);
+    if (
+      path === '/public/bootstrap' &&
+      response.status === 200 &&
+      !bootstrapSchema.safeParse(value).success
+    )
+      throw new Error('The shipped browser rejected the legacy bootstrap response');
   }
 }

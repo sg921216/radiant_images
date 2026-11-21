@@ -3,6 +3,10 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { expect, test } from 'vitest';
 import { parse } from 'yaml';
+import {
+  assertContract,
+  checkApplicableDeclarations,
+} from '../../apps/api/tests/helpers/contracts';
 import { siteConfigSchema } from '../../packages/shared/src/schemas/config';
 import { bootstrapSchema, galleryImageSchema } from '../../packages/shared/src/schemas/content';
 import { pricingDraftSchema } from '../../packages/shared/src/schemas/pricing';
@@ -39,6 +43,98 @@ const deliverySettings = {
   inquiryRecipient: 'recipient@example.invalid',
   senderAddress: 'sender@example.invalid',
 };
+
+test('the complete legacy publication agrees with the shipped browser reader', async () => {
+  const path = '#/paths/~1public~1bootstrap/get/responses/200/content/application~1json/schema';
+  const id = '0'.repeat(26);
+  const time = '2026-11-20T12:00:00Z';
+  const url = 'https://studio.example.invalid/images/sample/card';
+  const photo = {
+    id,
+    altText: 'Studio flowers',
+    sortOrder: 0,
+    width: 800,
+    height: 600,
+    tag: 'general',
+    urls: { full: url, card: url, thumb: url },
+  };
+  const banner = { id, message: 'Studio hours', linkUrl: null, startsAt: time, endsAt: time };
+  const step = { title: 'Prepare', body: 'Bring a change of clothes.' };
+  const page = { page: 'family', introMd: '', howItWorks: [step] };
+  const faq = { id, question: 'Where is the studio?', answer: 'Connecticut.', sortOrder: 0 };
+  const pkg = {
+    id,
+    shootType: 'family',
+    sortOrder: 0,
+    name: 'Family portrait',
+    priceCents: 25000,
+    description: '',
+    inclusions: ['A studio sitting'],
+  };
+  const pricing = { revisionId: id, publishedAt: time, packages: [pkg] };
+  const snapshot = {
+    banner,
+    config: publicSettings,
+    gallery: [photo],
+    pages: [page],
+    faq: [faq],
+    pricing,
+  };
+  expect(bootstrapSchema.safeParse(snapshot).success).toBe(true);
+  expect(accepts(path, snapshot)).toBe(true);
+  const checkReply = (value: unknown) =>
+    assertContract(
+      contract,
+      '/public/bootstrap',
+      'get',
+      Response.json(value, {
+        headers: { 'Cache-Control': 'public, max-age=0, s-maxage=20, must-revalidate' },
+      }),
+    );
+  await checkReply(snapshot);
+  const invalidZone = { ...snapshot, config: { ...publicSettings, timezone: 'Unknown/Studio' } };
+  await expect(checkReply(invalidZone)).rejects.toThrow(/legacy bootstrap/i);
+  const invalid = {
+    'extra FAQ field': { faq: [{ ...faq, extra: true }] },
+    'empty FAQ answer': { faq: [{ ...faq, answer: '' }] },
+    'empty FAQ question': { faq: [{ ...faq, question: '' }] },
+    'unexpected banner field': { banner: { ...banner, extra: true } },
+    'invalid photo ID': { gallery: [{ ...photo, id: 'photo' }] },
+    'unexpected page field': { pages: [{ ...page, extra: true }] },
+    'unexpected instruction field': {
+      pages: [{ ...page, howItWorks: [{ ...step, extra: true }] }],
+    },
+    'unexpected pricing field': { pricing: { ...pricing, extra: true } },
+    'invalid published package ID': {
+      pricing: { ...pricing, packages: [{ ...pkg, id: 'package' }] },
+    },
+    'empty package inclusion': {
+      pricing: { ...pricing, packages: [{ ...pkg, inclusions: [''] }] },
+    },
+    'duplicate studio locations': {
+      config: { ...publicSettings, shootLocations: ['Studio', 'Studio'] },
+    },
+  };
+  for (const [label, change] of Object.entries(invalid)) {
+    const response = { ...snapshot, ...change };
+    expect(bootstrapSchema.safeParse(response).success, label).toBe(false);
+    expect(accepts(path, response), label).toBe(false);
+  }
+});
+
+test('the owner page read declares its invalid page key in the V1 contract', () => {
+  checkApplicableDeclarations(contract);
+  const path =
+    '#/paths/~1admin~1pages~1%7Bpage%7D/get/responses/400/content/application~1json/schema';
+  const error = {
+    code: 'validation_failed',
+    message: 'Choose a copy page.',
+    fields: { page: 'Unknown page.' },
+  };
+  expect(accepts(path, { error })).toBe(true);
+  expect(accepts(path, { error: { ...error, fields: {} } })).toBe(false);
+  expect(accepts(path, { error: { ...error, code: 'not_found' } })).toBe(false);
+});
 
 test.each([
   ['https://social.example.invalid/@radiant', true],
