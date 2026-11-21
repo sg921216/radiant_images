@@ -308,7 +308,15 @@ const wire =
 const normalized = '#/components/schemas/NormalizedInquiry';
 
 test.each([
-  ['SessionShareInput', { shared: true, addressConfirmed: true, confirmedAddress: inquiry.email }],
+  [
+    'SessionShareInput',
+    {
+      shared: true,
+      addressConfirmed: true,
+      confirmedAddress: inquiry.email,
+      reviewedOtherClientCount: 0,
+    },
+  ],
   ['SessionShareInput', { shared: false }],
   ['SessionDetailsInput', { message: 'Meet at the studio.', recipientEmail: null }],
 ] as const)('%s binds the owner action to the reviewed revision', (schema, action) => {
@@ -316,6 +324,26 @@ test.each([
   expect(accepts(reference, action)).toBe(false);
   expect(accepts(reference, { ...action, expectedRevision: '' })).toBe(false);
   expect(accepts(reference, { ...action, expectedRevision: 'a'.repeat(32) })).toBe(true);
+});
+
+test('enabling sharing requires the duplicate-address count the owner reviewed', () => {
+  const schema = '#/components/schemas/SessionShareInput';
+  const enable = {
+    shared: true,
+    addressConfirmed: true,
+    confirmedAddress: inquiry.email,
+    expectedRevision: 'a'.repeat(32),
+  };
+  expect(accepts(schema, enable)).toBe(false);
+  for (const count of [0, 2]) {
+    expect(accepts(schema, { ...enable, reviewedOtherClientCount: count })).toBe(true);
+  }
+  for (const count of [-1, 0.5, '0']) {
+    expect(accepts(schema, { ...enable, reviewedOtherClientCount: count })).toBe(false);
+  }
+  const revoke = { shared: false, expectedRevision: enable.expectedRevision };
+  expect(accepts(schema, revoke)).toBe(true);
+  expect(accepts(schema, { ...revoke, reviewedOtherClientCount: 0 })).toBe(false);
 });
 
 test('owner reads supply a revision even when sharing is private', () => {

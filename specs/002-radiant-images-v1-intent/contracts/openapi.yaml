@@ -44,7 +44,7 @@ components:
       name: If-Match
       in: header
       required: true
-      description: One strong tag from the last owner read of this section. A wildcard, weak tag or list is invalid.
+      description: One strong tag from the last owner read of this section. The API exposes ETag to the configured web origin and allows If-Match on its PUT preflight. A wildcard, weak tag or list is invalid.
       schema: {$ref: '#/components/schemas/EditorTag'}
     id:
       name: id
@@ -61,7 +61,7 @@ components:
               - {$ref: '#/components/schemas/Error'}
               - properties: {error: {properties: {code: {const: stale_edit}}}}
     EditorPreconditionRequired:
-      description: Read the current section and supply its strong revision tag.
+      description: The authorized write changed nothing. The error message tells an owner using an older editor to keep the draft open, open the current editor in a new tab, review the published section and explicitly save the intended edits there.
       content:
         application/json:
           schema:
@@ -330,7 +330,8 @@ components:
 
     SessionRateLimited:
       description: Wait for the indicated number of seconds. A refused resend leaves the current code
-        and its original expiry intact. A refused verification never consumes a code.
+        and its original expiry intact. A refused verification never consumes a code. On requests
+        from the configured web origin, expose Retry-After through Access-Control-Expose-Headers.
       headers:
         Cache-Control:
           required: true
@@ -1224,12 +1225,16 @@ components:
       oneOf:
         - type: object
           additionalProperties: false
-          required: [shared, addressConfirmed, confirmedAddress, expectedRevision]
+          required: [shared, addressConfirmed, confirmedAddress, reviewedOtherClientCount, expectedRevision]
           properties:
             expectedRevision: {$ref: '#/components/schemas/SharingRevision'}
             shared: {const: true}
             addressConfirmed: {const: true}
             confirmedAddress: {type: string, minLength: 1, maxLength: 254, format: email}
+            reviewedOtherClientCount:
+              type: integer
+              minimum: 0
+              description: The otherClientCount displayed with the address Rebekah confirmed.
         - type: object
           additionalProperties: false
           required: [shared, expectedRevision]
@@ -2754,6 +2759,9 @@ paths:
       description: For an authorized enable request, check the global switch before any mutation. Require
         confirmation of the displayed effective address for each transition into shared. Compare it
         to the current effective address in the same transaction as the expectedRevision check.
+        On a transition into shared, also compare reviewedOtherClientCount with the current distinct
+        match count in that transaction. A changed count returns 409 session_share_changed before
+        issuing a link or recording success. Reload the owner view and obtain fresh confirmation.
         A repeated action using the current revision preserves the result. An obsolete revision
         returns a conflict even if the requested state happens to match. After a lost reply, read again.
         While shared return the same link. Revocation removes all codes and grants. A later share creates
@@ -2776,7 +2784,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409':
-          description: Sharing is off, the confirmed address changed, or the owner's revision is stale.
+          description: Sharing is off, the confirmed address or reviewed match count changed, or the owner's revision is stale.
             Each conflict preserves the current state.
           content:
             application/json:
