@@ -679,8 +679,10 @@ components:
         firstName: {type: string, minLength: 1, maxLength: 80}
         lastName: {type: string, minLength: 1, maxLength: 80}
         email: {type: string, format: email, maxLength: 254}
-        phone: {type: string, minLength: 7, maxLength: 20, description: required when contactMethod is
-            call or text}
+        phone:
+          type: string
+          description: Trim outer whitespace. A supplied number has 7–20 characters including permitted formatting. A blank phone is omitted for email contact.
+          pattern: '^\s*(?:[+0-9().-][+0-9 ().-]{5,18}[+0-9().-]\s*)?$'
         contactMethod:
           type: string
           enum: [email, call, text]
@@ -693,7 +695,7 @@ components:
         shootLocation: {type: string, description: must be a current configured option}
         referralSource: {type: string, description: must be a current configured option}
         message: {type: string, maxLength: 2000}
-        turnstileToken: {type: string}
+        turnstileToken: {type: string, minLength: 1, maxLength: 2048}
         dueDate:
           description: Raw conditional input. Resolve the offered service key before applying the normalized date rule.
         preferredTimeframe: {type: string, minLength: 0, maxLength: 2000}
@@ -707,6 +709,8 @@ components:
                 enum: [call, text]
           then:
             required: [phone]
+            properties:
+              phone: {pattern: '\S'}
       x-normalized-schema: NormalizedInquiry
       description: Server resolves the current offered category and its immutable service key. Ignore
         inapplicable or hidden values before validation, deduplication and composition. Exact day and
@@ -718,6 +722,11 @@ components:
         - {$ref: '#/components/schemas/InquirySubmission'}
         - type: object
           properties:
+            phone:
+              type: string
+              minLength: 7
+              maxLength: 20
+              pattern: '^[+0-9().-][+0-9 ().-]*[+0-9().-]$'
             dueDate: {type: string, format: date}
             childrenDetails: {type: string, maxLength: 2000}
 

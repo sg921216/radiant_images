@@ -9,6 +9,7 @@ import {
 } from '../../apps/api/tests/helpers/contracts';
 import { siteConfigSchema } from '../../packages/shared/src/schemas/config';
 import { bootstrapSchema, galleryImageSchema } from '../../packages/shared/src/schemas/content';
+import { inquirySchema } from '../../packages/shared/src/schemas/inquiry';
 import { pricingDraftSchema } from '../../packages/shared/src/schemas/pricing';
 import { socialProfileSchema } from '../../packages/shared/src/schemas/siteContent';
 
@@ -306,6 +307,46 @@ const inquiry = {
 const wire =
   contract.paths['/inquiries']!.post!.requestBody.content['application/json'].schema.$ref;
 const normalized = '#/components/schemas/NormalizedInquiry';
+
+const inheritedInquiry = inquirySchema(publicSettings, new Date('2026-11-20T12:00:00Z'));
+test.each([
+  { label: 'valid call', phone: '555-0100', token: 'x', valid: true },
+  { label: 'letters in phone', phone: 'letters', token: 'x', valid: false },
+  { label: 'empty challenge', phone: '555-0100', token: '', valid: false },
+  { label: 'maximum challenge', phone: '555-0100', token: 'x'.repeat(2048), valid: true },
+  { label: 'oversize challenge', phone: '555-0100', token: 'x'.repeat(2049), valid: false },
+])('inherited inquiry and V1 contract agree on $label', ({ phone, token, valid }) => {
+  const { sessionTypeId, ...contact } = inquiry;
+  const fields = { ...contact, contactMethod: 'call', phone, turnstileToken: token };
+  expect(inheritedInquiry.safeParse({ ...fields, shootType: 'family' }).success).toBe(valid);
+  expect(accepts(wire, { ...fields, sessionTypeId })).toBe(valid);
+  expect(accepts(normalized, { ...fields, sessionTypeId })).toBe(valid);
+});
+
+test.each([
+  { method: 'call', raw: '  +1 (202) 555-0100  ', saved: '+1 (202) 555-0100', valid: true },
+  { method: 'email', raw: '   ', saved: undefined, valid: true },
+  { method: 'text', raw: '   ', saved: undefined, valid: false },
+  { method: 'call', raw: '  123456  ', saved: '123456', valid: false },
+  { method: 'call', raw: '  ' + '1'.repeat(20) + '  ', saved: '1'.repeat(20), valid: true },
+  { method: 'call', raw: '1'.repeat(21), saved: '1'.repeat(21), valid: false },
+])('inquiry phone normalization for $method with "$raw"', ({ method, raw, saved, valid }) => {
+  const { sessionTypeId, ...contact } = inquiry;
+  const fields = { ...contact, contactMethod: method };
+  const result = inheritedInquiry.safeParse({ ...fields, shootType: 'family', phone: raw });
+  expect(result.success).toBe(valid);
+  expect(accepts(wire, { ...fields, sessionTypeId, phone: raw })).toBe(valid);
+  if (result.success) {
+    expect(result.data.phone).toBe(saved);
+    const projection = {
+      ...fields,
+      sessionTypeId,
+      ...(saved === undefined ? {} : { phone: saved }),
+    };
+    expect(accepts(normalized, projection)).toBe(true);
+    expect(accepts(normalized, { ...fields, sessionTypeId, phone: raw })).toBe(raw === saved);
+  }
+});
 
 test.each([
   [
