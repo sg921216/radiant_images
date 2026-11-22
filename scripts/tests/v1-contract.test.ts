@@ -7,6 +7,7 @@ import {
   assertContract,
   checkApplicableDeclarations,
 } from '../../apps/api/tests/helpers/contracts';
+import { clientInputSchema } from '../../packages/shared/src/schemas/client';
 import { siteConfigSchema } from '../../packages/shared/src/schemas/config';
 import { bootstrapSchema, galleryImageSchema } from '../../packages/shared/src/schemas/content';
 import { inquirySchema } from '../../packages/shared/src/schemas/inquiry';
@@ -45,8 +46,9 @@ const deliverySettings = {
   senderAddress: 'sender@example.invalid',
 };
 
-test('the complete legacy publication agrees with the shipped browser reader', async () => {
-  const path = '#/paths/~1public~1bootstrap/get/responses/200/content/application~1json/schema';
+test('the predecessor publication agrees with the shipped six-field reader', async () => {
+  const path =
+    '#/paths/~1public~1001~1bootstrap/get/responses/200/content/application~1json/schema';
   const id = '0'.repeat(26);
   const time = '2026-11-20T12:00:00Z';
   const url = 'https://studio.example.invalid/images/sample/card';
@@ -86,7 +88,7 @@ test('the complete legacy publication agrees with the shipped browser reader', a
   const checkReply = (value: unknown) =>
     assertContract(
       contract,
-      '/public/bootstrap',
+      '/public/001/bootstrap',
       'get',
       Response.json(value, {
         headers: { 'Cache-Control': 'public, max-age=0, s-maxage=20, must-revalidate' },
@@ -154,23 +156,23 @@ test.each([
   expect(socialProfileSchema.safeParse(profile).success).toBe(expected);
 });
 
-test.each(['~1public~1bootstrap', '~1public~1v1~1bootstrap'])(
-  'public bootstrap config at %s rejects each private delivery field',
-  (path) => {
-    const schema =
-      '#/paths/' + path + '/get/responses/200/content/application~1json/schema/properties/config';
-    expect(accepts(schema, publicSettings)).toBe(true);
-    expect(bootstrapSchema.shape.config.safeParse(publicSettings).success).toBe(true);
-    for (const [key, value] of Object.entries(deliverySettings)) {
-      const config = { ...publicSettings, [key]: value };
-      expect(accepts(schema, config)).toBe(false);
-      expect(bootstrapSchema.shape.config.safeParse(config).success).toBe(false);
-    }
-  },
-);
+test.each([
+  '#/components/schemas/LegacyBootstrap/properties/config',
+  '#/paths/~1public~1v1~1bootstrap/get/responses/200/content/application~1json/schema/properties/config',
+])('public bootstrap config at %s rejects each private delivery field', (schema) => {
+  expect(accepts(schema, publicSettings)).toBe(true);
+  expect(bootstrapSchema.shape.config.safeParse(publicSettings).success).toBe(true);
+  for (const [key, value] of Object.entries(deliverySettings)) {
+    const config = { ...publicSettings, [key]: value };
+    expect(accepts(schema, config)).toBe(false);
+    expect(bootstrapSchema.shape.config.safeParse(config).success).toBe(false);
+  }
+});
 
 test('legacy and V1 bootstrap routes accept their respective gallery shapes', () => {
-  const legacy = '#/paths/~1public~1bootstrap/get/responses/200/content/application~1json/schema';
+  const archived = '#/paths/~1public~1bootstrap/get/responses/200/content/application~1json/schema';
+  const legacy =
+    '#/paths/~1public~1001~1bootstrap/get/responses/200/content/application~1json/schema';
   const current =
     '#/paths/~1public~1v1~1bootstrap/get/responses/200/content/application~1json/schema';
   const id = '0'.repeat(26);
@@ -192,6 +194,8 @@ test('legacy and V1 bootstrap routes accept their respective gallery shapes', ()
   };
   const legacyPhoto = { ...photo, tag: 'general' };
   const legacySnapshot = { ...snapshot, gallery: [legacyPhoto] };
+  expect(accepts(archived, legacySnapshot)).toBe(false);
+  expect(accepts(archived, { ...snapshot, gallery: [] })).toBe(true);
   const services = ['maternity', 'newborn', 'family'];
   const pages = ['home', ...services, 'about', 'faq', 'contact', 'portfolio'];
   const currentSnapshot = {
@@ -409,6 +413,43 @@ test.each(['session-share', 'session-details'])('%s declares the stale owner res
   expect(accepts(schema, { error: { ...error, shareUrl: 'unexpected' } })).toBe(false);
 });
 
+test.each([
+  ['international phone', { phone: '  +1 (555) 010-1234  ' }, true],
+  ['seven characters', { phone: '1234567' }, true],
+  ['twenty characters', { phone: '1'.repeat(20) }, true],
+  ['blank phone', { phone: '' }, true],
+  ['null phone', { phone: null }, true],
+  ['short phone', { phone: 'abc' }, false],
+  ['six digits', { phone: '123456' }, false],
+  ['twenty-one digits', { phone: '1'.repeat(21) }, false],
+  ['letters in phone', { phone: '123abcd' }, false],
+  ['whitespace-only phone', { phone: '   ' }, false],
+  ['unexpected property', { unexpected: true }, false],
+  ['blank first name', { firstName: '  ' }, false],
+  ['embedded newline', { lastName: 'Test\nName' }, false],
+  ['padded name at the limit', { firstName: ' ' + 'a'.repeat(80) + ' ' }, true],
+  ['overlong name', { lastName: 'a'.repeat(81) }, false],
+  ['padded email', { email: ' tester@example.invalid ' }, true],
+  ['malformed email', { email: 'a..b@example.invalid' }, false],
+  ['overlong email', { email: 'a'.repeat(240) + '@example.invalid' }, false],
+  ['empty date', { sessionDate: '' }, true],
+  ['impossible date', { sessionDate: '2026-02-30' }, false],
+  ['padded notes at the limit', { notes: ' ' + 'a'.repeat(4000) + ' ' }, true],
+] as const)('client create and update retain the shared rule for %s', (_, fields, expected) => {
+  const contact = {
+    firstName: 'Studio',
+    lastName: 'Tester',
+    email: 'tester@example.invalid',
+    ...fields,
+  };
+  expect(clientInputSchema.safeParse({ ...contact, shootType: 'family' }).success).toBe(expected);
+  const input = { ...contact, sessionTypeId: '0'.repeat(26) };
+  const create = '#/components/schemas/ClientInput';
+  const update = '#/components/schemas/ClientUpdateInput';
+  expect(accepts(create, input)).toBe(expected);
+  expect(accepts(update, { ...input, expectedRevision: 'a'.repeat(32) })).toBe(expected);
+});
+
 test('ordinary client edits carry the revision read with the draft', () => {
   const route = contract.paths['/admin/clients/{id}']!;
   const update = route.put!.requestBody.content['application/json'].schema.$ref;
@@ -422,6 +463,7 @@ test('ordinary client edits carry the revision read with the draft', () => {
   };
   const revision = 'a'.repeat(32);
   expect(accepts(create, input)).toBe(true);
+  expect(accepts(create, { ...input, expectedRevision: revision })).toBe(false);
   expect(accepts(update, input)).toBe(false);
   expect(accepts(update, { ...input, expectedRevision: '' })).toBe(false);
   expect(accepts(update, { ...input, expectedRevision: revision })).toBe(true);

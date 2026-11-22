@@ -116,7 +116,7 @@ export async function assertContract(
     if (!ajv.validate(schemaWithDefinitions(document, schema), value))
       throw new Error(`Contract schema mismatch: ${method} ${path} ${response.status}`);
     if (
-      path === '/public/bootstrap' &&
+      (path === '/public/bootstrap' || path === '/public/001/bootstrap') &&
       response.status === 200 &&
       !bootstrapSchema.safeParse(value).success
     )

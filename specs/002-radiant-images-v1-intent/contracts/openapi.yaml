@@ -756,26 +756,62 @@ components:
         createdAt: {type: string, format: date-time}
         sessionTypeName: {type: string, minLength: 1, maxLength: 40}
 
-    ClientInput:
+    LegacyBootstrap:
+      type: object
+      additionalProperties: false
+      required: [banner, config, gallery, pages, faq, pricing]
+      properties:
+        banner: {oneOf: [{$ref: '#/components/schemas/Banner'}, {type: 'null'}]}
+        config: {$ref: '#/components/schemas/PublicConfig'}
+        gallery: {type: array, items: {$ref: '#/components/schemas/LegacyGalleryImage'}}
+        pages: {type: array, items: {$ref: '#/components/schemas/PageContent'}}
+        faq: {type: array, items: {$ref: '#/components/schemas/FaqEntry'}}
+        pricing: {$ref: '#/components/schemas/PricingRevision'}
+
+    ClientNameInput:
+      type: string
+      description: Trim outer whitespace. A name has 1–80 characters and contains no embedded CR, LF or NUL.
+      pattern: '^\s*[^\s\u0000](?:[^\r\n\u0000]{0,78}[^\s\u0000])?\s*$'
+
+    ClientWriteFields:
       type: object
       required: [firstName, lastName, email, sessionTypeId]
       properties:
-        firstName: {type: string, minLength: 1, maxLength: 80}
-        lastName: {type: string, minLength: 1, maxLength: 80}
-        email: {type: string, format: email}
+        firstName: {$ref: '#/components/schemas/ClientNameInput'}
+        lastName: {$ref: '#/components/schemas/ClientNameInput'}
+        email:
+          type: string
+          description: Apply the shared email syntax and 254-character limit after trimming.
+          pattern: >-
+            ^\s*(?=\S{1,254}\s*$)(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}\s*$
         phone:
-          type: [string, 'null']
+          oneOf:
+            - {type: 'null'}
+            - {const: ''}
+            - type: string
+              pattern: '^\s*[+0-9().-][+0-9 ().-]{5,18}[+0-9().-]\s*$'
+          description: Omission, null or the empty string clears the phone. Otherwise trim and validate 7–20 permitted characters.
         sessionTypeId: {$ref: '#/components/schemas/Id'}
         sessionDate:
-          type: [string, 'null']
-          format: date
-        notes: {type: string, maxLength: 4000}
+          oneOf:
+            - {type: 'null'}
+            - {const: ''}
+            - {type: string, format: date}
+        notes:
+          type: string
+          description: Optional notes, up to 4000 characters after trimming.
+          pattern: '^\s*(?:\S(?:[\s\S]{0,3998}\S)?\s*)?$'
       description: Require an offered session type for a new or reassigned record. Editing an existing
         record may preserve its withdrawn session type.
 
+    ClientInput:
+      $ref: '#/components/schemas/ClientWriteFields'
+      unevaluatedProperties: false
+
     ClientUpdateInput:
+      unevaluatedProperties: false
       allOf:
-        - {$ref: '#/components/schemas/ClientInput'}
+        - {$ref: '#/components/schemas/ClientWriteFields'}
         - type: object
           required: [expectedRevision]
           properties:
@@ -1085,7 +1121,7 @@ components:
             - {const: ''}
             - {type: string, minLength: 50, maxLength: 160, pattern: \S}
       description: Complete set of eight overrides. The empty string selects the shipped default for that
-        page. Compare all effective descriptions after default substitution and reject duplicates.
+        page. Compare all eight effective descriptions after default substitution using NFC normalization, trimmed and collapsed whitespace and lowercase text. Report all colliding page keys. Preserve display wording.
 
     EditorTag:
       type: string
@@ -1301,8 +1337,8 @@ paths:
   /public/bootstrap:
     get:
       tags: [public]
-      summary: Current public content for the 001 browser bundle
-      description: Project the same current publication into the six fields accepted by the 001 client. Map the three fixed service keys to their original tags and all other published photos to general. Preserve gallery order and exclude unpublished photos.
+      summary: Photo-free publication for previously shipped 001 tabs
+      description: Return current studio content with an empty gallery on every read. Archived tabs can keep using Contact without acquiring a later portrait.
       responses:
         '200':
           description: Validate the complete six-field publication with the shipped 001 bootstrap reader before caching or serving it, including its runtime checks for studio settings.
@@ -1311,16 +1347,26 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties: false
-                required: [banner, config, gallery, pages, faq, pricing]
+                $ref: '#/components/schemas/LegacyBootstrap'
                 properties:
-                  banner: {oneOf: [{$ref: '#/components/schemas/Banner'}, {type: 'null'}]}
-                  config: {$ref: '#/components/schemas/PublicConfig'}
-                  gallery: {type: array, items: {$ref: '#/components/schemas/LegacyGalleryImage'}}
-                  pages: {type: array, items: {$ref: '#/components/schemas/PageContent'}}
-                  faq: {type: array, items: {$ref: '#/components/schemas/FaqEntry'}}
-                  pricing: {$ref: '#/components/schemas/PricingRevision'}
+                  gallery: {type: array, maxItems: 0}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/BulkReadUnavailable'}
+
+  /public/001/bootstrap:
+    get:
+      tags: [public]
+      summary: Current public content for the deadline-aware 001 browser
+      description: Project approved photos into fixed service tags or General, preserving their order.
+      responses:
+        '200':
+          description: Validate the complete six-field publication with the shipped 001 bootstrap reader before caching or serving it, including its runtime checks for studio settings.
+          headers:
+            Cache-Control: {required: true, schema: {const: 'public, max-age=0, s-maxage=20, must-revalidate'}}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegacyBootstrap'
         '500': {$ref: '#/components/responses/InternalError'}
         '503': {$ref: '#/components/responses/BulkReadUnavailable'}
 
@@ -2080,8 +2126,8 @@ paths:
     put:
       tags: [ admin-config ]
       security: [ { ownerSession: [] } ]
-      summary: Atomic save; validate senderAddress and required owner-approved
-        publicContactEmail
+      summary: Save studio settings and validate the public contact and sending addresses
+      description: When sharing is enabled, a change of verification sender requires matching T073 evidence for the current delivery code and proposed sender. Without it, return 400 validation_failed with fields.senderAddress and preserve the complete configuration.
       requestBody:
         {
           required: true,
