@@ -2615,7 +2615,7 @@ paths:
       description: Only an explicit request on an active link can trigger a send to its bound address.
         Reserve capacity before replacing a code. One issuance per rolling minute and five per rolling
         24 hours per link, plus five per network address per 10 minutes. A throttled request sends nothing
-        and preserves the current code and original expiry. An admitted request replaces the previous
+        and preserves the current code and original expiry. For an active link, Retry-After is the longest remaining wait across the rolling minute, rolling day and network request caps, rounded up to seconds. An admitted request replaces the previous
         code immediately. Persist only the keyed verifier for the code. A durable acceptance receipt produces the same 202 for every
         caller, including when a redacted history write requires reconciliation. Never return the address
         or infer mailbox receipt. If the provider reply is lost before its ID and acceptance time are
