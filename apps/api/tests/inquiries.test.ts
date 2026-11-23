@@ -98,6 +98,15 @@ test('failed CAPTCHA, stale options and forged delivery fields never dispatch', 
     expect(f.sends()).toBe(0);
   }
 });
+test('a whitespace-only first name identifies the field and sends no inquiry', async () => {
+  const f = fixture();
+  const response = await f.send({ ...valid, firstName: '   ' });
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({
+    error: { code: 'validation_failed', fields: { firstName: expect.any(String) } },
+  });
+  expect(f.sends()).toBe(0);
+});
 test('concurrent normalized duplicates dispatch once', async () => {
   const f = fixture();
   const responses = await Promise.all([
@@ -166,12 +175,14 @@ test.each([
     expect(f.sends()).toBe(0);
   },
 );
-test('API accepts blank optional fields and the exact timezone calendar boundary', async () => {
+test('API trims a full-length surname and accepts blank optional fields and the date boundary', async () => {
   const f = fixture();
+  const surname = 'a'.repeat(80);
   expect(
     (
       await f.send({
         ...valid,
+        lastName: ' ' + surname + ' ',
         phone: '',
         postalCode: '',
         sessionLengthHours: '',
@@ -180,4 +191,10 @@ test('API accepts blank optional fields and the exact timezone calendar boundary
       })
     ).status,
   ).toBe(202);
+  const call = f.runtime.fetch as ReturnType<typeof vi.fn>;
+  const init = call.mock.calls.at(-1)?.[1] as RequestInit;
+  const mime = atob(JSON.parse(String(init.body)).raw.replace(/-/g, '+').replace(/_/g, '/'));
+  const body = atob(mime.split('\r\n\r\n')[1]!).split('\r\n');
+  expect(body).toContain('Last name: ' + surname);
+  expect(f.sends()).toBe(1);
 });

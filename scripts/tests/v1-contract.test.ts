@@ -314,6 +314,80 @@ const normalized = '#/components/schemas/NormalizedInquiry';
 
 const inheritedInquiry = inquirySchema(publicSettings, new Date('2026-11-20T12:00:00Z'));
 test.each([
+  { label: 'blank first name', fields: { firstName: '   ' }, valid: false },
+  {
+    label: 'padded surname at the limit',
+    fields: { lastName: ' ' + 'a'.repeat(80) + ' ' },
+    valid: true,
+  },
+  { label: 'empty postal code', fields: { postalCode: '' }, valid: true },
+  { label: 'whitespace postal code', fields: { postalCode: ' \t ' }, valid: true },
+  { label: 'padded postal code', fields: { postalCode: '  06001  ' }, valid: true },
+  { label: 'short postal code', fields: { postalCode: ' 12 ' }, valid: false },
+  { label: 'long postal code', fields: { postalCode: '1'.repeat(13) }, valid: false },
+  {
+    label: 'padded Unicode surname at the limit',
+    fields: { lastName: ' ' + '𠮷'.repeat(80) + ' ' },
+    valid: true,
+  },
+  {
+    label: 'surname over the inherited limit',
+    fields: { lastName: '𠮷'.repeat(81) },
+    valid: false,
+  },
+])('inquiry names and postal codes preserve the inherited rule for $label', ({ fields, valid }) => {
+  const { sessionTypeId, ...contact } = { ...inquiry, ...fields };
+  const result = inheritedInquiry.safeParse({ ...contact, shootType: 'family' });
+  expect(result.success).toBe(valid);
+  expect(accepts(wire, { ...contact, sessionTypeId })).toBe(valid);
+  expect(accepts(normalized, { ...contact, sessionTypeId })).toBe(false);
+  if (result.success) {
+    const { shootType, ...clean } = result.data;
+    expect(shootType).toBe('family');
+    expect(accepts(normalized, { ...clean, sessionTypeId })).toBe(true);
+  }
+});
+
+test('only the three fixed services must stay offered for both uses', () => {
+  const category = {
+    id: '0'.repeat(26),
+    name: 'Studio portraits',
+    sortOrder: 3,
+    showInPortfolio: false,
+    offerForInquiries: true,
+    serviceKey: null,
+  };
+  const schema = '#/components/schemas/Category';
+  for (const serviceKey of [null, 'maternity', 'newborn', 'family']) {
+    for (const showInPortfolio of [false, true]) {
+      for (const offerForInquiries of [false, true]) {
+        const entry = { ...category, serviceKey, showInPortfolio, offerForInquiries };
+        expect(accepts(schema, entry)).toBe(
+          serviceKey === null || (showInPortfolio && offerForInquiries),
+        );
+      }
+    }
+  }
+});
+
+test('the legacy client-editor refusal tells the owner how to recover the draft', async () => {
+  const check = (code: string, message: string) =>
+    assertContract(
+      contract,
+      '/admin/clients/{id}',
+      'put',
+      Response.json({ error: { code, message } }, { status: 400 }),
+    );
+  const instructions =
+    'Your changes were not saved. Keep this tab open. Open the current client record in a new tab, review its details and copy only the edits you want to save.';
+  await check('client_form_updated', instructions);
+  await check('validation_failed', 'Check the highlighted fields.');
+  await expect(check('client_form_updated', 'Invalid request.')).rejects.toThrow(
+    /schema mismatch/i,
+  );
+});
+
+test.each([
   { label: 'valid call', phone: '555-0100', token: 'x', valid: true },
   { label: 'letters in phone', phone: 'letters', token: 'x', valid: false },
   { label: 'empty challenge', phone: '555-0100', token: '', valid: false },

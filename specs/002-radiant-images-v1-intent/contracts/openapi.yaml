@@ -671,13 +671,18 @@ components:
                   configuration unchanged.'
               }
 
+    InquiryNameInput:
+      type: string
+      description: Trim outer whitespace, then require 1–80 characters.
+      pattern: '^\s*\S(?:[\s\S]{0,78}\S)?\s*$'
+
     InquirySubmission:
       type: object
       additionalProperties: false
       required: [firstName, lastName, email, contactMethod, sessionTypeId, turnstileToken]
       properties:
-        firstName: {type: string, minLength: 1, maxLength: 80}
-        lastName: {type: string, minLength: 1, maxLength: 80}
+        firstName: {$ref: '#/components/schemas/InquiryNameInput'}
+        lastName: {$ref: '#/components/schemas/InquiryNameInput'}
         email: {type: string, format: email, maxLength: 254}
         phone:
           type: string
@@ -686,7 +691,10 @@ components:
         contactMethod:
           type: string
           enum: [email, call, text]
-        postalCode: {type: string, minLength: 3, maxLength: 12}
+        postalCode:
+          type: string
+          description: Omit a blank postal code during normalization. Otherwise trim and require 3–12 characters.
+          pattern: '^\s*(?:\S[\s\S]{1,10}\S\s*)?$'
         sessionTypeId: {$ref: '#/components/schemas/Id'}
         preferredDay: {type: string, format: date, description: today..today+18 months in site timezone}
         specialRequests: {type: string, maxLength: 2000}
@@ -722,6 +730,9 @@ components:
         - {$ref: '#/components/schemas/InquirySubmission'}
         - type: object
           properties:
+            firstName: {pattern: '^\S(?:[\s\S]*\S)?$'}
+            lastName: {pattern: '^\S(?:[\s\S]*\S)?$'}
+            postalCode: {pattern: '^\S[\s\S]{1,10}\S$'}
             phone:
               type: string
               minLength: 7
@@ -976,8 +987,12 @@ components:
         offerForInquiries: {type: boolean}
         serviceKey:
           enum: [maternity, newborn, family, null]
-      description: The server assigns the immutable service key. Linked entries always carry both flags.
-        Flags may be withdrawn separately on owner-created entries.
+      description: Maternity, Newborn and Family have immutable service keys and both flags enabled.
+        An owner-created category has a null service key and either flag can be withdrawn independently, including while a photo or client uses it.
+      if:
+        properties: {serviceKey: {type: string}}
+      then:
+        properties: {showInPortfolio: {const: true}, offerForInquiries: {const: true}}
 
     CategoryNameInput:
       type: string
@@ -996,7 +1011,7 @@ components:
         showInPortfolio: {type: boolean}
         offerForInquiries: {type: boolean}
       description: Replace an existing entry by its stable ID. Assign a fresh browser-generated ID to
-        a new entry. Linked entries remain present and offered for both uses.
+        a new entry. The server resolves the saved service key by ID. Maternity, Newborn and Family remain present and offered for both uses.
 
     CategoryList:
       type: array
@@ -2235,7 +2250,21 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Client'}
-        '400': {$ref: '#/components/responses/BadRequest'}
+        '400':
+          description: A 001 client editor receives recovery instructions. Current-form validation errors identify what to correct.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+                if:
+                  properties:
+                    error:
+                      properties: {code: {const: client_form_updated}}
+                then:
+                  properties:
+                    error:
+                      properties:
+                        message: {const: 'Your changes were not saved. Keep this tab open. Open the current client record in a new tab, review its details and copy only the edits you want to save.'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
@@ -2249,6 +2278,8 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/SharingConflict'}
       description: Compare expectedRevision before writing any field or success audit. Missing or malformed revisions return 400.
+        After owner authorization, recognize the 001 full-edit shape with shootType and neither sessionTypeId nor expectedRevision.
+        Return client_form_updated before mutation. A current-shaped edit missing its revision receives the ordinary validation error.
         Advance the revision once in the same transaction as any change to editable client fields.
         A current no-op retains its revision. An effective verification address change also closes sharing.
         With a separate verification address, correcting the ordinary email advances the revision and preserves
@@ -2938,8 +2969,9 @@ paths:
       operationId: saveCategories
       tags: [admin-site]
       summary: Replace ordered categories
-      description: Reject invalid or duplicate names and linked entries with disabled flags. Preserve
-        references on rename, withdrawal and re-offer. Removal reports every dependency on a photo,
+      description: Reject invalid or duplicate names and attempts to withdraw Maternity, Newborn or Family.
+        An owner-created category can be withdrawn from either or both uses while assigned to photos or clients. Preserve
+        those assignments on rename, withdrawal and re-offer. Removal reports every dependency on a photo,
         client, service page or pricing and changes nothing. Create and rename reject General after trimming and case folding. A rename updates current summaries and new mail while preserving previously sent text.
       security:
         - ownerSession: []
