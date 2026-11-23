@@ -586,11 +586,12 @@ components:
           minItems: 3
           maxItems: 60
           items: {$ref: '#/components/schemas/DraftPackage'}
+          x-uniqueBy: [shootType, sortOrder]
           allOf:
             - contains: {properties: {shootType: {const: maternity}}}
             - contains: {properties: {shootType: {const: newborn}}}
             - contains: {properties: {shootType: {const: family}}}
-          description: A draft may omit package IDs. The server assigns IDs on publication.
+          description: Each service has distinct sort positions. Different services may use the same position. A duplicate within one service returns 400 and preserves the published revision. A draft may omit package IDs. The server assigns IDs on publication.
 
     HowItWorksStep:
       type: object
@@ -671,6 +672,23 @@ components:
                   configuration unchanged.'
               }
 
+    TrimmedEmailInput:
+      type: string
+      description: Apply the shared email syntax and 254-character limit after trimming.
+      pattern: >-
+        ^\s*(?=\S{1,254}\s*$)(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}\s*$
+    BlankInquiryInput:
+      type: string
+      pattern: '^\s*$'
+      description: Omit this optional field from the normalized inquiry.
+    InquiryTextInput:
+      type: string
+      description: Trim outer whitespace and omit a blank answer. A supplied answer has up to 2,000 characters.
+      pattern: '^\s*(?:\S(?:[\s\S]{0,1998}\S)?\s*)?$'
+    NormalizedInquiryText:
+      type: string
+      maxLength: 2000
+      pattern: '^\S(?:[\s\S]*\S)?$'
     InquiryNameInput:
       type: string
       description: Trim outer whitespace, then require 1–80 characters.
@@ -683,7 +701,7 @@ components:
       properties:
         firstName: {$ref: '#/components/schemas/InquiryNameInput'}
         lastName: {$ref: '#/components/schemas/InquiryNameInput'}
-        email: {type: string, format: email, maxLength: 254}
+        email: {$ref: '#/components/schemas/TrimmedEmailInput'}
         phone:
           type: string
           description: Trim outer whitespace. A supplied number has 7–20 characters including permitted formatting. A blank phone is omitted for email contact.
@@ -696,13 +714,23 @@ components:
           description: Omit a blank postal code during normalization. Otherwise trim and require 3–12 characters.
           pattern: '^\s*(?:\S[\s\S]{1,10}\S\s*)?$'
         sessionTypeId: {$ref: '#/components/schemas/Id'}
-        preferredDay: {type: string, format: date, description: today..today+18 months in site timezone}
-        specialRequests: {type: string, maxLength: 2000}
-        sessionLengthHours: {type: integer, minimum: 1, maximum: 4}
-        numberOfPeople: {type: integer, minimum: 1, maximum: 12}
+        preferredDay:
+          description: A supplied date must be between today and the 18-month limit in the site timezone.
+          oneOf:
+            - {type: string, format: date}
+            - {$ref: '#/components/schemas/BlankInquiryInput'}
+        specialRequests: {$ref: '#/components/schemas/InquiryTextInput'}
+        sessionLengthHours:
+          oneOf:
+            - {type: integer, minimum: 1, maximum: 4}
+            - {$ref: '#/components/schemas/BlankInquiryInput'}
+        numberOfPeople:
+          oneOf:
+            - {type: integer, minimum: 1, maximum: 12}
+            - {$ref: '#/components/schemas/BlankInquiryInput'}
         shootLocation: {type: string, description: must be a current configured option}
         referralSource: {type: string, description: must be a current configured option}
-        message: {type: string, maxLength: 2000}
+        message: {$ref: '#/components/schemas/InquiryTextInput'}
         turnstileToken: {type: string, minLength: 1, maxLength: 2048}
         dueDate:
           description: Raw conditional input. Resolve the offered service key before applying the normalized date rule.
@@ -732,6 +760,14 @@ components:
           properties:
             firstName: {pattern: '^\S(?:[\s\S]*\S)?$'}
             lastName: {pattern: '^\S(?:[\s\S]*\S)?$'}
+            email: {type: string, format: email, maxLength: 254, pattern: '^\S+$'}
+            preferredDay: {type: string, format: date}
+            sessionLengthHours: {type: integer}
+            numberOfPeople: {type: integer}
+            specialRequests: {$ref: '#/components/schemas/NormalizedInquiryText'}
+            message: {$ref: '#/components/schemas/NormalizedInquiryText'}
+            shootLocation: {pattern: '\S'}
+            referralSource: {pattern: '\S'}
             postalCode: {pattern: '^\S[\s\S]{1,10}\S$'}
             phone:
               type: string
@@ -790,11 +826,7 @@ components:
       properties:
         firstName: {$ref: '#/components/schemas/ClientNameInput'}
         lastName: {$ref: '#/components/schemas/ClientNameInput'}
-        email:
-          type: string
-          description: Apply the shared email syntax and 254-character limit after trimming.
-          pattern: >-
-            ^\s*(?=\S{1,254}\s*$)(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}\s*$
+        email: {$ref: '#/components/schemas/TrimmedEmailInput'}
         phone:
           oneOf:
             - {type: 'null'}
@@ -1450,7 +1482,7 @@ paths:
   /images/{id}/{variant}:
     get:
       tags: [ public ]
-      summary: Serve an image variant from R2 (immutable cache)
+      summary: Serve a published full, card or thumb WebP with a 20-second freshness lifetime
       parameters:
         - $ref: '#/components/parameters/id'
         - {
@@ -1460,7 +1492,12 @@ paths:
             schema: { type: string, enum: [ full, card, thumb ] }
           }
       responses:
-        '200': { "description": "image/webp" }
+        '200':
+          description: Published portrait derivative. A stale copy must be revalidated before reuse.
+          headers:
+            Cache-Control: {required: true, schema: {const: 'public, max-age=20, must-revalidate'}}
+          content:
+            image/webp: {}
         '400': { "$ref": "#/components/responses/BadRequest" }
         '404': { "$ref": "#/components/responses/NotFound" }
         '500': { "$ref": "#/components/responses/InternalError" }

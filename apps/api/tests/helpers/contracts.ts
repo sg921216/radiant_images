@@ -87,6 +87,22 @@ function schemaWithDefinitions(document: ContractDocument, schema: object): obje
     ),
   ) as object;
 }
+export function createContractValidator() {
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  addFormats(ajv);
+  // JSON Schema's uniqueItems compares whole objects. Pricing uses a composite key.
+  ajv.addKeyword({
+    keyword: 'x-uniqueBy',
+    type: 'array',
+    schemaType: 'array',
+    metaSchema: { type: 'array', items: { type: 'string' }, minItems: 1, uniqueItems: true },
+    validate(fields: string[], rows: Record<string, unknown>[]) {
+      const keys = rows.map((row) => JSON.stringify(fields.map((field) => row?.[field])));
+      return new Set(keys).size === rows.length;
+    },
+  });
+  return ajv;
+}
 export async function assertContract(
   document: ContractDocument,
   path: string,
@@ -98,8 +114,7 @@ export async function assertContract(
   if (!declaration)
     throw new Error(`Undeclared contract response: ${method} ${path} ${response.status}`);
   const reply = resolve(document, declaration);
-  const ajv = new Ajv2020({ strict: false, allErrors: true });
-  addFormats(ajv);
+  const ajv = createContractValidator();
   for (const [name, header] of Object.entries(reply.headers ?? {})) {
     const raw = response.headers.get(name);
     if (header.required && raw === null) throw new Error(`Missing contract header: ${name}`);

@@ -45,7 +45,10 @@ test('missing shoot type, negative price and duplicate sort order are rejected w
   for (const packages of [
     draft('Missing').packages.slice(1),
     draft('Invalid').packages.map((p) => ({ ...p, priceCents: -1 })),
-    [...draft('Duplicate').packages, draft('Duplicate').packages[0]],
+    [
+      ...draft('Duplicate').packages,
+      { ...draft('Duplicate').packages[0]!, name: 'Another package' },
+    ],
   ])
     expect(
       (

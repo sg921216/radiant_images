@@ -175,26 +175,39 @@ test.each([
     expect(f.sends()).toBe(0);
   },
 );
-test('API trims a full-length surname and accepts blank optional fields and the date boundary', async () => {
-  const f = fixture();
-  const surname = 'a'.repeat(80);
-  expect(
-    (
-      await f.send({
-        ...valid,
-        lastName: ' ' + surname + ' ',
-        phone: '',
-        postalCode: '',
-        sessionLengthHours: '',
-        numberOfPeople: '',
-        preferredDay: '2028-05-13',
-      })
-    ).status,
-  ).toBe(202);
-  const call = f.runtime.fetch as ReturnType<typeof vi.fn>;
-  const init = call.mock.calls.at(-1)?.[1] as RequestInit;
-  const mime = atob(JSON.parse(String(init.body)).raw.replace(/-/g, '+').replace(/_/g, '/'));
-  const body = atob(mime.split('\r\n\r\n')[1]!).split('\r\n');
-  expect(body).toContain('Last name: ' + surname);
-  expect(f.sends()).toBe(1);
-});
+test.each(['2028-05-13', '   '])(
+  'API normalizes inquiry fields for preferred day "%s"',
+  async (preferredDay) => {
+    const f = fixture();
+    const surname = 'a'.repeat(80);
+    const message = 'x'.repeat(2000);
+    expect(
+      (
+        await f.send({
+          ...valid,
+          lastName: ' ' + surname + ' ',
+          email: ' ' + valid.email + ' ',
+          message: ' ' + message + ' ',
+          specialRequests: '  Studio portraits  ',
+          phone: '',
+          postalCode: '',
+          sessionLengthHours: '',
+          numberOfPeople: '',
+          preferredDay,
+        })
+      ).status,
+    ).toBe(202);
+    const call = f.runtime.fetch as ReturnType<typeof vi.fn>;
+    const init = call.mock.calls.at(-1)?.[1] as RequestInit;
+    const mime = atob(JSON.parse(String(init.body)).raw.replace(/-/g, '+').replace(/_/g, '/'));
+    const body = atob(mime.split('\r\n\r\n')[1]!).split('\r\n');
+    expect(body).toContain('Last name: ' + surname);
+    expect(body).toContain('Email: ' + valid.email);
+    expect(body).toContain('Message: ' + message);
+    expect(body).toContain('Special requests: Studio portraits');
+    expect(body).toContain('Preferred day: ' + (preferredDay.trim() || 'Not provided'));
+    expect(body).toContain('Session length (hours): Not provided');
+    expect(body).toContain('Number of people: Not provided');
+    expect(f.sends()).toBe(1);
+  },
+);

@@ -54,7 +54,11 @@ test('upload publishes only after four private writes and exposes descriptive or
   expect(image.width).toBe(60);
   expect((await env.MEDIA.list()).objects).toHaveLength(4);
   expect(await env.MEDIA.get(`originals/${image.id}/source`)).not.toBeNull();
-  expect((await createApp().request(`/images/${image.id}/full`, {}, env)).status).toBe(200);
+  for (const variant of ['full', 'card', 'thumb']) {
+    const derivative = await createApp().request(`/images/${image.id}/${variant}`, {}, env);
+    expect(derivative.status).toBe(200);
+    expect(derivative.headers.get('Cache-Control')).toBe('public, max-age=20, must-revalidate');
+  }
   expect((await createApp().request(`/images/${image.id}/original`, {}, env)).status).toBe(400);
   expect(
     await (

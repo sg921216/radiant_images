@@ -1,11 +1,10 @@
 import { readFileSync } from 'node:fs';
-import Ajv2020 from 'ajv/dist/2020.js';
-import addFormats from 'ajv-formats';
 import { expect, test } from 'vitest';
 import { parse } from 'yaml';
 import {
   assertContract,
   checkApplicableDeclarations,
+  createContractValidator,
 } from '../../apps/api/tests/helpers/contracts';
 import { clientInputSchema } from '../../packages/shared/src/schemas/client';
 import { siteConfigSchema } from '../../packages/shared/src/schemas/config';
@@ -27,8 +26,7 @@ const contract = parse(
   paths: Record<string, Record<string, WriteOperation>>;
 };
 const schemaId = 'urn:radiant:feature-contract';
-const validator = new Ajv2020({ strict: false });
-addFormats(validator);
+const validator = createContractValidator();
 validator.addSchema({ components: contract.components, paths: contract.paths }, schemaId);
 
 function accepts(reference: string, value: unknown) {
@@ -245,6 +243,16 @@ test('pricing drafts accept packages without IDs and published revisions require
     expect(pricingDraftSchema.safeParse(draft).success).toBe(true);
     expect(accepts(write, draft)).toBe(true);
   }
+  for (const [position, valid] of [
+    [0, false],
+    [1, true],
+  ] as const) {
+    const draft = {
+      packages: [...packages, { ...packages[0]!, name: 'Second session', sortOrder: position }],
+    };
+    expect(pricingDraftSchema.safeParse(draft).success).toBe(valid);
+    expect(accepts(write, draft)).toBe(valid);
+  }
   for (const missing of packages) {
     const remaining = packages.filter((pkg) => pkg.shootType !== missing.shootType);
     const draft = { packages: [...remaining, { ...remaining[0]!, sortOrder: 1 }] };
@@ -257,6 +265,24 @@ test('pricing drafts accept packages without IDs and published revisions require
   const revision = { revisionId: '0'.repeat(26), publishedAt: '2026-11-20T12:00:00Z' };
   expect(accepts(published, { ...revision, packages })).toBe(false);
   expect(accepts(published, { ...revision, packages: withIds })).toBe(true);
+});
+
+test('the image response contract requires bounded freshness for public portraits', async () => {
+  const route = '/images/{id}/{variant}';
+  const check = (cache?: string) =>
+    assertContract(
+      contract,
+      route,
+      'GET',
+      new Response(null, {
+        headers: cache ? { 'Cache-Control': cache } : {},
+      }),
+    );
+  await expect(check()).rejects.toThrow(/Missing contract header/);
+  await expect(check('public, max-age=31536000, immutable')).rejects.toThrow(
+    /Invalid contract header/,
+  );
+  await check('public, max-age=20, must-revalidate');
 });
 
 test('public gallery photographs expose only the published fields and three derivative URLs', () => {
@@ -315,6 +341,21 @@ const normalized = '#/components/schemas/NormalizedInquiry';
 const inheritedInquiry = inquirySchema(publicSettings, new Date('2026-11-20T12:00:00Z'));
 test.each([
   { label: 'blank first name', fields: { firstName: '   ' }, valid: false },
+  { label: 'padded email', fields: { email: ' client@example.invalid ' }, valid: true },
+  { label: 'invalid padded email', fields: { email: ' no address ' }, valid: false },
+  { label: 'blank preferred day', fields: { preferredDay: '  ' }, valid: true },
+  { label: 'nonblank invalid day', fields: { preferredDay: '2026-02-30' }, valid: false },
+  { label: 'empty party size', fields: { numberOfPeople: '' }, valid: true },
+  { label: 'blank session length', fields: { sessionLengthHours: ' ' }, valid: true },
+  { label: 'numeric text party size', fields: { numberOfPeople: '2' }, valid: false },
+  {
+    label: 'padded maximum message',
+    fields: { message: ' ' + 'a'.repeat(2000) + ' ' },
+    valid: true,
+  },
+  { label: 'overlong message', fields: { message: 'a'.repeat(2001) }, valid: false },
+  { label: 'padded special requests', fields: { specialRequests: '  Studio  ' }, valid: true },
+  { label: 'blank optional text', fields: { message: '  ' }, valid: true },
   {
     label: 'padded surname at the limit',
     fields: { lastName: ' ' + 'a'.repeat(80) + ' ' },
@@ -335,7 +376,7 @@ test.each([
     fields: { lastName: '𠮷'.repeat(81) },
     valid: false,
   },
-])('inquiry names and postal codes preserve the inherited rule for $label', ({ fields, valid }) => {
+])('inquiry normalization preserves the inherited rule for $label', ({ fields, valid }) => {
   const { sessionTypeId, ...contact } = { ...inquiry, ...fields };
   const result = inheritedInquiry.safeParse({ ...contact, shootType: 'family' });
   expect(result.success).toBe(valid);
