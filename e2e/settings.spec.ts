@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { signInOwner, syntheticCaptcha } from './providers';
+import { control, sentCount, signInOwner, syntheticCaptcha } from './providers';
 test('@smoke settings update public recovery details and inquiry delivery independently within 60 seconds', async ({
   page,
   context,
@@ -63,4 +63,54 @@ test('@smoke settings update public recovery details and inquiry delivery indepe
     'recovery@example.invalid',
   );
   await visitor.close();
+});
+
+test('@smoke changing a verified sender while sharing is on requires matching delivery evidence', async ({
+  page,
+  context,
+  request,
+}) => {
+  await control(request, { sharingEnabled: true });
+  await signInOwner(page, request);
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  const sender = page.getByLabel('Gmail sender address');
+  const contact = page.getByLabel('Public contact email (displayed on the website)');
+  const save = page.getByRole('button', { name: 'Save settings' });
+  const originalContact = 'booking@example.invalid';
+  await contact.fill(originalContact);
+  await save.click();
+  await expect(page.getByRole('status')).toContainText('Settings saved');
+  const alias = 'portraits@example.invalid';
+  await sender.fill(alias);
+  await contact.fill('studio-contact@example.invalid');
+  const attempt = page.waitForResponse(
+    (response) => response.url().endsWith('/admin/config') && response.request().method() === 'PUT',
+  );
+  await save.click();
+  expect((await attempt).status()).toBe(400);
+  await expect(sender).toHaveAttribute('aria-invalid', 'true');
+  await expect(sender).toHaveAccessibleDescription(
+    /suspend sharing.*change the sender.*delivery trial/i,
+  );
+  await expect(sender).toHaveValue(alias);
+  await expect(contact).toHaveValue('studio-contact@example.invalid');
+
+  const inspector = await context.newPage();
+  await signInOwner(inspector, request);
+  await inspector.getByRole('link', { name: 'Settings', exact: true }).click();
+  await expect(inspector.getByLabel('Gmail sender address')).toHaveValue('owner@example.invalid');
+  await expect(inspector.getByLabel('Public contact email (displayed on the website)')).toHaveValue(
+    originalContact,
+  );
+
+  await control(request, { qualifyPortraitSender: true });
+  await save.click();
+  await expect(page.getByRole('status')).toContainText('Settings saved');
+  await expect(sender).toHaveAttribute('aria-invalid', 'false');
+  await inspector.reload();
+  await expect(inspector.getByLabel('Gmail sender address')).toHaveValue(alias);
+  await expect(inspector.getByLabel('Public contact email (displayed on the website)')).toHaveValue(
+    'studio-contact@example.invalid',
+  );
+  expect(await sentCount(request)).toBe(0);
 });

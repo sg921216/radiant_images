@@ -3,6 +3,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import { createApp } from './helpers/app';
 import { ownerHeaders } from './helpers/owner';
 import { seedLocalDatabase } from '../src/db/seedData';
+import { sha256 } from '../src/services/crypto';
 import type { Runtime } from '../src/services/runtime';
 let headers: Record<string, string>;
 beforeEach(async () => {
@@ -33,6 +34,7 @@ function fixture(verified = true) {
       if (url.includes('/settings/sendAs'))
         return Response.json({
           sendAs: [
+            { sendAsEmail: 'connected@example.invalid', isPrimary: true },
             {
               sendAsEmail: 'owner@example.invalid',
               verificationStatus: verified ? 'accepted' : 'pending',
@@ -111,6 +113,58 @@ test('malformed or missing contact addresses, duplicate/empty options and unveri
     (await fixture(false).save({ ...draft, inquiryRecipient: 'changed@example.invalid' })).status,
   ).toBe(400);
   expect(await (await f.app.request('/admin/config', { headers }, env)).json()).toEqual(draft);
+});
+
+test('an enabled sender change uses receipt evidence for the connected account, alias and delivery build', async () => {
+  const { app } = fixture();
+  const digest = 'b'.repeat(64);
+  const bindings = {
+    ...env,
+    SESSION_SHARING_ENABLED: 'true',
+    VERIFICATION_DELIVERY_DIGEST: digest,
+  };
+  const input = { ...draft, senderAddress: 'connected@example.invalid' };
+  const save = (body: typeof draft) =>
+    app.request('/admin/config', { method: 'PUT', headers, body: JSON.stringify(body) }, bindings);
+  const profile = await sha256(JSON.stringify([input.senderAddress, input.senderAddress]));
+  const key = `verification-delivery/${digest}/${profile}.json`;
+  const passing = {
+    status: 'passed',
+    deliveryDigest: digest,
+    senderProfileId: profile,
+    started: 10,
+    summaryCount: 2,
+    receivedWithinFiveMinutes: 10,
+  };
+  try {
+    await env.RECOVERY.delete(key);
+    expect((await save(draft)).status).toBe(200);
+    expect((await save(input)).status).toBe(400);
+    for (const change of [
+      { status: 'incomplete' },
+      { senderProfileId: 'c'.repeat(64) },
+      { deliveryDigest: 'd'.repeat(64) },
+      { started: 9, receivedWithinFiveMinutes: 9 },
+      { receivedWithinFiveMinutes: 9 },
+      { summaryCount: 1 },
+    ]) {
+      await env.RECOVERY.put(key, JSON.stringify({ ...passing, ...change }));
+      expect((await save(input)).status).toBe(400);
+    }
+    expect(await (await app.request('/admin/config', { headers }, bindings)).json()).toEqual(draft);
+    expect(
+      (
+        await env.DB.prepare(
+          "SELECT COUNT(*) AS n FROM audit_events WHERE action='config.saved' AND outcome='ok'",
+        ).first()
+      )?.n,
+    ).toBe(1);
+    await env.RECOVERY.put(key, JSON.stringify(passing));
+    expect((await save(input)).status).toBe(200);
+    expect(await (await app.request('/admin/config', { headers }, bindings)).json()).toEqual(input);
+  } finally {
+    await env.RECOVERY.delete(key);
+  }
 });
 test('provider outage and audit failure cannot partially update settings, and old form selections are rejected', async () => {
   const f = fixture();

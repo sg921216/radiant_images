@@ -5,9 +5,11 @@ export const pricingDraftSchema = z
   .strictObject({
     packages: z
       .array(
-        packageSchema
-          .omit({ id: true })
-          .extend({ id: z.string().optional(), sortOrder: z.number().int().min(0) }),
+        packageSchema.omit({ id: true }).extend({
+          id: z.string().optional(),
+          name: z.string().trim().pipe(packageSchema.shape.name),
+          sortOrder: z.number().int().min(0),
+        }),
       )
       .min(3)
       .max(60),

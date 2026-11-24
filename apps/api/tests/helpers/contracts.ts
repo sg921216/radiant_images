@@ -1,6 +1,6 @@
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { bootstrapSchema } from '@radiant/shared';
+import { bootstrapSchema, publishedSocialProfileSchema, socialProfileUrl } from '@radiant/shared';
 export type ContractDocument = {
   paths: Record<string, Record<string, unknown>>;
   components: Record<string, unknown>;
@@ -90,6 +90,11 @@ function schemaWithDefinitions(document: ContractDocument, schema: object): obje
 export function createContractValidator() {
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   addFormats(ajv);
+  ajv.addFormat('https-profile-url', (value: string) => socialProfileUrl.safeParse(value).success);
+  ajv.addFormat(
+    'serialized-https-profile-url',
+    (value: string) => publishedSocialProfileSchema.shape.url.safeParse(value).success,
+  );
   // JSON Schema's uniqueItems compares whole objects. Pricing uses a composite key.
   ajv.addKeyword({
     keyword: 'x-uniqueBy',

@@ -11,7 +11,10 @@ import { siteConfigSchema } from '../../packages/shared/src/schemas/config';
 import { bootstrapSchema, galleryImageSchema } from '../../packages/shared/src/schemas/content';
 import { inquirySchema } from '../../packages/shared/src/schemas/inquiry';
 import { pricingDraftSchema } from '../../packages/shared/src/schemas/pricing';
-import { socialProfileSchema } from '../../packages/shared/src/schemas/siteContent';
+import {
+  publishedSocialProfileSchema,
+  socialProfileSchema,
+} from '../../packages/shared/src/schemas/siteContent';
 
 type Reference = { $ref: string };
 type WriteOperation = {
@@ -139,6 +142,10 @@ test('the owner page read declares its invalid page key in the V1 contract', () 
 
 test.each([
   ['https://social.example.invalid/@radiant', true],
+  ['https://social.example.invalid/@josé', true],
+  ['https://social.example.invalid/@jos%C3%A9', true],
+  ['https://social.example.invalid:65535/profile', true],
+  ['https://social.example.invalid:65536/profile', false],
   ['https://social.example.invalid:8443/profile?handle=@radiant#work', true],
   ['https://[2001:db8::1]/studio', true],
   ['https://name@social.example.invalid/studio', false],
@@ -152,6 +159,22 @@ test.each([
   const input = contract.paths['/admin/social-links']!.put!.requestBody.content['application/json'];
   expect(accepts(input.schema.$ref, [profile])).toBe(expected);
   expect(socialProfileSchema.safeParse(profile).success).toBe(expected);
+});
+
+test('a pasted international profile handle produces a reusable public link', () => {
+  const profile = {
+    id: '0'.repeat(26),
+    label: 'Portraits',
+    url: 'https://social.example.invalid/@josé',
+  };
+  const saved = socialProfileSchema.parse(profile);
+  expect(saved.url).toBe('https://social.example.invalid/@jos%C3%A9');
+  expect(publishedSocialProfileSchema.parse(saved)).toEqual(saved);
+  expect(publishedSocialProfileSchema.safeParse(profile).success).toBe(false);
+  const published =
+    '#/paths/~1admin~1social-links/put/responses/200/content/application~1json/schema';
+  expect(accepts(published, [saved])).toBe(true);
+  expect(accepts(published, [profile])).toBe(false);
 });
 
 test.each([
@@ -263,6 +286,27 @@ test('pricing drafts accept packages without IDs and published revisions require
   expect(pricingDraftSchema.safeParse(extraField).success).toBe(false);
   expect(accepts(write, extraField)).toBe(false);
   const revision = { revisionId: '0'.repeat(26), publishedAt: '2026-11-20T12:00:00Z' };
+  const name = 'A'.repeat(60);
+  const unicodeName = '𠮷'.repeat(60);
+  for (const [raw, valid] of [
+    [name, true],
+    [` ${name} `, true],
+    [`${name}A`, false],
+    ['   ', false],
+    [` ${unicodeName} `, true],
+    [`${unicodeName}A`, false],
+  ] as const) {
+    const draft = { packages: packages.map((pkg) => ({ ...pkg, name: raw })) };
+    expect(accepts(write, draft)).toBe(valid);
+    const checked = pricingDraftSchema.safeParse(draft);
+    expect(checked.success).toBe(valid);
+    if (checked.success) expect(checked.data.packages[0]!.name).toBe(raw.trim());
+  }
+  for (const raw of [name, unicodeName, ' Studio ']) {
+    const result = { ...revision, packages: withIds.map((pkg) => ({ ...pkg, name: raw })) };
+    expect(accepts(published, result)).toBe(raw === raw.trim());
+    expect(bootstrapSchema.shape.pricing.safeParse(result).success).toBe(raw === raw.trim());
+  }
   expect(accepts(published, { ...revision, packages })).toBe(false);
   expect(accepts(published, { ...revision, packages: withIds })).toBe(true);
 });
@@ -343,6 +387,21 @@ test.each([
   { label: 'blank first name', fields: { firstName: '   ' }, valid: false },
   { label: 'padded email', fields: { email: ' client@example.invalid ' }, valid: true },
   { label: 'invalid padded email', fields: { email: ' no address ' }, valid: false },
+  {
+    label: 'domain label ending in a hyphen',
+    fields: { email: 'hello@studio-.org' },
+    valid: false,
+  },
+  {
+    label: 'domain label beginning with a hyphen',
+    fields: { email: 'hello@-studio.org' },
+    valid: false,
+  },
+  {
+    label: 'hyphen inside a domain label',
+    fields: { email: ' hello@my-studio.org ' },
+    valid: true,
+  },
   { label: 'blank preferred day', fields: { preferredDay: '  ' }, valid: true },
   { label: 'nonblank invalid day', fields: { preferredDay: '2026-02-30' }, valid: false },
   { label: 'empty party size', fields: { numberOfPeople: '' }, valid: true },

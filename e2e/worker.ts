@@ -12,6 +12,8 @@ let mode: Mode = 'accepted';
 let now = new Date('2026-11-13T12:00:00.000Z');
 let sent: string[] = [];
 let providerDelay = 0;
+let sharingEnabled = false;
+const trialDigest = 'a'.repeat(64);
 const app = createApp({
   now: () => new Date(now),
   validateImages: async (input) => {
@@ -58,7 +60,10 @@ const app = createApp({
     }
     if (url.endsWith('/settings/sendAs'))
       return Response.json({
-        sendAs: [{ sendAsEmail: 'owner@example.invalid', verificationStatus: 'accepted' }],
+        sendAs: [
+          { sendAsEmail: 'owner@example.invalid', isPrimary: true },
+          { sendAsEmail: 'portraits@example.invalid', verificationStatus: 'accepted' },
+        ],
       });
     if (url.endsWith('/messages/send')) {
       if (mode === 'rejected') return new Response('', { status: 403 });
@@ -82,6 +87,7 @@ export default {
         await resetSynthetic(env);
         mode = 'accepted';
         providerDelay = 0;
+        sharingEnabled = false;
         sent = [];
         now = new Date('2026-11-13T12:00:00.000Z');
         return Response.json({ ok: true });
@@ -93,9 +99,28 @@ export default {
           checklistFailure?: boolean;
           historyFailure?: boolean;
           providerDelay?: number;
+          sharingEnabled?: boolean;
+          qualifyPortraitSender?: boolean;
         };
         if (value.mode) mode = value.mode;
         if (value.now) now = new Date(value.now);
+        if (value.sharingEnabled !== undefined) sharingEnabled = value.sharingEnabled;
+        if (value.qualifyPortraitSender) {
+          const senderProfileId = await sha256(
+            JSON.stringify(['owner@example.invalid', 'portraits@example.invalid']),
+          );
+          await env.RECOVERY.put(
+            `verification-delivery/${trialDigest}/${senderProfileId}.json`,
+            JSON.stringify({
+              status: 'passed',
+              deliveryDigest: trialDigest,
+              senderProfileId,
+              started: 10,
+              summaryCount: 2,
+              receivedWithinFiveMinutes: 10,
+            }),
+          );
+        }
         if (value.providerDelay !== undefined)
           providerDelay = value.providerDelay === 200 ? 200 : 0;
         if (value.checklistFailure === true)
@@ -169,6 +194,11 @@ export default {
         return Response.json({ count: sent.length, messages: sent });
       return new Response('', { status: 404 });
     }
-    return app.fetch(request, env);
+    const bindings = {
+      ...env,
+      SESSION_SHARING_ENABLED: String(sharingEnabled),
+      VERIFICATION_DELIVERY_DIGEST: trialDigest,
+    };
+    return app.fetch(request, bindings);
   },
 };

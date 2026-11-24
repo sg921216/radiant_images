@@ -9,6 +9,7 @@ export const emailSchema = z
   .min(1)
   .max(254)
   .email()
+  .regex(z.regexes.html5Email, 'Enter a valid email address.')
   .refine((value) => !/[\r\n]/.test(value));
 export const isoTimeSchema = z.iso.datetime({ offset: true });
 export const moneySchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);

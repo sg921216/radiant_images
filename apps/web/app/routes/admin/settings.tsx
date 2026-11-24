@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { siteConfigSchema, type SiteConfig } from '@radiant/shared';
-import { apiRequest } from '../../lib/api';
+import { APIError, apiRequest } from '../../lib/api';
 import { AdminLayout } from '../../components/AdminLayout';
 type Draft = Omit<SiteConfig, 'shootLocations' | 'referralSources'> & {
   shootLocations: string;
@@ -50,6 +50,7 @@ export function SettingsEditor() {
       setDraft(toDraft(result.data));
       setStatus('Settings saved. Public contact details and options refresh within 60 seconds.');
     } catch (error) {
+      if (error instanceof APIError && error.fields) setFields(error.fields);
       setStatus(error instanceof Error ? error.message : 'Save failed. Your edits are still here.');
     } finally {
       setBusy(false);

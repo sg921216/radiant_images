@@ -70,10 +70,15 @@ test('owner publication reaches an already-open service page within the freshnes
     .locator('section')
     .filter({ has: page.getByRole('heading', { name: 'Family', exact: true }) });
   await family.getByLabel('Price (USD)', { exact: true }).fill('350.50');
+  const name = 'The hillside family portrait collection with keepsake prints';
+  const packageName = family.getByLabel('Family package 1 name');
+  await packageName.fill(`  ${name}  `);
   const start = Date.now();
   await page.getByRole('button', { name: 'Publish pricing' }).click();
   await expect(page.getByRole('status')).toContainText('Pricing published');
+  await expect(packageName).toHaveValue(name);
   await expect(pricing.getByText('$350.50')).toBeVisible({ timeout: 60000 });
+  await expect(pricing.getByText(name, { exact: true })).toBeVisible();
   expect(Date.now() - start).toBeLessThan(60000);
   const published = await (await request.get('http://127.0.0.1:8787/pricing')).json();
   const download = publicPage.waitForEvent('download');
@@ -85,6 +90,7 @@ test('owner publication reaches an already-open service page within the freshnes
   await publicPage.emulateMedia({ media: 'print' });
   const printed = publicPage.locator('.print-schedule');
   await expect(printed.getByText('$350.50')).toBeVisible();
+  await expect(printed.getByText(name, { exact: true })).toBeVisible();
   for (const footer of await printed.locator('.revision').all())
     await expect(footer).toContainText(published.revisionId);
   if (testInfo.project.name === 'chromium-desktop')

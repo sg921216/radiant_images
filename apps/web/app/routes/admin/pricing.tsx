@@ -119,7 +119,6 @@ export function PricingEditor() {
                         <input
                           id={`${pkg.id}-name`}
                           value={pkg.name}
-                          maxLength={60}
                           onChange={(event) => edit(pkg.id, { name: event.target.value })}
                         />
                       </div>

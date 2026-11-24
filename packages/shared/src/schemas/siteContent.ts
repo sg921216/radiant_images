@@ -2,18 +2,25 @@ import { z } from '../validation';
 import { idSchema } from './common';
 
 // Check the raw authority before URL parsing normalizes empty userinfo or a missing host.
-const socialProfileUrl = z
+export const socialProfileUrl = z
   .string()
   .regex(
-    /^https:\/\/(?![^/?#]*@)[^:/?#\\\s][^\\\s]*$/,
+    /^https:\/\/(?![^/?#]*@)[^:/?#\\\s][^\\\s]*$/i,
     'Use an HTTPS profile URL without credentials.',
   )
-  .pipe(z.url());
+  .pipe(z.url({ normalize: true }));
 
 export const socialProfileSchema = z.strictObject({
   id: idSchema,
   label: z.string().min(1).max(40).regex(/\S/),
   url: socialProfileUrl,
+});
+
+export const publishedSocialProfileSchema = socialProfileSchema.extend({
+  url: z.string().refine((value) => {
+    const parsed = socialProfileUrl.safeParse(value);
+    return parsed.success && parsed.data === value;
+  }, 'Publish the serialized HTTPS profile URL.'),
 });
 
 export function findDuplicatePageDescriptions(

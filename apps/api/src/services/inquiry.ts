@@ -8,17 +8,10 @@ import { hmac } from './crypto';
 import { sendEmail } from './email';
 import { audit, fallbackAudit } from './audit';
 export async function submitInquiry(env: Env, runtime: Runtime, input: unknown, requestId: string) {
-  const token =
-    typeof input === 'object' &&
-    input !== null &&
-    'turnstileToken' in input &&
-    typeof input.turnstileToken === 'string'
-      ? input.turnstileToken
-      : '';
-  await verifyCaptcha(env, runtime, token);
   const config = await readConfig(env.DB);
   const now = runtime.now();
   const value = validate(inquirySchema(config, now), input);
+  await verifyCaptcha(env, runtime, value.turnstileToken);
   const hash = await hmac(
     env.RATE_LIMIT_KEY,
     JSON.stringify([

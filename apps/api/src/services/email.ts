@@ -107,7 +107,17 @@ export async function senderVerification(
   runtime: Runtime,
   email: string,
 ): Promise<'verified' | 'unverified' | 'unavailable'> {
-  if (!emailSchema.safeParse(email).success) return 'unverified';
+  return (await inspectSender(env, runtime, email)).status;
+}
+type GmailAlias = { sendAsEmail?: string; isPrimary?: boolean; verificationStatus?: string };
+export async function inspectSender(
+  env: Env,
+  runtime: Runtime,
+  email: string,
+): Promise<
+  { status: 'verified'; primaryAddress?: string } | { status: 'unverified' | 'unavailable' }
+> {
+  if (!emailSchema.safeParse(email).success) return { status: 'unverified' };
   try {
     const deadline = performance.now() + 4000;
     const token = await accessToken(env, runtime, deadline);
@@ -117,16 +127,24 @@ export async function senderVerification(
       { headers: { Authorization: `Bearer ${token}` } },
       deadline,
     );
-    if (result.status !== 200 || !Array.isArray(result.data.sendAs)) return 'unavailable';
-    return result.data.sendAs.some(
-      (alias: { sendAsEmail?: string; isPrimary?: boolean; verificationStatus?: string }) =>
+    if (result.status !== 200 || !Array.isArray(result.data.sendAs))
+      return { status: 'unavailable' };
+    const aliases: GmailAlias[] = result.data.sendAs;
+    const verified = aliases.some(
+      (alias) =>
         alias.sendAsEmail?.toLowerCase() === email.toLowerCase() &&
         // Gmail's verificationStatus applies only to custom aliases, not the primary login.
         (alias.isPrimary === true || alias.verificationStatus === 'accepted'),
-    )
-      ? 'verified'
-      : 'unverified';
+    );
+    if (!verified) return { status: 'unverified' };
+    const primaries = aliases.filter((alias) => alias.isPrimary === true);
+    const primary = emailSchema.safeParse(
+      primaries.length === 1 ? primaries[0]?.sendAsEmail : undefined,
+    );
+    return primary.success
+      ? { status: 'verified', primaryAddress: primary.data }
+      : { status: 'verified' };
   } catch {
-    return 'unavailable';
+    return { status: 'unavailable' };
   }
 }

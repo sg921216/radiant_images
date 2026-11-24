@@ -4,7 +4,8 @@ import type { AppEnv } from '../../env';
 import type { Runtime } from '../../services/runtime';
 import { ApiFault, validate, jsonBody } from '../../middleware/validate';
 import { auditedMutation } from '../../services/mutation';
-import { senderVerification } from '../../services/email';
+import { inspectSender } from '../../services/email';
+import { hasVerificationDeliveryEvidence } from '../../services/verificationDelivery';
 export function configRoutes(runtime: Runtime) {
   const app = new Hono<AppEnv>();
   app.get('/', async (c) => {
@@ -29,25 +30,28 @@ export function configRoutes(runtime: Runtime) {
   });
   app.put('/', async (c) => {
     const input = validate(siteConfigSchema, await jsonBody(c.req.raw));
-    const sender = await senderVerification(c.env, runtime, input.senderAddress);
-    if (sender === 'unavailable')
+    const sender = await inspectSender(c.env, runtime, input.senderAddress);
+    if (sender.status === 'unavailable')
       throw new ApiFault(
         502,
         'sender_verification_unavailable',
         'Sender verification is unavailable. No settings were changed.',
       );
-    if (sender === 'unverified')
+    if (sender.status !== 'verified')
       throw new ApiFault(
         400,
         'sender_unverified',
         'Choose the Gmail identity or an accepted send-as alias.',
         { senderAddress: 'This sender is not verified for the connected Gmail account.' },
       );
-    await auditedMutation(
+    const allowSenderChange =
+      c.env.SESSION_SHARING_ENABLED !== 'true' ||
+      (await hasVerificationDeliveryEvidence(c.env, sender.primaryAddress, input.senderAddress));
+    const saved = await auditedMutation(
       c.env.DB,
       [
         c.env.DB.prepare(
-          'UPDATE site_config SET inquiry_recipient=?,sender_address=?,public_contact_email=?,shoot_locations=?,referral_sources=?,timezone=?,updated_at=? WHERE id=1',
+          'UPDATE site_config SET inquiry_recipient=?,sender_address=?,public_contact_email=?,shoot_locations=?,referral_sources=?,timezone=?,updated_at=? WHERE id=1 AND (? OR sender_address = ? COLLATE NOCASE)',
         ).bind(
           input.inquiryRecipient,
           input.senderAddress,
@@ -56,6 +60,8 @@ export function configRoutes(runtime: Runtime) {
           JSON.stringify(input.referralSources),
           input.timezone,
           runtime.now().toISOString(),
+          Number(allowSenderChange),
+          input.senderAddress,
         ),
       ],
       {
@@ -64,7 +70,20 @@ export function configRoutes(runtime: Runtime) {
         outcome: 'ok',
         requestId: c.get('requestId'),
       },
+      { requireLastChange: true },
     );
+    if (!saved && allowSenderChange)
+      throw new ApiFault(500, 'config_unavailable', 'Settings are unavailable.');
+    if (!saved)
+      throw new ApiFault(
+        400,
+        'validation_failed',
+        'This sender needs a completed verification delivery trial.',
+        {
+          senderAddress:
+            'Ask the release operator to suspend sharing, change the sender, and complete the delivery trial before resuming sharing.',
+        },
+      );
     return c.json(input);
   });
   return app;

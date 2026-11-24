@@ -39,7 +39,7 @@ export const packageSchema = z.strictObject({
   id: idSchema,
   shootType: shootTypeSchema,
   sortOrder: z.number().int(),
-  name: z.string().trim().min(1).max(60),
+  name: z.string().regex(/^\S(?:[\s\S]{0,58}\S)?$/u, 'Use 1–60 characters for the package name.'),
   priceCents: moneySchema,
   description: z.string().max(500),
   inclusions: z.array(z.string().min(1).max(120)).min(1).max(15),

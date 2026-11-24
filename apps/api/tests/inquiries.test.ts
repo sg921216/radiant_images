@@ -72,6 +72,7 @@ test('accepted inquiry uses configured recipient/sender, includes fields and ret
   expect(await response.json()).toEqual({ status: 'sent' });
   expect(f.sends()).toBe(1);
   const call = f.runtime.fetch as ReturnType<typeof vi.fn>;
+  expect(call.mock.calls.filter(([url]) => String(url).includes('siteverify'))).toHaveLength(1);
   const init = call.mock.calls.at(-1)?.[1] as RequestInit;
   const raw = JSON.parse(String(init.body)).raw;
   const mime = atob(raw.replace(/-/g, '+').replace(/_/g, '/'));
@@ -106,6 +107,15 @@ test('a whitespace-only first name identifies the field and sends no inquiry', a
     error: { code: 'validation_failed', fields: { firstName: expect.any(String) } },
   });
   expect(f.sends()).toBe(0);
+});
+test('an invalid reply address identifies the email field before any provider call', async () => {
+  const f = fixture();
+  const response = await f.send({ ...valid, email: 'hello@studio-.org' });
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({
+    error: { code: 'validation_failed', fields: { email: expect.any(String) } },
+  });
+  expect(f.runtime.fetch).not.toHaveBeenCalled();
 });
 test('concurrent normalized duplicates dispatch once', async () => {
   const f = fixture();
@@ -173,6 +183,7 @@ test.each([
     const f = fixture();
     expect((await f.send({ ...valid, ...fields })).status).toBe(400);
     expect(f.sends()).toBe(0);
+    expect(f.runtime.fetch).not.toHaveBeenCalled();
   },
 );
 test.each(['2028-05-13', '   '])(
