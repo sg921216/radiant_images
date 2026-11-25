@@ -132,8 +132,7 @@ components:
           application/json: { schema: { $ref: '#/components/schemas/EmailHistoryFailedError' } }
         }
     Maintenance:
-      description: Offline recovery is in progress. Access resumes only after verified
-        reconciliation.
+      description: Offline recovery pauses access until verified reconciliation. A release may also temporarily hold Settings writes while verifying the inquiry delivery path.
       content:
         application/json:
           schema:
@@ -2193,7 +2192,7 @@ paths:
       tags: [ admin-config ]
       security: [ { ownerSession: [] } ]
       summary: Save studio settings and validate the public contact and sending addresses
-      description: When sharing is enabled, a change of verification sender requires matching T073 evidence for the current delivery code and proposed sender. Without it, return 400 validation_failed with fields.senderAddress and preserve the complete configuration.
+      description: When sharing is enabled, a change of verification sender requires matching T073 evidence for the current delivery code and proposed sender. Without it, return 400 validation_failed with fields.senderAddress and preserve the complete configuration. During the final promotion check, a Settings write refused by the release hold returns the existing retryable 503 before changing any setting.
       requestBody:
         {
           required: true,
@@ -2713,7 +2712,7 @@ paths:
       description: Opening the page never sends mail. A malformed or altered token receives the identical
         404 as an unknown link. Check the release switch, active share and verification address on every
         load. Missing, expired, invalid or different-link grants on a live link return verification_required.
-        Only a matching unexpired grant reveals the current four fields. Limit 30 views per network
+        A single authorized snapshot binds the matching unexpired grant and active share to the four returned fields. Limit 30 views per network
         address per 10 minutes.
       security: []
       requestBody:
@@ -2795,7 +2794,7 @@ paths:
       tags: [client-session]
       summary: Redeem the latest code for this link
       description: Accept one code exactly once within 15 minutes. Require the same active link and
-        current bound address. Consume the code and issue the grant atomically. Count wrong attempts for this link strictly newer
+        current bound address. Consume the code, issue the grant and read the authorized summary in one transaction. Count wrong attempts for this link strictly newer
         than ten minutes ago. With ten counted, return 429 even for a correct code. Retry-After gives
         whole seconds rounded up until the oldest counted attempt ages out. Refused attempts during
         this lock leave the window and code unchanged. At the exact boundary a valid code may succeed
