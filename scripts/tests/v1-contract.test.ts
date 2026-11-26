@@ -709,6 +709,75 @@ test('owner reads supply a revision even when sharing is private', () => {
   expect(accepts(reference, { ...share, sharingRevision: 'b'.repeat(32) })).toBe(true);
 });
 
+test('a copyable session link opens the private session route', () => {
+  const read = '#/components/schemas/OwnerSessionShare';
+  const share = {
+    message: '',
+    verificationAddress: inquiry.email,
+    usesSeparateAddress: false,
+    otherClientCount: 0,
+    sharingEnabled: true,
+    linkState: 'shared',
+    sharingRevision: 'b'.repeat(32),
+  };
+  const origin = 'https://studio.example.invalid';
+  const path = '/s/' + 'a'.repeat(64);
+  expect(accepts(read, { ...share, shareUrl: origin + path })).toBe(true);
+  expect(accepts(read, { ...share, shareUrl: 'http://127.0.0.1:4173' + path })).toBe(true);
+  for (const shareUrl of [
+    'mailto:studio@example.invalid',
+    origin + '/contact',
+    origin + '/s/short',
+    origin + path + '?copy=1',
+    origin + path + '#summary',
+    'https://user@studio.example.invalid' + path,
+    'https://:443' + path,
+    origin + ':65536' + path,
+  ]) {
+    expect(accepts(read, { ...share, shareUrl })).toBe(false);
+  }
+});
+
+test('owner client responses expose only the documented record and redacted mail fields', () => {
+  const list = '#/paths/~1admin~1clients/get/responses/200/content/application~1json/schema';
+  const detail =
+    '#/paths/~1admin~1clients~1%7Bid%7D/get/responses/200/content/application~1json/schema';
+  const client = {
+    id: '1'.repeat(26),
+    firstName: 'Studio',
+    lastName: 'Tester',
+    email: inquiry.email,
+    phone: null,
+    notes: '',
+    sessionDate: null,
+    sessionTypeId: inquiry.sessionTypeId,
+    sessionTypeName: 'Family',
+    createdAt: '2026-11-18T12:00:00Z',
+  };
+  const entry = {
+    id: '2'.repeat(26),
+    templateId: null,
+    questionnaireInviteId: null,
+    subject: 'Session verification',
+    body: '[access code omitted]',
+    sentAt: client.createdAt,
+  };
+  const record = {
+    ...client,
+    sharingRevision: 'b'.repeat(32),
+    emails: [entry],
+    questionnaires: [],
+    checklist: [],
+  };
+  expect(accepts(list, [client])).toBe(true);
+  expect(accepts(detail, record)).toBe(true);
+  expect(accepts(list, [{ ...client, rememberedBrowserCount: 2 }])).toBe(false);
+  expect(accepts(detail, { ...record, lastVerifiedAt: client.createdAt })).toBe(false);
+  for (const extra of [{ providerMessageId: 'fixture-receipt' }, { codeUsed: true }]) {
+    expect(accepts(detail, { ...record, emails: [{ ...entry, ...extra }] })).toBe(false);
+  }
+});
+
 test.each(['session-share', 'session-details'])('%s declares the stale owner response', (route) => {
   const schema = `#/paths/~1admin~1clients~1%7Bid%7D~1${route}/put/responses/409/content/application~1json/schema`;
   const error = { code: 'session_share_changed', message: 'Review the current sharing status.' };

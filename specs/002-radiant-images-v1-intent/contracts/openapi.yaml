@@ -788,7 +788,7 @@ components:
         email: { type: string, format: email }
         expiresAt: { type: string, format: date-time }
 
-    Client:
+    ClientFields:
       type: object
       required: [id, firstName, lastName, email, phone, sessionTypeId, sessionDate, notes, createdAt,
         sessionTypeName]
@@ -806,6 +806,10 @@ components:
         notes: {type: string, maxLength: 4000}
         createdAt: {type: string, format: date-time}
         sessionTypeName: {type: string, minLength: 1, maxLength: 40}
+
+    Client:
+      $ref: '#/components/schemas/ClientFields'
+      unevaluatedProperties: false
 
     LegacyBootstrap:
       type: object
@@ -866,8 +870,9 @@ components:
       description: Every full update submits the revision from the client detail read that supplied this draft.
 
     ClientDetail:
+      unevaluatedProperties: false
       allOf:
-        - $ref: '#/components/schemas/Client'
+        - $ref: '#/components/schemas/ClientFields'
         - type: object
           required: [ emails, checklist, questionnaires, sharingRevision ]
           properties:
@@ -877,6 +882,7 @@ components:
             questionnaires: { type: array, items: { $ref: '#/components/schemas/QuestionnaireInvite' } }
     ClientEmail:
       type: object
+      additionalProperties: false
       description: History of accepted messages. For client-requested verification, store redacted fixed
         wording with [access code omitted], the provider message identifier internally and null template
         and invitation IDs. Return no raw private URL, code or grant. Use one history entry per confirmed issuance, labeled Accepted for sending. Rejection or uncertainty alone produces no sent entry. The timestamp refers to provider acceptance.
@@ -1391,9 +1397,10 @@ components:
         sharingEnabled: {type: boolean}
         linkState: {type: string, enum: [private, shared, replacement_required]}
         shareUrl:
-          oneOf:
-            - {type: string, format: uri}
-            - {type: 'null'}
+          type: [string, 'null']
+          format: serialized-web-url
+          pattern: '^https?://[^/?#@\\\s]+/s/[0-9a-f]{64}$'
+          description: Build the URL from the configured web origin and the active session token. Production uses the approved HTTPS origin.
       description: Show the effective address and count other records using it. A positive count warns
         but permits sharing. A shared record keeps its state during global suspension. Return a copyable
         URL only when sharing is enabled and the record is shared. A retired signing key yields replacement_required until revoke or a newly confirmed share. Contains no verification activity.
@@ -1404,7 +1411,7 @@ components:
               sharingEnabled: {const: true}
           then:
             properties:
-              shareUrl: {type: string, format: uri}
+              shareUrl: {type: string}
           else:
             properties:
               shareUrl: {type: 'null'}

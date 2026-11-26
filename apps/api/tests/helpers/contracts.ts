@@ -91,6 +91,10 @@ function schemaWithDefinitions(document: ContractDocument, schema: object): obje
 export function createContractValidator() {
   const ajv = new Ajv2020({ strict: false, allErrors: true });
   addFormats(ajv);
+  ajv.addFormat('serialized-web-url', (value: string) => {
+    const url = URL.parse(value);
+    return url !== null && ['https:', 'http:'].includes(url.protocol) && url.href === value;
+  });
   ajv.addFormat('https-profile-url', (value: string) => socialProfileUrl.safeParse(value).success);
   ajv.addFormat(
     'serialized-https-profile-url',
