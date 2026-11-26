@@ -444,3 +444,45 @@ test('deletion failure preserves publication; success removes metadata and objec
   expect((await env.MEDIA.list()).objects).toHaveLength(0);
   expect((await app.request(`/images/${image.id}/full`, {}, env)).status).toBe(404);
 });
+
+test('a selected hero refuses deletion before R2 access, and clearing or replacing it releases the image', async () => {
+  await seedLocalDatabase(env.DB, true);
+  const first = await (await upload()).json<GalleryImage>(),
+    second = await (await upload()).json<GalleryImage>();
+  const api = createApp(runtime()),
+    headers = { Authorization: authorization, 'Content-Type': 'application/json' };
+  const remove = (bindings: Env = env) =>
+    api.request('/admin/gallery/' + first.id, { method: 'DELETE', headers }, bindings);
+  await env.DB.prepare('UPDATE site_content SET hero_image_id=?').bind(first.id).run();
+  const mediaRead = vi.fn(() => {
+    throw Error('unexpected R2 access');
+  });
+  const media = new Proxy(env.MEDIA, {
+    get(target, key) {
+      return key === 'get' ? mediaRead : Reflect.get(target, key);
+    },
+  });
+  const refusal = await remove({ ...env, MEDIA: media });
+  expect(refusal.status).toBe(409);
+  expect(await refusal.json()).toMatchObject({ error: { code: 'image_in_use' } });
+  expect(mediaRead).not.toHaveBeenCalled();
+  expect((await env.RECOVERY.list()).objects).toHaveLength(0);
+  for (const heroImageId of [null, first.id, second.id]) {
+    const r = await api.request('/admin/site-content', { headers }, env);
+    const site = await r.json<{ home: Record<string, unknown>; editTags: { home: string } }>();
+    expect(
+      (
+        await api.request(
+          '/admin/home',
+          {
+            method: 'PUT',
+            headers: { ...headers, 'If-Match': site.editTags.home },
+            body: JSON.stringify({ ...site.home, heroImageId }),
+          },
+          env,
+        )
+      ).status,
+    ).toBe(200);
+  }
+  expect((await remove()).status).toBe(204);
+});

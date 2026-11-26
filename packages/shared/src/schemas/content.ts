@@ -1,12 +1,8 @@
 import { LIMITS } from '../constants';
 import { z } from '../validation';
 import { nullableCategoryIdSchema, publicCategoryListSchema } from './category';
-import {
-  homeContentSchema,
-  pageDescriptionsSchema,
-  socialLinksSchema,
-  testimonialListSchema,
-} from './siteContent';
+import { homeContentSchema, pageDescriptionsSchema, socialLinksSchema } from './siteContent';
+import { testimonialListSchema } from './testimonial';
 import {
   emailSchema,
   galleryTagSchema,

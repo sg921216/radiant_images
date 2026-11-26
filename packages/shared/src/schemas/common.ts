@@ -1,6 +1,8 @@
 import { z } from '../validation';
 import { SHOOT_TYPES, GALLERY_TAGS } from '../constants';
 export const idSchema = z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/, 'Choose a valid identifier.');
+export const safeCopy = (value: string) =>
+  !/<\/?[a-z!][^>]*>|(?:javascript|data|vbscript)\s*:/i.test(value);
 export const shootTypeSchema = z.enum(SHOOT_TYPES);
 export const galleryTagSchema = z.enum(GALLERY_TAGS);
 export const emailSchema = z

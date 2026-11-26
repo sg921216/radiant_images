@@ -1,18 +1,43 @@
 import { ApiFault } from '../middleware/validate';
 import type { AuditEvent } from './audit';
 import { auditedMutation } from './mutation';
+import type { Context } from 'hono';
+import type { AppEnv } from '../env';
 
 export type CopyPage = 'about' | 'maternity' | 'newborn' | 'family';
-type Section = 'pricing' | 'faq' | 'categories' | CopyPage;
+type Section =
+  'pricing' | 'faq' | 'categories' | 'testimonials' | 'home' | 'descriptions' | 'social' | CopyPage;
 export const publicationActions: Record<Section, string> = {
   pricing: 'pricing.published',
   faq: 'content.faq_saved',
   categories: 'content.categories_saved',
+  testimonials: 'content.testimonials_saved',
+  home: 'content.home_saved',
+  descriptions: 'content.descriptions_saved',
+  social: 'content.social_saved',
   about: 'content.page_saved',
   maternity: 'content.page_saved',
   newborn: 'content.page_saved',
   family: 'content.page_saved',
 };
+const editorPaths = new Map<string, Section>([
+  ['/admin/categories', 'categories'],
+  ['/admin/testimonials', 'testimonials'],
+  ['/admin/home', 'home'],
+  ['/admin/page-descriptions', 'descriptions'],
+  ['/admin/social-links', 'social'],
+]);
+export function ownerSaveSection(method: string, path: string) {
+  return method === 'PUT' ? editorPaths.get(path.replace(/\/$/, '')) : undefined;
+}
+export function publicationEvent(c: Context<AppEnv>, section: Section): AuditEvent {
+  return {
+    actor: c.get('owner').email,
+    action: publicationActions[section],
+    outcome: 'ok',
+    requestId: c.get('requestId'),
+  };
+}
 const refusals = {
   400: ['validation_failed', 'Supply a single strong edit tag.'],
   412: ['stale_edit', 'This section has changed. Review the latest publication before saving.'],

@@ -1,6 +1,6 @@
 import { z } from '../validation';
 import { pageSchema, faqSchema } from './content';
-const safe = (value: string) => !/<\/?[a-z!][^>]*>|(?:javascript|data|vbscript)\s*:/i.test(value);
+import { safeCopy as safe } from './common';
 export const pageEditSchema = pageSchema.superRefine((page, ctx) => {
   if (!safe(page.introMd) || page.howItWorks.some((step) => !safe(step.title) || !safe(step.body)))
     ctx.addIssue({

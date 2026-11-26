@@ -73,6 +73,7 @@ section + section {
 }
 .admin-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 1rem;
   align-items: center;
@@ -139,6 +140,13 @@ legend {
   padding: 1.5rem;
   background: var(--sage-wash);
   margin: 1.5rem 0;
+}
+.editor-warning {
+  position: sticky;
+  top: 0.75rem;
+  z-index: 1;
+  background: var(--wine-wash);
+  border-color: var(--wine);
 }
 .form-grid {
   display: grid;

@@ -980,3 +980,45 @@ test('FR-002e a background tab returning offline clears private fields at expiry
     await isolated.close();
   }
 });
+
+test('a category rename reaches the verified summary and new email preview while preserving sent history', async ({
+  page,
+  request,
+  browser,
+}) => {
+  await setup(page, request);
+  const record = await shareRecord(page, 'Studio');
+  await using client = await browser.newContext();
+  const visitor = await client.newPage();
+  await open(visitor, record.path);
+  await verify(visitor, request, record);
+  expect(await has(visitor, 'Family')).toBe(true);
+  const clientPath = '/admin/clients/' + record.id;
+  await page.goto(clientPath);
+  await page.getByLabel('Email subject', { exact: true }).fill('Session information');
+  const template = 'Your session is {{shootType}}.';
+  await page.getByLabel('Email message', { exact: true }).fill(template);
+  await page.getByRole('button', { name: 'Send email', exact: true }).click();
+  const history = page.getByRole('region', { name: 'Email history' });
+  await expect(history).toContainText('Your session is Family.');
+  await page.getByRole('link', { name: 'Categories', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Category name' }).nth(2).fill('Household portraits');
+  await page.getByRole('button', { name: 'Save categories' }).click();
+  await expect(page.getByRole('status')).toContainText('Saved');
+  await visitor.reload();
+  await expect.poll(() => has(visitor, 'Household portraits')).toBe(true);
+  await page.goto(clientPath);
+  await page.getByLabel('Email message', { exact: true }).fill(template);
+  await page.getByText('Preview email', { exact: true }).click();
+  await expect(
+    page
+      .getByRole('region', { name: 'Client email' })
+      .getByText('Your session is Household portraits.', { exact: true }),
+  ).toBeVisible();
+  await expect(history).toContainText('Your session is Family.');
+  await expect(history).not.toContainText('Household portraits');
+  await revoke(page, record.id);
+  await visitor.reload();
+  await expect(visitor.getByText('This page is not available.')).toBeVisible();
+  await noSummary(visitor, record);
+});

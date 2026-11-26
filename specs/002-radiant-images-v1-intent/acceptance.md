@@ -529,7 +529,7 @@ pnpm exec playwright test e2e/portfolio.spec.ts e2e/seo.spec.ts e2e/inquiry.spec
 
 ### T046–T050 · Local discovery and publication, November 26
 
-Rebekah approved the eight titles and descriptions in [the marketing metadata](../../apps/web/app/lib/metadata.ts) and may revise them later. T070 still tracks the other content, permissions and Pixieset checks. The build validates the defaults against the eight prerenders and reserves space for both request-specific hashes within the 2,000-character CSP header line.
+Rebekah approved the eight titles and descriptions in [the marketing metadata](../../packages/shared/src/marketingMetadata.ts) and may revise them later. T070 still tracks the other content, permissions and Pixieset checks. The build validates the defaults against the eight prerenders and reserves space for both request-specific hashes within the 2,000-character CSP header line.
 
 The discovery browser run passed 125 of 125 cases with zero retries across Chromium desktop and mobile, Firefox desktop, and WebKit desktop and mobile. Each project checked all eight document aliases with JavaScript enabled and disabled, one redirect preserving the query, current copy after an edit, one matching JSON-LD block, canonical URLs and private sitemap exclusion. Hydrated pages reported zero CSP violations or page errors. Portfolio retained its selected category and photo order in both modes. The 60-photo gallery passed at 320, 768 and 1,280 CSS pixels. Home hero selection, clearing and fallback and the independent branding Home also passed their component checks. US3 uses the existing public bootstrap GET.
 
@@ -568,3 +568,50 @@ All five Playwright projects passed the fixed-service rename through the real ow
 Reproduce with `pnpm exec vitest run apps/api/tests/categories.test.ts apps/api/tests/content.test.ts apps/api/tests/pricing.test.ts packages/shared/tests/categories.test.ts` and `pnpm exec playwright test e2e/site-content.spec.ts`.
 
 `pnpm check` passed formatting, lint, type checking, 919 tests and the build. One opt-in diagnostic was skipped. Another focused run passed all 164 public API, category and V1 contract cases after the input and published schemas began sharing the same uniqueness check.
+
+### T052–T055 · Local owner editor baselines, November 26
+
+The 12 seeded HTTP cases in `apps/api/tests/testimonials.test.ts` and `apps/api/tests/site-content.test.ts` expected authorized owner reads with reviewed revisions. Both reads returned undeclared 404s. The two existing restore cases, extended to exercise these editors on both snapshot formats, also reached a 404 on the owner site read. The selected-hero deletion test expected a 409 before any R2 read and observed a 500 on its first instrumented R2 access. Holding the Home request open allowed the overlapping delete to reach authentication (401) instead of receiving the coordinator's busy response (429).
+
+On desktop Chromium, the Home/footer, testimonial and category editor cases first rendered their seeded visitor content and signed in a separate owner. All three timed out at the missing dashboard links. These are the baselines for Home, descriptions, social profiles, testimonials and the category UI. The earlier fixed-service rename already reached the API independently. Reproduce with `pnpm exec playwright test e2e/site-content.spec.ts --project=chromium-desktop` and the corresponding Vitest files above plus `gallery.test.ts`, `gallery-mutations.test.ts` and `recovery-rehearsal.test.ts`.
+
+The two routed React baseline cases also stopped at the missing Site content link. A later response-loss control passed after the editor existed. A separate case committed a social edit and returned a temporary error on the following readback. The editor showed no publication to review and its Save button stayed available. The correction distinguishes acknowledgement of the write from failure of the subsequent read. Neither recovery path resubmits a write automatically.
+
+The deployed-style local Worker path exposed a separate correlation issue. A coordinated Home save returned 200 but its response request ID matched zero success audits. The front Worker and the gallery coordinator generated different IDs. The regression checks the returned ID on success, stale revision and busy refusal.
+
+The Home component initially announced a generic validation message before the required correction. The regression now requires the exact alert “Enter a Home introduction before saving.” and verifies focus and retention of the whitespace-only draft.
+
+### T054–T061 · Local owner publication, November 26
+
+The owner can edit categories, testimonials, Home content, the eight page descriptions and footer profiles. The Home, descriptions and social sections have independent revisions. An invalid introduction leaves the previous public copy visible. A dirty social draft retains its reviewed revision when another owner publishes links and the first owner saves Home. A stale save and a lost acknowledgement both let the owner inspect the current publication before explicitly retrying. Sign-out and expired authentication clear the private editor.
+
+The Worker tests verified fresh consent for changes to a quotation or attribution, preservation of the original approval time on reorder, and rollback of both data and revision on a failed success audit. Category withdrawal retained the synthetic client and photo assignments. The gallery coordinator refused removal of the selected hero before any R2 access. The API cases checked that each refused save produced one failure record with the action, outcome and request ID. The assertions excluded draft wording, names, quotations, attributions and profile addresses from those records.
+
+All 50 owner and visitor browser cases passed across desktop and mobile Chromium, desktop Firefox, and desktop and mobile WebKit. The table gives the slowest observation across the five projects. Timing started immediately before Save. The script-free visitor reloaded and checked the HTTP 200 document. The already-open visitor advanced one 25-second refresh interval on its controlled browser clock and checked the new content. Every observation met the 60-second limit.
+
+| Publication | Fresh script-free page (ms) | Already-open visitor (ms) |
+| --- | ---: | ---: |
+| Home introduction, service area and selected hero | 233 | 25,280 |
+| Clear the Home hero | 277 | 25,282 |
+| Social links | 242 | 25,274 |
+| Page descriptions | 290 | 25,332 |
+| Publish a testimonial | 385 | 25,405 |
+| Remove a testimonial | 261 | 25,286 |
+| Category withdrawal and rename | 290 | 25,261 |
+| Re-offer a category | 231 | 25,249 |
+| Newborn page copy | 273 | 25,262 |
+| Family page copy | 203 | 25,211 |
+| FAQ | 506 | 25,602 |
+| Pricing | 230 | 25,237 |
+
+A stale pricing draft preserved the winning Family price of $345.50 on the service page, in print and in each generated PDF. Each of the five three-page downloads contained the matching revision, the original Maternity and Newborn prices, and text within the page bounds. To repeat the PDF check, run `scripts/check-pricing-pdf.py` with the downloaded file, `--revision` from its filename and `--family-price` set to $345.50. The category rename also reached a verified client and a new email preview. The previously sent email retained its original wording.
+
+Reproduce the browser results with `pnpm exec playwright test e2e/site-content.spec.ts e2e/client-session.spec.ts -g "category rename|Home and footer|testimonial permission|owner category|independent Newborn|stale price draft|lost testimonial reply|each have one owner editor"`. The complete `pnpm check` passed formatting, lint, type checking, 939 tests and the build. One opt-in diagnostic was skipped.
+
+### T062 · Local SC-004 and GET measurements
+
+The two-share Chromium journey passed again against the same local build. Two synthetic clients saw their respective summaries after an owner edit, and revoking one link preserved the other. Together with the five-project editor observations above, this covers the local share, revoke, rename, withdraw, re-offer and explicit retry journeys.
+
+All 24 GET operations selected by the release inventory passed their response contracts and the 500 ms p95 limit on the local Worker stack with 200 synthetic clients and 60 fixture photographs. Each operation had 10 warm-ups and 100 measured requests at concurrency five. The measured p95 values were 213.37 ms for `/admin/categories`, 60.32 ms for `/admin/testimonials` and 58.98 ms for `/admin/site-content`. The highest p95 across the complete inventory was 288.15 ms. To reproduce, set `RI_GET_PROFILE=release` and run `pnpm exec playwright test e2e/client-session.spec.ts e2e/performance.spec.ts --project=chromium-desktop -g "two shares retain separate summaries|all JSON GETs"`.
+
+These measurements record local HTTP elapsed time. T062 and Checkpoint B remain open pending T050's private candidate verification and provider CPU cohort. The 7:10 p.m. Eastern rehearsal gates that deployment sequence through T066 and T077.

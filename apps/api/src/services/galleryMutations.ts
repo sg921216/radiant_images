@@ -4,6 +4,7 @@ import { createApp } from '../index';
 
 export function isGalleryMutation(method: string, path: string) {
   return (
+    (method === 'PUT' && /^\/admin\/home\/?$/.test(path)) ||
     (method === 'POST' && path === '/admin/gallery') ||
     (method === 'DELETE' && /^\/admin\/gallery\/[^/]+$/.test(path))
   );

@@ -8,13 +8,15 @@ parser = argparse.ArgumentParser()
 parser.add_argument('pdf', type=Path)
 parser.add_argument('--revision', required=True)
 parser.add_argument('--price', default='$250.00')
+parser.add_argument('--family-price', help='Expected Family price when only that service was edited')
 args = parser.parse_args()
 reader = PdfReader(args.pdf)
 doc = pymupdf.open(args.pdf)
 assert len(reader.pages) == len(doc) == 3, 'Expected one fixture page per shoot type'
 for index, (page, kind) in enumerate(zip(doc, ['Maternity', 'Newborn', 'Family'])):
     visible = page.get_text()
-    for expected in [f'{kind} pricing', args.price, args.revision]:
+    price = args.family_price if kind == 'Family' and args.family_price else args.price
+    for expected in [f'{kind} pricing', price, args.revision]:
         assert expected in visible, f'Missing visible pricing content on page {index + 1}'
         assert expected in reader.pages[index].extract_text()
     for block in page.get_text('dict')['blocks']:

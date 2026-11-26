@@ -3,7 +3,9 @@ import { publicRoutes } from './routes/public';
 import { imageRoutes } from './routes/images';
 import { inquiryRoutes } from './routes/inquiries';
 import { contentRoutes } from './routes/admin/content';
-import { isCategorySave, categoryRoutes } from './routes/admin/categories';
+import { categoryRoutes } from './routes/admin/categories';
+import { testimonialRoutes } from './routes/admin/testimonials';
+import { siteContentRoutes } from './routes/admin/siteContent';
 import { pricingRoutes } from './routes/admin/pricing';
 import { galleryRoutes } from './routes/admin/gallery';
 import { bannerRoutes } from './routes/admin/banners';
@@ -28,7 +30,7 @@ import { ApiFault } from './middleware/validate';
 import { rateLimit } from './middleware/rateLimit';
 import { productionRuntime, type Runtime } from './services/runtime';
 import { audit, fallbackAudit } from './services/audit';
-import { publicationActions, PublicationRefusal } from './services/publication';
+import { publicationActions, PublicationRefusal, ownerSaveSection } from './services/publication';
 import { restoreStatus } from './services/backup';
 import { scheduled } from './scheduled';
 import { authenticate } from './services/session';
@@ -59,10 +61,11 @@ export function createApp(
     );
     c.header('Strict-Transport-Security', 'max-age=31536000');
     if (await restoreStatus(c.env)) {
-      if (isCategorySave(c.req.method, c.req.path))
+      const section = ownerSaveSection(c.req.method, c.req.path);
+      if (section)
         fallbackAudit(
           {
-            action: publicationActions.categories,
+            action: publicationActions[section],
             outcome: 'error',
             requestId: c.get('requestId'),
           },
@@ -103,6 +106,21 @@ export function createApp(
           'Image processing is unavailable. No change was made.',
         );
       const response = await c.env.GALLERY_MUTATIONS.getByName('portfolio').fetch(c.req.raw);
+      // The coordinator owns the mutation and its audit. Expose its correlation ID to the owner.
+      const mutationId = response.headers.get('X-Request-Id');
+      if (mutationId) c.header('X-Request-Id', mutationId);
+      if (
+        response.status === 429 &&
+        !mutationId &&
+        ownerSaveSection(c.req.method, c.req.path) === 'home'
+      ) {
+        c.header('Retry-After', response.headers.get('Retry-After') ?? '2');
+        throw new ApiFault(
+          429,
+          'rate_limited',
+          'Another photo change is in progress. Try again shortly.',
+        );
+      }
       return c.newResponse(response.body, response);
     }
     if (c.req.raw.body && !['GET', 'HEAD'].includes(c.req.method)) {
@@ -175,9 +193,7 @@ export function createApp(
     const section =
       error instanceof PublicationRefusal
         ? error.section
-        : isCategorySave(c.req.method, c.req.path)
-          ? 'categories'
-          : undefined;
+        : ownerSaveSection(c.req.method, c.req.path);
     if (section) {
       const event = {
         actor: c.get('owner')?.email ?? 'system',
@@ -237,6 +253,8 @@ export function createApp(
   app.route('/inquiries', inquiryRoutes(runtime));
   app.route('/admin', contentRoutes(runtime));
   app.route('/admin/categories', categoryRoutes);
+  app.route('/admin/testimonials', testimonialRoutes(runtime));
+  app.route('/admin', siteContentRoutes(runtime));
   app.route('/admin/pricing', pricingRoutes(runtime));
   app.route('/admin/gallery', galleryRoutes(runtime));
   app.route('/admin/banners', bannerRoutes(runtime));

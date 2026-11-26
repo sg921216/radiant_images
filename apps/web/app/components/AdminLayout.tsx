@@ -1,10 +1,20 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { apiRequest, APIError } from '../lib/api';
 import { signOut } from '../lib/auth';
+export function OwnerEditorLinks() {
+  return (
+    <>
+      <Link to="/admin/categories">Categories</Link>
+      <Link to="/admin/testimonials">Testimonials</Link>
+      <Link to="/admin/site">Site content</Link>
+    </>
+  );
+}
 export function AdminLayout({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<'checking' | 'ready' | 'error'>('checking');
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   useEffect(() => {
     let active = true;
     const end = () => navigate('/admin/login', { replace: true });
@@ -27,6 +37,11 @@ export function AdminLayout({ children }: { children: ReactNode }) {
     <>
       <header className="admin-header">
         <Link to="/admin">Radiant Images · Owner</Link>
+        {status === 'ready' && pathname.replace(/\/$/, '') !== '/admin' && (
+          <nav className="stack" aria-label="Site editors">
+            <OwnerEditorLinks />
+          </nav>
+        )}
         <button
           onClick={() => void signOut().then(() => navigate('/admin/login', { replace: true }))}
         >

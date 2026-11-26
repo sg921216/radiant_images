@@ -361,8 +361,8 @@ test.each([1, 2] as const)(
   'a v%i restore invalidates all pre-restore edit tokens even when draft values match',
   async (version) => {
     await seedLocalDatabase(env.DB, true);
-    // Establish the same ordinary client and published prices for both input formats.
-    await putRecoverySnapshot(await recoverySnapshot(2));
+    // Establish matching client and publication values for this snapshot format.
+    await putRecoverySnapshot(await recoverySnapshot(version));
     await restoreBackup(env, recoveryKey, recoveryTime);
     await reopenAfterRestore(env);
     let headers = await ownerHeaders(env, recoveryTime);
@@ -398,6 +398,16 @@ test.each([1, 2] as const)(
       return values;
     };
     const oldTokens = await revisions();
+    const priorSite = await (
+      await get('/admin/site-content')
+    ).json<{
+      home: unknown;
+      pageDescriptions: unknown;
+      socialLinks: unknown;
+      editTags: { home: string; pageDescriptions: string; socialLinks: string };
+    }>();
+    const priorQuotes = await get('/admin/testimonials');
+    const quoteDraft = await priorQuotes.json();
     const price = await get('/admin/pricing');
     const oldTag = price.headers.get('ETag');
     expect(/^"[0-9a-f]{32}"$/.test(oldTag ?? '')).toBe(true);
@@ -448,6 +458,28 @@ test.each([1, 2] as const)(
       Authorization: 'Bearer ' + (await redeemGrant(env, grant, recoveryTime)).token,
     };
     const renewed = await revisions();
+    const restoredSite = await (await get('/admin/site-content')).json<typeof priorSite>();
+    for (const [key, path] of [
+      ['home', 'home'],
+      ['pageDescriptions', 'page-descriptions'],
+      ['socialLinks', 'social-links'],
+    ] as const) {
+      expect(restoredSite[key]).toEqual(priorSite[key]);
+      expect((await put('/admin/' + path, priorSite[key], priorSite.editTags[key])).status).toBe(
+        412,
+      );
+      expect((await put('/admin/' + path, priorSite[key], restoredSite.editTags[key])).status).toBe(
+        200,
+      );
+    }
+    expect(
+      (await put('/admin/testimonials', quoteDraft, priorQuotes.headers.get('etag')!)).status,
+    ).toBe(412);
+    const restoredQuotes = await get('/admin/testimonials');
+    expect(await restoredQuotes.json()).toEqual(quoteDraft);
+    expect(
+      (await put('/admin/testimonials', quoteDraft, restoredQuotes.headers.get('etag')!)).status,
+    ).toBe(200);
     expect.soft(renewed.every((token) => !oldTokens.includes(token))).toBe(true);
     const successCount = () =>
       env.DB.prepare(

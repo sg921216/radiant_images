@@ -1,9 +1,5 @@
-import {
-  bootstrapSchema,
-  v1BootstrapSchema,
-  pricingRevisionSchema,
-  marketingPageSchema,
-} from '@radiant/shared';
+import { decodeDescriptions } from './siteContent';
+import { bootstrapSchema, v1BootstrapSchema, pricingRevisionSchema } from '@radiant/shared';
 import type { Env } from '../env';
 import { ApiFault } from '../middleware/validate';
 import { activeBannerQuery } from './banners';
@@ -123,9 +119,6 @@ export async function publicContent(env: Env, now: Date, version: 'archived' | '
     home,
     testimonials,
     socialLinks: JSON.parse(String(social_links)),
-    pageDescriptions: {
-      ...Object.fromEntries(marketingPageSchema.options.map((page) => [page, ''])),
-      ...JSON.parse(String(description_overrides)),
-    },
+    pageDescriptions: decodeDescriptions(description_overrides),
   });
 }

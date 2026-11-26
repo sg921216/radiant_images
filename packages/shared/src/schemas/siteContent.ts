@@ -1,10 +1,18 @@
 import { z } from '../validation';
-import { idSchema } from './common';
+import { idSchema, safeCopy } from './common';
+import { marketingMetadata } from '../marketingMetadata';
+export { testimonialSchema, testimonialListSchema } from './testimonial';
 
 export const homeContentSchema = z.strictObject({
   heroImageId: idSchema.nullable(),
-  homeIntroMd: z.string().min(1).max(1200).regex(/\S/),
+  homeIntroMd: z.string().max(1200).regex(/\S/, 'Enter a Home introduction before saving.'),
   serviceArea: z.string().min(1).max(200).regex(/\S/),
+});
+export const homeInputSchema = homeContentSchema.extend({
+  homeIntroMd: homeContentSchema.shape.homeIntroMd.refine(
+    safeCopy,
+    'Use plain text or safe Markdown without HTML or executable links.',
+  ),
 });
 export const marketingPageSchema = z.enum([
   'home',
@@ -20,22 +28,6 @@ export const pageDescriptionsSchema = z.record(
   marketingPageSchema,
   z.union([z.literal(''), z.string().min(50).max(160).regex(/\S/)]),
 );
-export const testimonialSchema = z.strictObject({
-  id: idSchema,
-  quote: z.string().min(1).max(600).regex(/\S/),
-  attribution: z.string().min(1).max(80).regex(/\S/),
-  sortOrder: z.number().int().nonnegative(),
-});
-export const testimonialListSchema = z
-  .array(testimonialSchema)
-  .max(12)
-  .refine(
-    (rows) =>
-      new Set(rows.map((row) => row.id)).size === rows.length &&
-      new Set(rows.map((row) => row.sortOrder)).size === rows.length,
-    'Each testimonial needs a distinct ID and position.',
-  );
-
 // Check the raw authority before URL parsing normalizes empty userinfo or a missing host.
 export const socialProfileUrl = z
   .string()
@@ -57,14 +49,41 @@ export const publishedSocialProfileSchema = socialProfileSchema.extend({
     return parsed.success && parsed.data === value;
   }, 'Publish the serialized HTTPS profile URL.'),
 });
+function distinctProfiles(rows: { id: string }[], ctx: z.RefinementCtx) {
+  const ids = new Set<string>();
+  rows.forEach(({ id }, index) => {
+    if (ids.has(id))
+      ctx.addIssue({
+        code: 'custom',
+        path: [index, 'id'],
+        message: 'Each profile needs a distinct ID.',
+      });
+    ids.add(id);
+  });
+}
+export const socialLinksInputSchema = z
+  .array(socialProfileSchema)
+  .max(8)
+  .superRefine(distinctProfiles);
 export const socialLinksSchema = z
   .array(publishedSocialProfileSchema)
   .max(8)
-  .refine(
-    (rows) => new Set(rows.map((row) => row.id)).size === rows.length,
-    'Each profile needs a distinct ID.',
-  );
-
+  .superRefine(distinctProfiles);
+export const editorTagSchema = z.string().regex(/^"[a-f0-9]{32}"$/);
+export const siteContentSchema = z.strictObject({
+  home: homeContentSchema,
+  pageDescriptions: pageDescriptionsSchema,
+  socialLinks: socialLinksSchema,
+  editTags: z.strictObject({
+    home: editorTagSchema,
+    pageDescriptions: editorTagSchema,
+    socialLinks: editorTagSchema,
+  }),
+});
+export type SiteContent = z.infer<typeof siteContentSchema>;
+export const defaultDescriptions = Object.fromEntries(
+  Object.entries(marketingMetadata).map(([page, [, description]]) => [page, description]),
+);
 export function findDuplicatePageDescriptions(
   defaults: Readonly<Record<string, string>>,
   overrides: Readonly<Record<string, string>>,
@@ -79,3 +98,14 @@ export function findDuplicatePageDescriptions(
   }
   return [...groups.values()].filter((pages) => pages.length > 1);
 }
+
+export const pageDescriptionsInputSchema = pageDescriptionsSchema.superRefine((value, ctx) => {
+  for (const group of findDuplicatePageDescriptions(defaultDescriptions, value))
+    for (const page of group)
+      ctx.addIssue({
+        code: 'custom',
+        path: [page],
+        message:
+          'This description matches ' + group.filter((other) => other !== page).join(', ') + '.',
+      });
+});

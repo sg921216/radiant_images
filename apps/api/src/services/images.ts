@@ -261,6 +261,19 @@ export async function deleteImage(
 ) {
   const row = await env.DB.prepare('SELECT * FROM gallery_images WHERE id=?').bind(id).first();
   if (!row) throw new ApiFault(404, 'not_found', 'This image was not found.');
+  // The 0001–0003 recovery reader uses the legacy tag column and has no Home singleton.
+  if (
+    'category_id' in row &&
+    (await env.DB.prepare('SELECT 1 FROM site_content WHERE id=1 AND hero_image_id=?')
+      .bind(id)
+      .first())
+  ) {
+    throw new ApiFault(
+      409,
+      'image_in_use',
+      'Choose a different Home hero or clear it before removing this photo.',
+    );
+  }
   const keys = imageKeys(id);
   const backups = [] as { key: string; bytes: ArrayBuffer; contentType: string }[];
   const createdAt = runtime.now().toISOString();
