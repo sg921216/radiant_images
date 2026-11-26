@@ -1,5 +1,21 @@
 import { expect, test } from 'vitest';
 import { releaseGate } from '../release-gate';
+test.each([
+  ['https://apps.release-fixture.dev', 'https://apps.release-fixture.dev'],
+  ['https://apps.release-fixture.dev:8443', 'https://apps.release-fixture.dev'],
+  ['https://apps.release-fixture.dev.', 'https://apps.release-fixture.dev'],
+  ['https://radiantimagesct.com', 'https://api.release-fixture.dev'],
+  ['https://web.release-fixture.dev', 'https://radiantimagesct.com.'],
+])('production refuses conflicting application hostnames %s and %s', (web, api) => {
+  expect(() =>
+    releaseGate('- [X] T001 verified', {
+      WEB_ORIGIN: web,
+      API_ORIGIN: api,
+      PUBLIC_CONTACT_EMAIL: 'hello@release-fixture.dev',
+      TURNSTILE_SITE_KEY: 'fixture-approved-site-key',
+    }),
+  ).toThrow(/application hostnames|branding site/);
+});
 test('release refuses unfinished acceptance and synthetic or non-HTTPS deployment values', () => {
   const valid = {
     WEB_ORIGIN: 'https://photos.release-fixture.dev',

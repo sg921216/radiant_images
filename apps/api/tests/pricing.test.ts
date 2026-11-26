@@ -7,9 +7,15 @@ import type { PricingRevision, PublicBootstrap } from '@radiant/shared';
 const now = () => new Date('2026-11-13T12:00:00.000Z');
 beforeEach(() => seedLocalDatabase(env.DB, true));
 const app = () => createApp({ now, fetch: async () => new Response('', { status: 503 }) });
+async function pricingHeaders() {
+  const owner = await ownerHeaders(env);
+  const current = await app().request('/admin/pricing', { headers: owner }, env);
+  expect(current.status).toBe(200);
+  // The 001 reader omits the tag. Use one shared, valid tag to exercise its writer.
+  return { ...owner, 'If-Match': current.headers.get('etag') ?? `"${'1'.repeat(32)}"` };
+}
 const draft = (name: string) => ({
   packages: (['maternity', 'newborn', 'family'] as const).map((shootType) => ({
-    id: 'ignored-client-id',
     shootType,
     sortOrder: 0,
     name: `${name} ${shootType}`,
@@ -18,8 +24,8 @@ const draft = (name: string) => ({
     inclusions: ['A planning conversation'],
   })),
 });
-test('publication creates immutable rows and shares one consistent revision with bootstrap and admin', async () => {
-  const headers = await ownerHeaders(env);
+test('publication assigns IDs to an ID-free draft and shares one complete revision with bootstrap and admin', async () => {
+  const headers = await pricingHeaders();
   const response = await app().request(
     '/admin/pricing',
     { method: 'PUT', headers, body: JSON.stringify(draft('New')) },
@@ -29,7 +35,7 @@ test('publication creates immutable rows and shares one consistent revision with
   const saved = (await response.json()) as PricingRevision;
   expect(saved.packages).toHaveLength(3);
   expect(new Set(saved.packages.map((p) => p.id)).size).toBe(3);
-  expect(saved.packages.some((p) => p.id === 'ignored-client-id')).toBe(false);
+  for (const p of saved.packages) expect(p.id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
   const publicResponse = await app().request('/pricing', {}, env);
   expect(publicResponse.status).toBe(200);
   expect(await publicResponse.json()).toEqual(saved);
@@ -40,7 +46,7 @@ test('publication creates immutable rows and shares one consistent revision with
   expect((await env.DB.prepare('SELECT * FROM pricing_revisions').all()).results).toHaveLength(2);
 });
 test('missing shoot type, negative price and duplicate sort order are rejected without changing publication', async () => {
-  const headers = await ownerHeaders(env);
+  const headers = await pricingHeaders();
   const before = await env.DB.prepare('SELECT * FROM pricing_publication').first();
   for (const packages of [
     draft('Missing').packages.slice(1),
@@ -61,8 +67,8 @@ test('missing shoot type, negative price and duplicate sort order are rejected w
     ).toBe(400);
   expect(await env.DB.prepare('SELECT * FROM pricing_publication').first()).toEqual(before);
 });
-test('simultaneous equal-time publications select the last committed complete revision', async () => {
-  const headers = await ownerHeaders(env);
+test('two equal-time pricing saves with the same reviewed tag publish exactly one complete revision', async () => {
+  const headers = await pricingHeaders();
   const instance = app();
   const responses = await Promise.all(
     ['First', 'Second'].map((name) =>
@@ -73,19 +79,45 @@ test('simultaneous equal-time publications select the last committed complete re
       ),
     ),
   );
-  expect(responses.map((r) => r.status)).toEqual([200, 200]);
-  const saved = await Promise.all(responses.map((r) => r.json() as Promise<PricingRevision>));
-  expect(new Set(saved.map((r) => r.publishedAt)).size).toBe(1);
-  const last = await env.DB.prepare(
-    'SELECT id FROM pricing_revisions ORDER BY rowid DESC LIMIT 1',
-  ).first<{ id: string }>();
+  expect(responses.map((r) => r.status).sort()).toEqual([200, 412]);
+  const winningIndex = responses.findIndex((r) => r.status === 200);
+  const saved = (await responses[winningIndex]!.json()) as PricingRevision;
+  const candidates = ['First', 'Second'];
+  expect(saved.packages.map(({ id: _id, ...fields }) => fields)).toEqual(
+    draft(candidates[winningIndex]!).packages,
+  );
   const current = (await (await instance.request('/pricing', {}, env)).json()) as PricingRevision;
-  expect(current.revisionId).toBe(last?.id);
-  expect(current).toEqual(saved.find((r) => r.revisionId === last?.id));
-  expect((await env.DB.prepare('SELECT * FROM pricing_publication').all()).results).toHaveLength(1);
+  expect(current).toEqual(saved);
+  expect(
+    await env.DB.prepare('SELECT current_revision_id FROM pricing_publication').first(
+      'current_revision_id',
+    ),
+  ).toBe(saved.revisionId);
+  expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM pricing_revisions').first('n')).toBe(2);
+  const successCount = () =>
+    env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM audit_events WHERE action='pricing.published' AND outcome='ok'",
+    ).first('n');
+  expect(await successCount()).toBe(1);
+  const reviewed = await instance.request('/admin/pricing', { headers }, env);
+  expect(await reviewed.json()).toEqual(saved);
+  const freshTag = reviewed.headers.get('etag');
+  expect(freshTag).toMatch(/^"[0-9a-f]{32}"$/);
+  expect(freshTag).not.toBe(headers['If-Match']);
+  const retry = await instance.request(
+    '/admin/pricing',
+    {
+      method: 'PUT',
+      headers: { ...headers, 'If-Match': freshTag! },
+      body: JSON.stringify(draft(candidates[1 - winningIndex]!)),
+    },
+    env,
+  );
+  expect(retry.status).toBe(200);
+  expect(await successCount()).toBe(2);
 });
 test('pointer update failure rolls back the revision and every package', async () => {
-  const headers = await ownerHeaders(env);
+  const headers = await pricingHeaders();
   const before = await env.DB.prepare('SELECT * FROM pricing_publication').first();
   await env.DB.exec(
     "CREATE TRIGGER fail_publication BEFORE UPDATE ON pricing_publication BEGIN SELECT RAISE(ABORT,'synthetic failure'); END;",

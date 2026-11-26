@@ -74,6 +74,11 @@ const app = createApp({
     throw new Error('Unapproved external provider boundary');
   },
 });
+// A known tag lets the browser test CORS before the pricing reader emits its own.
+app.get('/admin/fixture-edit-tag', (c) => {
+  c.header('ETag', '"00000000000000000000000000000001"');
+  return c.body(null, 200);
+});
 export default {
   async fetch(request: Request, env: Env) {
     assertLocalTarget(env.WEB_ORIGIN);

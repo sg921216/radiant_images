@@ -1,6 +1,100 @@
 import { test, expect } from './fixtures';
 import { signInOwner, syntheticCaptcha } from './providers';
 import { writeFile } from 'node:fs/promises';
+import type { PricingRevision } from '../packages/shared/src';
+
+test.describe('cross-origin owner edits', () => {
+  const ownerStorageKey = 'radiant.owner';
+  test('owner browser can read an edit tag served by the separate API origin', async ({
+    page,
+    request,
+  }) => {
+    await signInOwner(page, request);
+    const pricingRead = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/admin/pricing' && r.request().method() === 'GET',
+    );
+    await page.getByRole('link', { name: 'Pricing', exact: true }).click();
+    const probe = new URL('/admin/fixture-edit-tag', (await pricingRead).url());
+    expect(probe.origin).not.toBe(new URL(page.url()).origin);
+    const observed = page.waitForResponse(
+      (r) => r.url() === probe.href && r.request().method() === 'GET',
+    );
+    const readable = await page.evaluate(
+      async ({ url, key }) => {
+        const result = await fetch(url, {
+          headers: { Authorization: 'Bearer ' + sessionStorage.getItem(key) },
+        });
+        return result.headers.get('ETag');
+      },
+      { url: probe.href, key: ownerStorageKey },
+    );
+    const wire = await observed;
+    expect(wire.status()).toBe(200);
+    const served = await wire.headerValue('etag');
+    expect(served).toMatch(/^"[0-9a-f]{32}"$/);
+    expect(readable).toBe(served);
+  });
+
+  test('owner browser publishes a price with its reviewed tag and refuses a stale second save', async ({
+    page,
+    request,
+  }) => {
+    await signInOwner(page, request);
+    const firstRead = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/admin/pricing' && r.request().method() === 'GET',
+    );
+    await page.getByRole('link', { name: 'Pricing', exact: true }).click();
+    const url = (await firstRead).url();
+    expect(new URL(url).origin).not.toBe(new URL(page.url()).origin);
+    const readTag = await page.evaluate(
+      async ({ url, key }) => {
+        const response = await fetch(url, {
+          headers: { Authorization: 'Bearer ' + sessionStorage.getItem(key) },
+          cache: 'no-store',
+        });
+        return response.headers.get('ETag');
+      },
+      { url, key: ownerStorageKey },
+    );
+    expect(readTag ?? '').toMatch(/^"[0-9a-f]{32}"$/);
+    const family = page
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'Family', exact: true }) });
+    await family.getByLabel('Price (USD)', { exact: true }).fill('312.50');
+    const savedResponse = page.waitForResponse(
+      (r) => r.url() === url && r.request().method() === 'PUT',
+    );
+    await page.getByRole('button', { name: 'Publish pricing' }).click();
+    const saved = await savedResponse;
+    expect(saved.status()).toBe(200);
+    expect(await saved.request().headerValue('if-match')).toBe(readTag);
+    const winner = (await saved.json()) as PricingRevision;
+    expect(winner.packages.find((p) => p.shootType === 'family')?.priceCents).toBe(31250);
+    const stale = await page.evaluate(
+      async ({ url, key, tag, packages }) => {
+        const headers = { Authorization: 'Bearer ' + sessionStorage.getItem(key) };
+        const response = await fetch(url, {
+          method: 'PUT',
+          headers: { ...headers, 'Content-Type': 'application/json', 'If-Match': tag },
+          body: JSON.stringify({
+            packages: packages.map((p) => ({ ...p, priceCents: p.priceCents + 100 })),
+          }),
+        });
+        const current = await fetch(url, { headers, cache: 'no-store' });
+        return {
+          status: response.status,
+          publication: await current.json(),
+          currentTag: current.headers.get('ETag'),
+        };
+      },
+      { url, key: ownerStorageKey, tag: readTag!, packages: winner.packages },
+    );
+    expect(stale.status).toBe(412);
+    expect(stale.publication).toEqual(winner);
+    expect(stale.currentTag).toMatch(/^"[0-9a-f]{32}"$/);
+    expect(stale.currentTag).not.toBe(readTag);
+  });
+});
 
 test('each service pricing section is one Home link away and its CTA opens Contact', async ({
   page,

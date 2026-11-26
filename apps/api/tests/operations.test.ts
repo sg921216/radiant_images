@@ -9,6 +9,14 @@ import { imageKeys, deleteImage } from '../src/services/images';
 import { restoreMedia } from '../src/services/mediaRecovery';
 import { createApp } from './helpers/app';
 import { sha256 } from '../src/services/crypto';
+import {
+  recoverySnapshot,
+  putRecoverySnapshot,
+  recoveryClientId,
+  recoveryKey,
+  recoveryTime,
+  recoveryLifetime,
+} from './helpers/recovery-copy';
 const now = new Date('2026-11-14T12:00:00Z');
 const later = (days: number) => new Date(now.getTime() + days * 86400000);
 const ids = [
@@ -67,6 +75,80 @@ test('private backup excludes transient state and restore replays independent de
   await reopenAfterRestore(env);
   expect((await createApp().request('/public/bootstrap', {}, env)).status).toBe(200);
 });
+
+test.each([1, 2] as const)(
+  'restores an independently written v%i copy on its last eligible millisecond',
+  async (version) => {
+    const copy = await recoverySnapshot(version);
+    expect(Object.keys(copy.tables)).toHaveLength(version === 1 ? 17 : 21);
+    await putRecoverySnapshot(copy);
+    const deadline = recoveryTime.getTime() + recoveryLifetime;
+    await restoreBackup(env, recoveryKey, new Date(deadline - 1));
+    expect(
+      await env.DB.prepare('SELECT notes FROM clients WHERE id=?')
+        .bind(recoveryClientId)
+        .first('notes'),
+    ).toBe('Saved at capture');
+    if (version === 2) {
+      expect(
+        await env.DB.prepare('SELECT client_message FROM client_session_details WHERE client_id=?')
+          .bind(recoveryClientId)
+          .first('client_message'),
+      ).toBe('Saved private session details');
+      expect(
+        await env.DB.prepare('SELECT home_intro_md FROM site_content WHERE id=1').first(
+          'home_intro_md',
+        ),
+      ).toBe('Independently captured introduction.');
+    }
+    await reopenAfterRestore(env);
+    await expect(restoreBackup(env, recoveryKey, new Date(deadline))).rejects.toThrow(
+      'backup_expired',
+    );
+    await expect(reopenAfterRestore(env)).rejects.toThrow('restore_not_verified');
+  },
+);
+
+for (const version of [1, 2] as const) {
+  test.each([
+    ['wrong ledger', 'backup_ledger_mismatch'],
+    ['future generation', 'backup_ledger_mismatch'],
+    ['missing manifest entry', 'backup_tables_invalid'],
+    ['transient manifest entry', 'backup_tables_invalid'],
+    ['unknown column', 'backup_columns_invalid'],
+  ] as const)(
+    `refuses %s in v${version} before replacing durable records`,
+    async (change, reason) => {
+      const copy = await recoverySnapshot(version);
+      switch (change) {
+        case 'wrong ledger':
+          copy.ledgerId = copy.ledgerId === '1'.repeat(32) ? '2'.repeat(32) : '1'.repeat(32);
+          break;
+        case 'future generation':
+          copy.generation += 1;
+          break;
+        case 'missing manifest entry':
+          delete copy.tables.faq_entries;
+          break;
+        case 'transient manifest entry':
+          copy.tables.client_session_grants = [];
+          break;
+        case 'unknown column':
+          copy.tables.clients![0]!.unexpected = 1;
+          break;
+      }
+      await putRecoverySnapshot(copy);
+      await expect(restoreBackup(env, recoveryKey, later(1))).rejects.toThrow(reason);
+      expect(
+        await env.DB.prepare('SELECT notes FROM clients WHERE id=?')
+          .bind(recoveryClientId)
+          .first('notes'),
+      ).toBe('');
+      await expect(reopenAfterRestore(env)).rejects.toThrow('restore_not_verified');
+      expect((await createApp().request('/public/bootstrap', {}, env)).status).toBe(503);
+    },
+  );
+}
 
 test('new backups stop when combined media and recovery storage has no safe headroom', async () => {
   const media = new Proxy(env.MEDIA, {

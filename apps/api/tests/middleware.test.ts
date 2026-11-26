@@ -3,6 +3,60 @@ import { expect, test, vi } from 'vitest';
 import { createApp } from './helpers/app';
 import { consumeRateLimit } from '../src/middleware/rateLimit';
 import { audit } from '../src/services/audit';
+import { ownerHeaders } from './helpers/owner';
+
+test('the owner web origin can preflight a conditional pricing PUT and other origins cannot', async () => {
+  const app = createApp();
+  const preflight = (origin: string) =>
+    app.request(
+      '/admin/pricing',
+      {
+        method: 'OPTIONS',
+        headers: {
+          Origin: origin,
+          'Access-Control-Request-Method': 'PUT',
+          'Access-Control-Request-Headers': 'authorization,content-type,if-match',
+        },
+      },
+      env,
+    );
+  const unrelated = await preflight('https://other.example.invalid');
+  expect(unrelated.headers.get('access-control-allow-origin')).toBeNull();
+  const allowed = await preflight(env.WEB_ORIGIN);
+  expect(allowed.status).toBe(204);
+  expect(allowed.headers.get('access-control-allow-origin')).toBe(env.WEB_ORIGIN);
+  expect(allowed.headers.get('access-control-allow-methods')?.split(/,\s*/)).toContain('PUT');
+  expect(allowed.headers.get('access-control-allow-headers')?.toLowerCase().split(/,\s*/)).toEqual(
+    expect.arrayContaining(['authorization', 'content-type', 'if-match']),
+  );
+});
+
+test('an owner response exposes its edit tag to the configured browser origin', async () => {
+  const time = new Date('2026-11-13T12:00:00.000Z');
+  const app = createApp({ now: () => time, fetch });
+  const headers = await ownerHeaders(env, time);
+  const tag = `"${'a'.repeat(32)}"`;
+  app.get('/admin/fixture-edit-tag', (c) => {
+    c.header('ETag', tag);
+    return c.json({ ok: true });
+  });
+  for (const origin of ['https://other.example.invalid', env.WEB_ORIGIN]) {
+    const r = await app.request(
+      '/admin/fixture-edit-tag',
+      { headers: { ...headers, Origin: origin } },
+      env,
+    );
+    expect(r.status).toBe(200);
+    expect(r.headers.get('etag')).toBe(tag);
+    if (origin !== env.WEB_ORIGIN) expect(r.headers.get('access-control-allow-origin')).toBeNull();
+    else {
+      expect(r.headers.get('access-control-allow-origin')).toBe(origin);
+      expect(
+        (r.headers.get('access-control-expose-headers') ?? '').toLowerCase().split(/,\s*/),
+      ).toContain('etag');
+    }
+  }
+});
 test('configured origin alone gets CORS, authorization preflight and request correlation', async () => {
   const app = createApp();
   app.get('/probe', (c) => c.json({ ok: true }));
