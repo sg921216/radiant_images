@@ -15,7 +15,7 @@ The migration, API and web cutover needs one private or maintenance window. The 
 
 The owner client POST accepts only the client draft fields. The full PUT also requires the reviewed revision. The inherited optional phone accepts null, omission or the empty string, or 7–20 permitted characters after trimming. T005 compares both request schemas with the shared validator and T014 exercises the real handlers.
 
-The owner description PUT and release preflight resolve all eight effective descriptions and call the same shared duplicate check. A whitespace-only or capitalization-only difference still collides. Return the affected page keys and preserve the owner’s wording.
+The owner description PUT and preflight for promotion or V1 recovery resolve all eight effective descriptions and call the same shared duplicate check with that build’s defaults and the retained overrides. A whitespace-only or capitalization-only difference still collides. Return the affected page keys and preserve the owner’s wording.
 
 ## Private scheduled operations
 
@@ -91,7 +91,7 @@ For category and testimonial lists, `x-uniqueBy` checks ID and sort position ind
 
 ## Sharing and delivery
 
-T080’s protected trial runner owns the conditional R2 claim for both T071 and T073. It binds the sanitized result to the run, target and tested artifact, verifies the effective off mode at cleanup and publishes a qualifying result once per passing run. Repeat recovery of the same run reuses its result. [Trial ownership and handoff](../plan.md#exclusive-use-of-the-live-mail-trial-target)
+T080’s protected trial runner owns the conditional R2 claim for both T071 and T073. It binds the sanitized result to the run, target, trial kind, tested artifact and original delivery profiles, verifies the effective off mode at cleanup and publishes a qualifying result once per passing run. Every counted send and mailbox receipt must match the claimed sender and the intended mailbox. T071 pins one destination throughout. T073 uses each request’s predeclared recipient. If profile continuity fails, the original owner reconciles outstanding sends, verifies off and releases ownership with a failed result. An exact replay returns the recorded terminal result. [Trial ownership and handoff](../plan.md#exclusive-use-of-the-live-mail-trial-target)
 
 After the qualifying T073 trial and cleanup, the protected release workflow verifies the private trial evidence and installs `verification-delivery/{deliveryDigest}/{senderProfileId}.json` in the intended target’s private recovery bucket. Its `status` is `passed`. The two identifiers are SHA-256 hex strings matched against the current delivery build and the verified Gmail account and proposed alias. `started` counts all predeclared valid requests, `summaryCount` counts distinct synthetic summaries and `receivedWithinFiveMinutes` counts confirmed timely receipts. Require at least ten starts across at least two summaries and a timely receipt for every start. A missing, malformed or mismatched record prevents a sender switch while sharing is on. The config PUT returns a field-specific 400 and saves none of the draft. An edit using the current verified sender can proceed. [Delivery identity](../plan.md#matching-live-delivery-evidence-to-production)
 
