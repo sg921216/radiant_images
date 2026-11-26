@@ -1,8 +1,64 @@
 # Findings fixed log
 
-**Radiant Images V1 · 2026-11-25 · `speckit-fix-findings`**
+**Radiant Images V1 · 2026-11-26 · `speckit-fix-findings`**
 
-## Current run — sender evidence, browser expiry, gallery derivatives and Pixieset
+## Current run — Contact field limits and offline session expiry
+
+| Iterations | Resolved | Deferred | Final status |
+| --- | --- | --- | --- |
+| 2 | 1 | 1 | DEFERRED_REMAINING |
+
+### Iteration 1
+
+**G4 · Contact field limits · Resolved.** FR-005 applies limits after trimming. On the original Contact build, Chromium sent a shortened first name even though the trimmed name fit the limit. An 81-character surname was cut to 80 and the form sent it without showing a field error. Both cases failed in `pnpm exec playwright test e2e/inquiry.spec.ts --project=chromium-desktop --grep "inquiry field limits"`.
+
+Removed the native length caps from the [Contact form](../../apps/web/app/components/forms/InquiryForm.tsx) so its existing shared schema validates the complete draft before dispatch. The [browser tests](../../e2e/inquiry.spec.ts) check the exact normalized values on the real request and one controlled-provider send. They also verify the visitor can correct an overlong surname in place, with zero sends.
+
+**G1 · Offline session expiry · Deferred.** The [web routes](../../apps/web/app/routes.ts) and [API routes](../../apps/api/src/index.ts) still lack the private session page and grant endpoints. T024 aligns the clocks. The design decision for T032 is how a verified page establishes the service deadline and keeps it when the device clock changes offline. The acceptance case must exercise the real page with a slow clock, a backward adjustment and a return from the background.
+
+### Iteration 2
+
+Rechecked FR-005 against Contact’s input controls, the shared schema and the browser-to-API path. Rechecked FR-002e against the verified response contract, T024, T032 and the registered routes. G1 remains the only deferred finding. The previous run’s Pixieset decision and mailbox findings retain their recorded dispositions.
+
+| Verification | Result |
+| --- | --- |
+| `pnpm exec playwright test e2e/inquiry.spec.ts` | 65 passed across desktop Chromium, Firefox and WebKit, plus mobile emulation in Chromium and WebKit. Includes both previously failing cases. |
+| `pnpm exec vitest run --reporter=dot` | 457 passed across 70 files. |
+| `pnpm --filter @radiant/web build` and `pnpm typecheck` | Both passed. |
+| ESLint and Prettier on the changed TypeScript files | Both passed. |
+| `pnpm security:artifacts` | Two files checked, zero blocked. |
+
+## Earlier run — inquiry verification, sender evidence, Pixieset and browser expiry
+
+| Iterations | Resolved | Deferred | Final status |
+| --- | --- | --- | --- |
+| 2 | 3 | 1 | DEFERRED_REMAINING |
+
+### Iteration 1
+
+The active feature was 002. The latest review carried forward G1, I1 and A1 and added G3. The saved report already recorded the gallery derivative finding G2 as resolved.
+
+| ID | Severity | Finding and disposition |
+| --- | --- | --- |
+| G1 | Warning | **Deferred.** FR-002e requires offline expiry at the service deadline. T024 synchronizes the two clocks. The [web routes](../../apps/web/app/routes.ts) and [API](../../apps/api/src/index.ts) have no private summary view or grant endpoints yet. The design still needs a service-time reference that the browser can use after disconnect. Test a slow clock, a backward adjustment and a returning background tab on the implemented journey. |
+| I1 | Warning | **Resolved.** With the user’s explicit authorization, corrected the single sentence in the [private delivery contract](./contracts/README.md#sharing-and-delivery). It now requires at least ten starts with a distinct synthetic client summary per start and a confirmed receipt within five minutes for each. T073 and the existing Settings validator require the same evidence. |
+| G3 | Warning | **Resolved for the implemented inquiry endpoint.** Added a [Worker integration regression](../../apps/api/tests/inquiries.test.ts) that first establishes an accepted inquiry in local D1. A repeat with a rejected challenge receives the field-specific CAPTCHA refusal, and a repeat with a fresh valid challenge receives the duplicate refusal. Each repeat makes exactly one verification request. Only the first submission sends mail. The production handler already performs the checks in that order. |
+| A1 | Warning | **Owner decision recorded on 2026-11-25.** All five Pixieset capabilities in T070 must work before launch. Verify gallery passwords, download controls, favorites, expiry and exclusion from search indexing on the studio’s plan. Any failed or unverified capability holds launch. Account verification remains open under T070. |
+
+### Iteration 2
+
+Rechecked FR-002e, FR-007, T024, T032, T035, T070 and T073 against their implementation and acceptance criteria. Compared the corrected contract with the trial instructions and all three numerical conditions in the Settings validator. The focused inquiry and sender-evidence tests both passed. The inquiry test passed on its first run against the existing handler. This change adds regression coverage for that behavior.
+
+| Verification | Result |
+| --- | --- |
+| `pnpm exec vitest run --reporter=dot` | 457 tests passed across 70 files |
+| `pnpm typecheck` | Passed |
+| `pnpm exec eslint apps/api/tests/inquiries.test.ts` | Passed |
+| `pnpm exec prettier --check apps/api/tests/inquiries.test.ts` | Passed |
+
+The [latest analysis](./analysis.md) carries G1 forward. Its end-to-end evidence depends on the planned session implementation and expiry design.
+
+## Earlier run — sender evidence, browser expiry, gallery derivatives and Pixieset
 
 | Iterations | Fully resolved | Deferred, including partially resolved | Final status |
 | --- | --- | --- | --- |

@@ -157,7 +157,7 @@ export function InquiryForm({
             )}
           </select>
         ) : options.multiline ? (
-          <textarea {...common} maxLength={2000} />
+          <textarea {...common} />
         ) : (
           <input
             {...common}
@@ -165,17 +165,6 @@ export function InquiryForm({
             autoComplete={options.autoComplete}
             min={options.min}
             max={options.max}
-            maxLength={
-              name === 'firstName' || name === 'lastName'
-                ? 80
-                : name === 'email'
-                  ? 254
-                  : name === 'phone'
-                    ? 20
-                    : name === 'postalCode'
-                      ? 12
-                      : undefined
-            }
           />
         )}
         <p className="field-help" id={`${name}-help`}>

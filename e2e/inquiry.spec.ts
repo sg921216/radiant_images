@@ -1,6 +1,15 @@
 import { test, expect } from './fixtures';
 import { syntheticCaptcha, control, sentCount } from './providers';
 import type { Page } from '@playwright/test';
+test.use({ screenshot: 'off' });
+test.afterEach(async ({ page }, info) => {
+  if (info.status === info.expectedStatus || page.isClosed()) return;
+  const form = page.getByRole('form', { name: 'Photography inquiry' });
+  await info.attach('Failure screenshot', {
+    body: await page.screenshot({ mask: [form.locator('input, textarea, select')] }),
+    contentType: 'image/png',
+  });
+});
 async function fill(page: Page) {
   await syntheticCaptcha(page);
   await page.goto('/contact');
@@ -97,6 +106,47 @@ test('@smoke inquiry reaches the real Worker once and reports provider acceptanc
   await expect(page.getByRole('status')).toContainText('accepted for delivery');
   expect(await sentCount(request)).toBe(1);
   await expect(page.getByRole('button', { name: 'Send inquiry' })).toBeDisabled();
+});
+test.describe('inquiry field limits', () => {
+  test('submits complete values at the trimmed limits', async ({ page, request }) => {
+    await fill(page);
+    const fields = [
+      { label: 'First name', key: 'firstName', value: 'A'.repeat(79) + 'y' },
+      { label: 'Last name', key: 'lastName', value: 'B'.repeat(79) + 'z' },
+      {
+        label: 'Email address',
+        key: 'email',
+        value: `${'a'.repeat(64)}@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(53)}.invalid`,
+      },
+      { label: 'Phone number', key: 'phone', value: '1'.repeat(19) + '2' },
+      { label: 'Postal code', key: 'postalCode', value: '1'.repeat(11) + '2' },
+      { label: 'Special requests', key: 'specialRequests', value: 'a'.repeat(1999) + 'b' },
+      { label: 'Message', key: 'message', value: 'c'.repeat(1999) + 'd' },
+    ];
+    for (const { label, value } of fields) {
+      await page.getByLabel(label, { exact: true }).fill(`  ${value}  `);
+    }
+    const submission = page.waitForRequest(
+      (req) => req.method() === 'POST' && new URL(req.url()).pathname === '/inquiries',
+    );
+    await page.getByRole('button', { name: 'Send inquiry' }).click();
+    const body = (await submission).postDataJSON();
+    await expect(page.getByRole('status')).toContainText('accepted for delivery');
+    expect(await sentCount(request)).toBe(1);
+    for (const { label, key, value } of fields) {
+      expect(body[key] === value, `Complete trimmed value for ${label}`).toBe(true);
+    }
+  });
+
+  test('keeps overlong input for correction before dispatch', async ({ page, request }) => {
+    await fill(page);
+    const surname = page.getByLabel('Last name', { exact: true });
+    await surname.fill('A'.repeat(81));
+    await page.getByRole('button', { name: 'Send inquiry' }).click();
+    await expect(surname).toHaveAttribute('aria-invalid', 'true');
+    expect((await surname.inputValue()).length).toBe(81);
+    expect(await sentCount(request)).toBe(0);
+  });
 });
 test('provider response loss preserves the draft, never unlocks on a timer and requires fresh manual submission after owner verification', async ({
   page,

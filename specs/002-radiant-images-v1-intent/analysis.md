@@ -1,15 +1,16 @@
 # Specification analysis report
 
-**Feature 002 · 2026-11-25 · Iteration 2 · DEFERRED_REMAINING**
+**Feature 002 · 2026-11-26 · Iteration 2 · DEFERRED_REMAINING**
 
-The current review follows the four findings reported in the conversation. The earlier review of response declarations and JSON media types is recorded separately in the [findings log](./findings.fixed.md). Two executable checks were corrected. One finding is fully resolved, and three retain follow-up work.
+Contact now delivers the complete trimmed value when a visitor pastes text at a field limit. G1 remains open for the private session summary. The 30-day deadline must hold on an offline device whose clock is slow or moves backward. The [findings log](./findings.fixed.md) records the browser regression and previous findings.
 
 | ID | Category | Severity | Location | Finding and disposition |
 | --- | --- | --- | --- | --- |
-| I1 | Inconsistency | High | [Delivery contract](./contracts/README.md), line 104 · [plan](./plan.md), line 71 · T073 | **Partially resolved.** Settings requires at least ten starts, one distinct summary per start and a timely receipt for every start. The contract prose still permits two summaries. Update that sentence in a documentation change. The live trial runner belongs to T079–T080. |
+| G4 | Coverage gap | High | FR-005 · T035–T040 · [Contact form](../../apps/web/app/components/forms/InquiryForm.tsx) · [browser tests](../../e2e/inquiry.spec.ts) | **Resolved.** Native input limits shortened valid pasted text before the shared schema could trim it. The form now validates the full draft. The browser cases check the values sent to the real API, provider acceptance, and a field error with zero sends for an overlong surname. |
+| I1 | Inconsistency | High | [Delivery contract](./contracts/README.md), line 104 · [plan](./plan.md), line 71 · T073 | **Resolved.** The corrected contract matches T073 and the Settings validator. A qualifying trial requires at least ten starts, a distinct synthetic client summary per start and a confirmed receipt within five minutes for every start. |
 | G1 | Coverage gap | High | FR-002e · T024, T032 · [application routes](../../apps/web/app/routes.ts) | **Deferred.** The private session page and grant endpoints are pending. T024 aligns browser and service clocks. For acceptance, establish a verified view, disconnect it and check that private fields disappear by the service deadline with a slow device clock and after a backward clock adjustment. The implementation needs a trustworthy time reference for that guarantee. |
-| G2 | Coverage gap | Medium | FR-010 · T042 · [gallery contract cases](../../scripts/tests/v1-contract.test.ts) · [public API test](../../apps/api/tests/public.test.ts) | **Resolved.** Both versioned bootstrap contract checks reject a URL for the wrong variant or photo. The existing public API test follows each of the three returned URLs and compares its bytes with the corresponding stored derivative. The versioned V1 endpoint still has its planned story-level acceptance at T042. |
-| A1 | Ambiguity | Medium | [Spec](./spec.md), line 224 · [plan](./plan.md), line 215 · T070 | **Deferred for Rebekah.** T070 lists passwords, downloads, favorites, expiry and visibility. The launch gate needs her decision on which are required and whether an unavailable capability blocks launch. |
+| G3 | Coverage gap | Medium | FR-007 · T035 · [inquiry API test](../../apps/api/tests/inquiries.test.ts) | **Resolved for the implemented inquiry endpoint.** After one accepted inquiry, the same business fields with a rejected challenge return 400 `captcha_invalid`. With a fresh valid challenge they return 409 `duplicate`. Each repeat calls the verifier exactly once and sends zero messages. T035 can reuse the case when the form migrates to V1 field names. |
+| A1 | Ambiguity | Medium | [External responsibilities](./spec.md), line 224 · [launch gate](./plan.md), line 215 · T070 | **Decision recorded.** On 2026-11-25 the owner confirmed that all five Pixieset capabilities must work before launch. T070 requires evidence on the studio’s plan for gallery passwords, download controls, favorites, gallery expiry and exclusion from search indexing. A failed or unverified capability keeps launch on hold. Verification is pending. |
 
 ## Coverage
 
@@ -21,7 +22,7 @@ Coverage here counts a task that specifies the work or its verification. Accepta
 | FR-002 a–f | T021–T024, T028–T032, T074 | Code delivery, history, expiry, per-browser verification and forgetting |
 | FR-003 | T020–T025, T029–T033 | Authorized read-only projection and next-load edits |
 | FR-004 | T021–T024, T028–T032 | Neutral refusals, rolling limits, resend and recovery |
-| FR-005 | T034–T041 | Existing inquiry fields and current session types |
+| FR-005 | T034–T041 | Existing inquiry fields and current session types. G4 verifies trimmed limits through the current Contact form. |
 | FR-006 | T034–T041 | Conditional due date, timeframe and child details |
 | FR-007 | T035–T041 | Validation order, CAPTCHA, delivery and retry outcomes |
 | FR-008 | T007, T017, T035, T039, T041 | Transient inquiry content and sanitized evidence |
@@ -48,9 +49,9 @@ Coverage here counts a task that specifies the work or its verification. Accepta
 
 - All 26 top-level requirements have task coverage (14 functional, six quality and six success criteria). The four compound requirements include 25 lettered clauses.
 - The task inventory contains 80 top-level tasks and 34 lettered release subtasks. Setup, evidence, migration, testing and release tasks support the relevant story or an explicit constitution gate.
-- Four findings were reviewed. Three retain open work, including one partially resolved finding. One ambiguity remains. No critical findings or duplicate requirements were identified.
+- Two findings were actionable in this run. G4 is resolved and G1 is deferred. I1, G3 and the owner decision for A1 carry forward from the previous run. The review found zero unresolved requirements decisions about Pixieset, critical issues, duplicate requirements or unmapped tasks.
 - The plan addresses Principles I–VII. Foundation, full-stack, privacy, accessibility and operational evidence gates remain open as recorded in the plan. No new conflict requiring a constitution amendment was identified.
 
 ## Next actions
 
-Align the private delivery contract with T073, carry the two device-clock cases into the private session journey, and record Rebekah’s Pixieset decision before closing T070. The 80 open implementation tasks retain their own acceptance criteria.
+Before implementing the session page, establish how the browser will determine the service deadline while offline. In the real T024 journey, verify a summary, disconnect and check that the private fields clear at service expiry with a slow device clock. Repeat after a backward clock adjustment and on the first visible view of a returning tab. Verify the five Pixieset capabilities under T070 before launch.

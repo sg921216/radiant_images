@@ -126,6 +126,32 @@ test('concurrent normalized duplicates dispatch once', async () => {
   expect(responses.map((r) => r.status).sort()).toEqual([202, 409]);
   expect(f.sends()).toBe(1);
 });
+test('a duplicate inquiry verifies each fresh challenge before returning the duplicate error', async () => {
+  const accepted = fixture();
+  expect((await accepted.send()).status).toBe(202);
+  expect(accepted.sends()).toBe(1);
+
+  const rejected = fixture('captcha');
+  const invalid = await rejected.send({ ...valid, turnstileToken: 'rejected-challenge' });
+  expect(invalid.status).toBe(400);
+  expect(await invalid.json()).toMatchObject({
+    error: { code: 'captcha_invalid', fields: { turnstileToken: expect.any(String) } },
+  });
+
+  const retry = fixture();
+  const duplicate = await retry.send({ ...valid, turnstileToken: 'fresh-valid-challenge' });
+  expect(duplicate.status).toBe(409);
+  expect(await duplicate.json()).toMatchObject({ error: { code: 'duplicate' } });
+
+  for (const attempt of [rejected, retry]) {
+    expect(attempt.runtime.fetch).toHaveBeenCalledTimes(1);
+    expect(attempt.runtime.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/siteverify'),
+      expect.anything(),
+    );
+    expect(attempt.sends()).toBe(0);
+  }
+});
 test('definite rejection releases duplicate claim for an explicit retry', async () => {
   const f = fixture('rejected');
   const r = await f.send();
