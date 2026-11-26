@@ -245,3 +245,25 @@ An independent in-memory SQLite application of 0001–0004 matched the Drizzle s
 Ran `pnpm exec vitest run apps/api/tests/e2e-adapter.test.ts -t 'browser reset seeds|reset removes custom|performance content uses' --reporter=dot` on migrated local D1/R2. Before the fixture update, reset retained the fourth category and a client insert referenced the removed column. After the update, both reset cases passed, including removal of custom publication data and fresh edit tags. The performance case now reaches questionnaire invitation creation, where the application’s existing client reader still requests `clients.shoot_type`. D1 returned `no such column: shoot_type`. T014 owns conversion of that reader to `session_type_id` and the current category name. The non-parallel T013 checkpoint remains open.
 
 At this checkpoint the three contract suites and the populated D1 migration suite passed all 188 tests together. Formatting, lint, workspace type checking, the source privacy scan and the local production build also passed. These checks do not close the T013 integration failure.
+
+### T013 seed and reset checkpoint — passed
+
+The performance fixture reproduced the missing client column during real questionnaire creation. After switching the shared reader to the category join, the fixture completed and the final public bootstrap request exposed a second stale gallery query. The unversioned route now serves its specified empty gallery. Reran `pnpm exec vitest run apps/api/tests/e2e-adapter.test.ts -t 'browser reset seeds|reset removes custom|performance content uses' --reporter=dot`: all three passed on migrated D1/R2, including 200 clients, nine packages, an active banner, the ten-question snapshot and the real public response.
+
+### T014 category assignments and client edits
+
+Ran `pnpm exec vitest run apps/api/tests/{clients,gallery,inquiries,public,questionnaire,migration}.test.ts apps/web/tests/{clients,gallery,inquiry}.test.tsx apps/web/tests/bootstrapScript.test.ts packages/shared/tests/categories.test.ts --reporter=dot` (individual file arguments on Windows). All 114 cases passed. The 21 shared input fixtures ran against both the real POST and PUT. Refused inputs preserved the records and success audits. The editor kept its original revision and unsaved notes through a checklist refresh and displayed the winning record after a 409. Renamed and withdrawn assignments kept their IDs and existing email history retained its sent wording. Restored the 60-image database trigger during the 0004 shadow-table swap and verified the concurrent upload limit. Workspace type checking and lint passed.
+
+### T015 refusal audit baseline
+
+After implementing the HTTP preconditions and before adding refusal logging, `pnpm exec vitest run apps/api/tests/content.test.ts -t 'records one redacted outcome' --reporter=dot` reached all twelve 412/428 event-count assertions. Each returned the expected status and code and recorded zero events for its request ID. The expected count was one.
+
+### T015 publication and editor checkpoint
+
+All 187 cases passed in the focused API content, pricing and middleware suites, web content and pricing suites and V1 contract suite. Pricing, FAQ and the four pages each recorded exactly one sanitized error for an authorized stale or untagged write. Two simultaneous pricing writes with the same tag produced one publication and one 412. The public projection tests passed on all three paths, including both orderings of a simultaneous hero change in a single D1 read batch.
+
+Ran the three desktop Chromium cases matching `cross-origin owner edits|an ID-free owner` in `e2e/pricing.spec.ts` against separate loopback origins with a fresh run-specific migrated D1/R2 directory and private captures disabled. All three passed, including browser-visible ETags, conditional save and stale retry, service pricing, print and the downloaded PDF revision. The web production build, API dry-run build, workspace type check and source privacy scan passed. Repeated all three T013 checks after the versioned bootstrap changes; all passed.
+
+### T016 recovery compatibility checkpoint
+
+Updated the local operations fixtures to use the migrated client and gallery columns. Ran `pnpm exec vitest run apps/api/tests/operations.test.ts -t 'restores an independently written|a backup during pending repair' --reporter=dot` on disposable migrated storage. All three selected checks failed. The previously passing eligible v1 control now fails with `backup_columns_invalid` because the reader validates its legacy client fields against the post-0004 Drizzle columns. A valid v2 copy still fails the version discriminator, which requires 1. A backup taken after confirmed mail acceptance and before history repair was labeled v1 and contained zero history rows for the two confirmed issuances. T016 remains open. No production restore or deployment was run.

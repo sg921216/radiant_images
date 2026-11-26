@@ -1,4 +1,9 @@
-import { inquirySchema, inquiryDateBounds, type PublicConfig } from '@radiant/shared';
+import {
+  v1InquirySchema,
+  inquiryDateBounds,
+  type Category,
+  type PublicConfig,
+} from '@radiant/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Turnstile } from '@marsidev/react-turnstile';
 import { apiRequest, APIError } from '../../lib/api';
@@ -9,7 +14,7 @@ const initial = {
   phone: '',
   contactMethod: 'email',
   postalCode: '',
-  shootType: '',
+  sessionTypeId: '',
   preferredDay: '',
   specialRequests: '',
   sessionLengthHours: '',
@@ -26,7 +31,7 @@ const labels: Record<Field, string> = {
   phone: 'Phone number',
   contactMethod: 'Preferred contact method',
   postalCode: 'Postal code',
-  shootType: 'Shoot type',
+  sessionTypeId: 'Session type',
   preferredDay: 'Preferred day',
   specialRequests: 'Special requests',
   sessionLengthHours: 'Session length (hours)',
@@ -37,9 +42,11 @@ const labels: Record<Field, string> = {
 };
 export function InquiryForm({
   config,
+  categories,
   refresh,
 }: {
   config: PublicConfig;
+  categories: Category[];
   refresh: () => Promise<void>;
 }) {
   const [draft, setDraft] = useState(initial);
@@ -73,7 +80,7 @@ export function InquiryForm({
       numberOfPeople: draft.numberOfPeople === '' ? '' : Number(draft.numberOfPeople),
       turnstileToken: token,
     };
-    const parsed = inquirySchema(config, new Date()).safeParse(input);
+    const parsed = v1InquirySchema(config, new Date(), categories).safeParse(input);
     if (!parsed.success) {
       setErrors(
         Object.fromEntries(
@@ -148,12 +155,16 @@ export function InquiryForm({
             <option value="">Choose an option</option>
             {options.choices.map((option) => (
               <option key={option} value={option}>
-                {option[0]?.toUpperCase()}
-                {option.slice(1)}
+                {name === 'sessionTypeId'
+                  ? categories.find((c) => c.id === option)?.name
+                  : option.charAt(0).toUpperCase() + option.slice(1)}
               </option>
             ))}
             {draft[name] && !options.choices.includes(draft[name]) && (
-              <option value={draft[name]}>{draft[name]} (no longer available)</option>
+              <option value={draft[name]}>
+                {name === 'sessionTypeId' ? 'Previous session type' : draft[name]} (no longer
+                available)
+              </option>
             )}
           </select>
         ) : options.multiline ? (
@@ -213,7 +224,10 @@ export function InquiryForm({
       <fieldset disabled={locked}>
         <legend>Your session</legend>
         <div className="form-grid">
-          {field('shootType', { required: true, choices: ['maternity', 'newborn', 'family'] })}
+          {field('sessionTypeId', {
+            required: true,
+            choices: categories.filter((c) => c.offerForInquiries).map((c) => c.id),
+          })}
           {field('preferredDay', {
             type: 'date',
             min: bounds.min,

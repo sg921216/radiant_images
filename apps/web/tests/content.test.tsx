@@ -83,10 +83,16 @@ test('page editor loads current copy and retains the draft after a failed save',
           { error: { code: 'internal_error', message: 'Save failed.' } },
           { status: 500 },
         )
-      : Response.json({
-          pages: [{ page: 'about', introMd: 'Current introduction', howItWorks: [] }],
-          faq: [],
-        }),
+      : Response.json(
+          String(_input).endsWith('/faq')
+            ? []
+            : {
+                page: new URL(String(_input)).pathname.split('/').pop(),
+                introMd: 'Current introduction',
+                howItWorks: [],
+              },
+          { headers: { ETag: '"' + '1'.repeat(32) + '"' } },
+        ),
   );
   vi.stubGlobal('fetch', fetcher);
   render(<ContentEditor />);
@@ -97,5 +103,5 @@ test('page editor loads current copy and retains the draft after a failed save',
   await user.click(screen.getByRole('button', { name: 'Save page' }));
   await screen.findByText('Save failed.');
   expect(input).toHaveValue('Edited introduction');
-  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PUT')).toHaveLength(1);
 });

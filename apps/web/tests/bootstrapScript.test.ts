@@ -11,7 +11,7 @@ test('the first service photograph starts before hydration with the gallery resp
   const gallery = [
     {
       id: 'second',
-      tag: 'family',
+      categoryId: '01K00000000000000000000003',
       sortOrder: 2,
       width: 1333,
       height: 2000,
@@ -23,7 +23,7 @@ test('the first service photograph starts before hydration with the gallery resp
     },
     {
       id: 'first',
-      tag: 'family',
+      categoryId: '01K00000000000000000000003',
       sortOrder: 1,
       width: 1333,
       height: 2000,
@@ -36,7 +36,14 @@ test('the first service photograph starts before hydration with the gallery resp
   ];
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => Response.json({ gallery })),
+    vi.fn(async () =>
+      Response.json({
+        gallery,
+        categories: [
+          { id: '01K00000000000000000000003', serviceKey: 'family', name: 'Family portraits' },
+        ],
+      }),
+    ),
   );
   startPublicBootstrap('https://api.example.invalid', '/family');
   await window.__radiantBootstrap;

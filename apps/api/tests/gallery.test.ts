@@ -6,7 +6,7 @@ import { seedLocalDatabase } from '../src/db/seedData';
 import type { Env } from '../src/env';
 import type { Runtime } from '../src/services/runtime';
 import { productionRuntime } from '../src/services/runtime';
-import type { GalleryImage } from '@radiant/shared';
+import type { V1GalleryImage as GalleryImage } from '@radiant/shared';
 import fixtures from '../../../e2e/fixtures/images/fixtures.json';
 const decode = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 const now = () => new Date('2026-11-13T12:00:00.000Z');
@@ -17,7 +17,7 @@ beforeEach(async () => {
 function form(alt = 'A synthetic family portrait', changes: Record<string, string | Blob> = {}) {
   const f = new FormData();
   for (const [key, value] of Object.entries({
-    tag: 'family',
+    categoryId: '01K00000000000000000000003',
     altText: alt,
     width: '60',
     height: '40',
@@ -52,7 +52,7 @@ test.each(['omit', 'empty'])(
   'a new General image has a null category when the field is %s',
   async (mode) => {
     const data = form();
-    data.delete('tag');
+    data.delete('categoryId');
     if (mode === 'empty') data.set('categoryId', '');
     const reply = await upload(data);
     expect(reply.status).toBe(201);
@@ -78,7 +78,7 @@ test('a withdrawn category is retained on an alt edit and cannot be newly select
     .bind(id)
     .run();
   const data = form();
-  data.delete('tag');
+  data.delete('categoryId');
   data.set('categoryId', id);
   const first = await upload(data);
   expect(first.status).toBe(201);
@@ -344,7 +344,7 @@ test('concurrent upload cannot exceed sixty images', async () => {
   await env.DB.batch(
     Array.from({ length: 59 }, (_, index) =>
       env.DB.prepare(
-        "INSERT INTO gallery_images (id,tag,alt_text,sort_order,width,height,original_mime,original_bytes,original_width,original_height) VALUES (?,'family','Synthetic fixture',?,60,40,'image/png',100,60,40)",
+        "INSERT INTO gallery_images (id,category_id,alt_text,sort_order,width,height,original_mime,original_bytes,original_width,original_height) VALUES (?,'01K00000000000000000000003','Synthetic fixture',?,60,40,'image/png',100,60,40)",
       ).bind(`01TEST00000000000000${String(index).padStart(6, '0')}`, index),
     ),
   );
@@ -366,7 +366,11 @@ test('tag-only edits preserve alt, complete reorder is atomic, and invalid edits
   const app = createApp(runtime());
   const patch = await app.request(
     `/admin/gallery/${first.id}`,
-    { method: 'PATCH', headers, body: JSON.stringify({ tag: 'newborn' }) },
+    {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ categoryId: '01K00000000000000000000002' }),
+    },
     env,
   );
   expect(patch.status).toBe(200);

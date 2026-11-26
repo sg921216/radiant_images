@@ -25,7 +25,7 @@ export function expandTemplate(
     firstName: String(client.firstName ?? ''),
     lastName: String(client.lastName ?? ''),
     sessionDate: client.sessionDate ? String(client.sessionDate) : 'Not scheduled',
-    shootType: type.charAt(0).toUpperCase() + type.slice(1),
+    shootType: String(client.sessionTypeName ?? type.charAt(0).toUpperCase() + type.slice(1)),
     questionnaireLink: link,
   };
   return text.replace(/\{\{([^{}]+)\}\}/g, (_match, key: string) => values[key]!);

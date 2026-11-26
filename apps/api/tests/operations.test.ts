@@ -28,7 +28,7 @@ beforeEach(async () => {
   await seedLocalDatabase(env.DB, true);
   await env.DB.batch([
     env.DB.prepare(
-      "INSERT INTO clients(id,first_name,last_name,email,shoot_type) VALUES (?,'Synthetic','Deleted','private@example.invalid','family'),(?,'Synthetic','Retained','retained@example.invalid','family')",
+      "INSERT INTO clients(id,first_name,last_name,email,session_type_id) VALUES (?,'Synthetic','Deleted','private@example.invalid','01K00000000000000000000003'),(?,'Synthetic','Retained','retained@example.invalid','01K00000000000000000000003')",
     ).bind(ids[0], ids[1]),
     env.DB.prepare(
       "INSERT INTO questionnaire_invites(id,client_id,token_hash,questions_snapshot,sent_at,expires_at) VALUES (?,?,?,'[]',?,?)",
@@ -500,7 +500,7 @@ test('cleanup storage failure preserves deletion receipts and retries safely', a
 test('original and all three variants recover privately; staged orphans and expired copies are removed', async () => {
   const id = ids[2]!;
   await env.DB.prepare(
-    "INSERT INTO gallery_images(id,tag,alt_text,sort_order,width,height,original_mime,original_bytes,original_width,original_height) VALUES (?,'general','Synthetic recovery fixture',0,1,1,'image/png',3,1,1)",
+    "INSERT INTO gallery_images(id,category_id,alt_text,sort_order,width,height,original_mime,original_bytes,original_width,original_height) VALUES (?,NULL,'Synthetic recovery fixture',0,1,1,'image/png',3,1,1)",
   )
     .bind(id)
     .run();

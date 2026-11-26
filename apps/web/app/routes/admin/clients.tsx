@@ -1,9 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import {
-  legacyClientInputSchema as clientInputSchema,
-  type LegacyClient as Client,
-} from '@radiant/shared';
+import { clientInputSchema, type Client } from '@radiant/shared';
 import { apiRequest } from '../../lib/api';
 import { AdminLayout } from '../../components/AdminLayout';
 import { ClientFields, emptyClient } from '../../components/forms/ClientFields';
@@ -86,7 +83,7 @@ export function ClientsEditor() {
                 <Link to={`/admin/clients/${client.id}`}>
                   {client.firstName} {client.lastName}
                 </Link>{' '}
-                — {client.shootType}
+                — {client.sessionTypeName}
                 {client.sessionDate ? ` · ${client.sessionDate}` : ''}
               </li>
             ))}

@@ -27,7 +27,7 @@ test('gallery requires descriptive alt text and keeps the upload draft after pub
     new File(['image'], 'photo.png', { type: 'image/png' }),
   );
   await user.click(screen.getByRole('button', { name: 'Upload photo' }));
-  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
   await user.type(
     screen.getByLabelText('Photo description (alt text)'),
     'A family walking together',
@@ -37,5 +37,5 @@ test('gallery requires descriptive alt text and keeps the upload draft after pub
   expect(screen.getByLabelText('Photo description (alt text)')).toHaveValue(
     'A family walking together',
   );
-  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
 });

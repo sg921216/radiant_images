@@ -1,12 +1,10 @@
 import { bannerSchema } from '@radiant/shared';
-export async function activeBanner(db: D1Database, now: Date) {
-  const row = await db
+export function activeBannerQuery(db: D1Database, now: Date) {
+  return db
     .prepare(
       'SELECT id,message,link_url AS linkUrl,starts_at AS startsAt,ends_at AS endsAt FROM banners WHERE starts_at<=? AND ends_at>? ORDER BY starts_at DESC,created_at DESC,id DESC LIMIT 1',
     )
-    .bind(now.toISOString(), now.toISOString())
-    .first();
-  return row ? bannerSchema.parse(row) : null;
+    .bind(now.toISOString(), now.toISOString());
 }
 export async function listBanners(db: D1Database) {
   return (

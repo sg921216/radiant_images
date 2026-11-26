@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { GALLERY_TAGS, altTextSchema, type GalleryImage } from '@radiant/shared';
+import { altTextSchema, type V1GalleryImage as GalleryImage } from '@radiant/shared';
+import { useOwnerCategories } from '../../lib/ownerCategories';
 import { apiRequest } from '../../lib/api';
 import { prepareImage } from '../../lib/images';
 import { AdminLayout } from '../../components/AdminLayout';
 export function GalleryEditor() {
+  const { categories, error } = useOwnerCategories();
   const [images, setImages] = useState<GalleryImage[]>([]),
     [loaded, setLoaded] = useState(false),
     [busy, setBusy] = useState(false),
     [status, setStatus] = useState('');
   const [file, setFile] = useState<File | null>(null),
     [alt, setAlt] = useState(''),
-    [tag, setTag] = useState('general'),
+    [categoryId, setCategoryId] = useState(''),
     [remove, setRemove] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   async function refresh() {
@@ -53,7 +55,7 @@ export function GalleryEditor() {
     setStatus('Preparing your photo…');
     try {
       const form = await prepareImage(file);
-      form.set('tag', tag);
+      form.set('categoryId', categoryId);
       form.set('altText', parsed.data);
       setStatus('Validating and uploading your photo…');
       await apiRequest('/admin/gallery', { method: 'POST', body: form, auth: true });
@@ -86,6 +88,7 @@ export function GalleryEditor() {
   return (
     <>
       <h1>Gallery</h1>
+      {error && <p role="alert">{error}</p>}
       <p>{images.length} of 60 images</p>
       <p>
         Choose still JPEG, PNG, or WebP photos up to 10 MiB and 40 megapixels. Describe the visible
@@ -119,12 +122,19 @@ export function GalleryEditor() {
         </div>
         <div className="field">
           <label htmlFor="gallery-tag">Gallery category</label>
-          <select id="gallery-tag" value={tag} onChange={(event) => setTag(event.target.value)}>
-            {GALLERY_TAGS.map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
+          <select
+            id="gallery-tag"
+            value={categoryId}
+            onChange={(event) => setCategoryId(event.target.value)}
+          >
+            <option value="">General</option>
+            {categories
+              .filter((c) => c.showInPortfolio)
+              .map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
           </select>
         </div>
         <button onClick={() => void upload()}>Upload photo</button>
@@ -154,16 +164,18 @@ export function GalleryEditor() {
                 <label htmlFor={`${item.id}-tag`}>Category for photo {index + 1}</label>
                 <select
                   id={`${item.id}-tag`}
-                  value={item.tag}
-                  onChange={(event) =>
-                    edit(item.id, { tag: event.target.value as GalleryImage['tag'] })
-                  }
+                  value={item.categoryId ?? ''}
+                  onChange={(event) => edit(item.id, { categoryId: event.target.value || null })}
                 >
-                  {GALLERY_TAGS.map((value) => (
-                    <option key={value} value={value}>
-                      {value}
-                    </option>
-                  ))}
+                  <option value="">General</option>
+                  {categories
+                    .filter((c) => c.showInPortfolio || c.id === item.categoryId)
+                    .map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                        {category.showInPortfolio ? '' : ' (withdrawn)'}
+                      </option>
+                    ))}
                 </select>
               </div>
               <div className="stack">
@@ -177,7 +189,7 @@ export function GalleryEditor() {
                       () =>
                         apiRequest(`/admin/gallery/${item.id}`, {
                           method: 'PATCH',
-                          body: { tag: item.tag, altText: item.altText },
+                          body: { categoryId: item.categoryId, altText: item.altText },
                           auth: true,
                         }),
                       'Photo details saved.',

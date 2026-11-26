@@ -1,4 +1,4 @@
-import { bootstrapSchema, type PublicBootstrap } from '@radiant/shared';
+import { v1BootstrapSchema, type V1Bootstrap } from '@radiant/shared';
 import {
   createContext,
   createElement,
@@ -10,13 +10,13 @@ import {
   type ReactNode,
 } from 'react';
 import { apiRequest } from './api';
-type State = { data: PublicBootstrap | null; error: string; refresh: () => Promise<void> };
+type State = { data: V1Bootstrap | null; error: string; refresh: () => Promise<void> };
 const Context = createContext<State>({ data: null, error: '', refresh: async () => {} });
 declare global {
   var __radiantBootstrap: Promise<unknown> | undefined;
 }
 export function PublicContentProvider({ children }: { children: ReactNode }) {
-  const [data, setData] = useState<PublicBootstrap | null>(null);
+  const [data, setData] = useState<V1Bootstrap | null>(null);
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
   const active = useRef(false);
@@ -29,8 +29,8 @@ export function PublicContentProvider({ children }: { children: ReactNode }) {
       const started = globalThis.__radiantBootstrap;
       globalThis.__radiantBootstrap = undefined;
       const initial = started ? await started : null;
-      const value = bootstrapSchema.parse(
-        initial ?? (await apiRequest('/public/bootstrap', { signal: controller.signal })),
+      const value = v1BootstrapSchema.parse(
+        initial ?? (await apiRequest('/public/v1/bootstrap', { signal: controller.signal })),
       );
       if (active.current && !controller.signal.aborted) {
         setData(value);

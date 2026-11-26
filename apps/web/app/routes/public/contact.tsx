@@ -22,7 +22,7 @@ export default function Contact() {
       </section>
       <div className="contact-form">
         {data ? (
-          <InquiryForm config={data.config} refresh={refresh} />
+          <InquiryForm config={data.config} categories={data.categories} refresh={refresh} />
         ) : (
           <div className="status-panel">
             <p role="status">{error || 'Loading the inquiry form…'}</p>

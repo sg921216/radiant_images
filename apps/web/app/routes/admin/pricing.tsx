@@ -6,23 +6,28 @@ import {
   type PricingRevision,
   type ShootType,
 } from '@radiant/shared';
-import { apiRequest } from '../../lib/api';
+import { editorRequest } from '../../lib/api';
+import { usePublicationDrafts } from '../../lib/publicationDrafts';
 import { titleCase } from '../../lib/pricing';
 import { AdminLayout } from '../../components/AdminLayout';
 type DraftPackage = PricingRevision['packages'][number] & { price: string };
+const path = '/admin/pricing';
+const draftPackages = (revision: PricingRevision) =>
+  revision.packages.map((p) => ({ ...p, price: (p.priceCents / 100).toFixed(2) }));
 export function PricingEditor() {
   const [packages, setPackages] = useState<DraftPackage[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const { remember, ...versions } = usePublicationDrafts<PricingRevision>();
+  const winner = versions.conflicts[path];
   useEffect(() => {
     let active = true;
-    void apiRequest<PricingRevision>('/admin/pricing', { auth: true })
-      .then((revision) => {
+    void editorRequest<PricingRevision>(path)
+      .then(({ value: revision, etag }) => {
         if (active) {
-          setPackages(
-            revision.packages.map((p) => ({ ...p, price: (p.priceCents / 100).toFixed(2) })),
-          );
+          remember(path, etag);
+          setPackages(draftPackages(revision));
           setLoaded(true);
         }
       })
@@ -30,7 +35,7 @@ export function PricingEditor() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [remember]);
   function edit(id: string, value: Partial<DraftPackage>) {
     setPackages((previous) => previous.map((p) => (p.id === id ? { ...p, ...value } : p)));
   }
@@ -72,12 +77,8 @@ export function PricingEditor() {
     setBusy(true);
     setStatus('');
     try {
-      const revision = await apiRequest<PricingRevision>('/admin/pricing', {
-        method: 'PUT',
-        auth: true,
-        body: parsed.data,
-      });
-      setPackages(revision.packages.map((p) => ({ ...p, price: (p.priceCents / 100).toFixed(2) })));
+      const revision = await versions.save(path, parsed.data);
+      setPackages(draftPackages(revision));
       setStatus('Pricing published. Public pages refresh within 60 seconds.');
     } catch (error) {
       setStatus(
@@ -198,7 +199,51 @@ export function PricingEditor() {
               </section>
             );
           })}
-          <button onClick={() => void publish()}>Publish pricing</button>
+          <button disabled={path in versions.conflicts} onClick={() => void publish()}>
+            Publish pricing
+          </button>
+          {path in versions.conflicts && (
+            <section aria-label="Review published pricing">
+              <h2>Review published pricing</h2>
+              {winner ? (
+                <>
+                  {winner.value.packages.map((p) => (
+                    <article key={p.id}>
+                      <h3>{p.name}</h3>
+                      <p>
+                        {titleCase(p.shootType)} · ${(p.priceCents / 100).toFixed(2)}
+                      </p>
+                      <p>{p.description}</p>
+                      <ul>
+                        {p.inclusions.map((line, i) => (
+                          <li key={i}>{line}</li>
+                        ))}
+                      </ul>
+                    </article>
+                  ))}
+                  <p>Copy any edits you want to keep before replacing your draft.</p>
+                  <button
+                    onClick={() => {
+                      setPackages(draftPackages(versions.accept(path)));
+                      setStatus('Current pricing loaded. Reapply the edits you want to publish.');
+                    }}
+                  >
+                    Use published pricing
+                  </button>
+                </>
+              ) : (
+                <button
+                  onClick={() =>
+                    void versions
+                      .readWinner(path)
+                      .catch(() => setStatus('Current pricing could not be loaded. Try again.'))
+                  }
+                >
+                  Load published pricing
+                </button>
+              )}
+            </section>
+          )}
         </fieldset>
       )}
     </>

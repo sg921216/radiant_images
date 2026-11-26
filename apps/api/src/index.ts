@@ -23,7 +23,8 @@ import type { AppEnv } from './env';
 import { ApiFault } from './middleware/validate';
 import { rateLimit } from './middleware/rateLimit';
 import { productionRuntime, type Runtime } from './services/runtime';
-import { fallbackAudit } from './services/audit';
+import { audit, fallbackAudit } from './services/audit';
+import { PublicationRefusal } from './services/publication';
 import { restoreStatus } from './services/backup';
 import { scheduled } from './scheduled';
 import { authenticate } from './services/session';
@@ -63,7 +64,8 @@ export function createApp(
     '*',
     cors({
       origin: (origin, c) => (origin === c.env.WEB_ORIGIN ? origin : ''),
-      allowHeaders: ['Content-Type', 'Authorization'],
+      allowHeaders: ['Content-Type', 'Authorization', 'If-Match'],
+      exposeHeaders: ['ETag'],
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       credentials: false,
       maxAge: 600,
@@ -130,7 +132,27 @@ export function createApp(
   app.notFound((c) =>
     c.json({ error: { code: 'not_found', message: 'This resource was not found.' } }, 404),
   );
-  app.onError((error, c) => {
+  app.onError(async (error, c) => {
+    if (error instanceof PublicationRefusal) {
+      const action =
+        error.section === 'pricing'
+          ? 'pricing.published'
+          : error.section === 'faq'
+            ? 'content.faq_saved'
+            : 'content.page_saved';
+      const event = {
+        actor: c.get('owner').email,
+        action,
+        outcome: 'error' as const,
+        requestId: c.get('requestId'),
+        detail: { code: error.code },
+      };
+      try {
+        await audit(c.env.DB, event);
+      } catch {
+        fallbackAudit(event, error.code);
+      }
+    }
     if (error instanceof ApiFault)
       return c.json(
         {

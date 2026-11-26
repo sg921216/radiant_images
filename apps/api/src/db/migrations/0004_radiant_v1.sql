@@ -158,6 +158,10 @@ CREATE UNIQUE INDEX `gallery_images_sort_order_unique` ON `gallery_images` (`sor
 --> statement-breakpoint
 CREATE INDEX `gallery_category` ON `gallery_images` (`category_id`);
 --> statement-breakpoint
+CREATE TRIGGER gallery_capacity BEFORE INSERT ON gallery_images
+WHEN (SELECT COUNT(*) FROM gallery_images) >= 60
+BEGIN SELECT RAISE(ABORT, 'gallery_full'); END;
+--> statement-breakpoint
 CREATE INDEX `clients_session_type` ON `clients` (`session_type_id`);
 --> statement-breakpoint
 CREATE INDEX `clients_name` ON `clients` (`last_name`,`first_name`);

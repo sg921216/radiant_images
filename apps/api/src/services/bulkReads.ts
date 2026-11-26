@@ -4,7 +4,8 @@ import { createApp } from '../index';
 
 export function bulkReadKey(method: string, path: string) {
   if (method !== 'GET' && method !== 'HEAD') return;
-  if (path === '/public/bootstrap') return 'public';
+  if (['/public/bootstrap', '/public/001/bootstrap', '/public/v1/bootstrap'].includes(path))
+    return 'public';
   if (path === '/admin/gallery') return 'gallery';
   if (path === '/admin/clients') return 'clients';
 }

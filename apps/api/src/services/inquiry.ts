@@ -1,4 +1,5 @@
-import { inquirySchema } from '@radiant/shared';
+import { v1InquirySchema } from '@radiant/shared';
+import { publishedCategories } from './categories';
 import type { Env } from '../env';
 import type { Runtime } from './runtime';
 import { verifyCaptcha } from './turnstile';
@@ -8,9 +9,16 @@ import { hmac } from './crypto';
 import { sendEmail } from './email';
 import { audit, fallbackAudit } from './audit';
 export async function submitInquiry(env: Env, runtime: Runtime, input: unknown, requestId: string) {
-  const config = await readConfig(env.DB);
+  if (input && typeof input === 'object' && 'shootType' in input && !('sessionTypeId' in input))
+    throw new ApiFault(
+      400,
+      'inquiry_form_updated',
+      'The inquiry form has changed. Nothing was sent. Keep this tab open and open Contact in a new tab to review and send your inquiry.',
+    );
+  const [config, categories] = await Promise.all([readConfig(env.DB), publishedCategories(env.DB)]);
   const now = runtime.now();
-  const value = validate(inquirySchema(config, now), input);
+  const value = validate(v1InquirySchema(config, now, categories), input);
+  const sessionType = categories.find((category) => category.id === value.sessionTypeId)!.name;
   await verifyCaptcha(env, runtime, value.turnstileToken);
   const hash = await hmac(
     env.RATE_LIMIT_KEY,
@@ -38,7 +46,7 @@ export async function submitInquiry(env: Env, runtime: Runtime, input: unknown, 
     phone: 'Phone',
     contactMethod: 'Preferred contact',
     postalCode: 'Postal code',
-    shootType: 'Shoot type',
+    sessionType: 'Session type',
     preferredDay: 'Preferred day',
     specialRequests: 'Special requests',
     sessionLengthHours: 'Session length (hours)',
@@ -47,14 +55,15 @@ export async function submitInquiry(env: Env, runtime: Runtime, input: unknown, 
     referralSource: 'Referral source',
     message: 'Message',
   };
+  const fields = { ...value, sessionType };
   const body = Object.entries(labels)
-    .map(([key, label]) => `${label}: ${value[key as keyof typeof value] ?? 'Not provided'}`)
+    .map(([key, label]) => `${label}: ${fields[key as keyof typeof fields] ?? 'Not provided'}`)
     .join('\n');
   const outcome = await sendEmail(env, runtime, {
     from: config.senderAddress,
     to: config.inquiryRecipient,
     replyTo: value.email,
-    subject: `New ${value.shootType} photography inquiry`,
+    subject: `New ${sessionType} photography inquiry`,
     body,
   });
   if (outcome.kind === 'not_sent')

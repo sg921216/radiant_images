@@ -1,14 +1,38 @@
-import { legacyClientSchema as clientSchema, type LegacyClient as Client } from '@radiant/shared';
+import { clientSchema, sharingRevisionSchema, type Client } from '@radiant/shared';
 import { ApiFault } from '../middleware/validate';
-export const clientColumns =
-  'id,first_name AS firstName,last_name AS lastName,email,phone,shoot_type AS shootType,session_date AS sessionDate,notes,created_at AS createdAt';
+const clientColumns =
+  'c.id,c.first_name AS firstName,c.last_name AS lastName,c.email,c.phone,c.session_type_id AS sessionTypeId,t.name AS sessionTypeName,c.session_date AS sessionDate,c.notes,c.created_at AS createdAt';
+const clientTables = 'FROM clients c JOIN categories t ON t.id=c.session_type_id';
+const editableClient = clientSchema.extend({ sharingRevision: sharingRevisionSchema });
+export async function listClients(db: D1Database, query: string) {
+  const { results } = await db
+    .prepare(
+      `SELECT ${clientColumns} ${clientTables} WHERE instr(lower(c.first_name),lower(?))>0 OR instr(lower(c.last_name),lower(?))>0 OR instr(lower(c.email),lower(?))>0 ORDER BY c.last_name,c.first_name,c.id`,
+    )
+    .bind(query, query, query)
+    .all();
+  return results.map((row) => clientSchema.parse(row));
+}
 export async function getClient(db: D1Database, id: string): Promise<Client> {
-  const row = await db.prepare(`SELECT ${clientColumns} FROM clients WHERE id=?`).bind(id).first();
+  const row = await db
+    .prepare(`SELECT ${clientColumns} ${clientTables} WHERE c.id=?`)
+    .bind(id)
+    .first();
   if (!row) throw new ApiFault(404, 'not_found', 'This client was not found.');
   return clientSchema.parse(row);
 }
+export async function getEditableClient(db: D1Database, id: string) {
+  const row = await db
+    .prepare(
+      `SELECT ${clientColumns},c.sharing_revision AS sharingRevision ${clientTables} WHERE c.id=?`,
+    )
+    .bind(id)
+    .first();
+  if (!row) throw new ApiFault(404, 'not_found', 'This client was not found.');
+  return editableClient.parse(row);
+}
 export async function clientDetail(db: D1Database, id: string, now: Date) {
-  const client = await getClient(db, id);
+  const client = await getEditableClient(db, id);
   const [emails, checklist, invites] = await Promise.all([
     db
       .prepare(

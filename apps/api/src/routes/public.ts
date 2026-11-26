@@ -4,10 +4,15 @@ import type { Runtime } from '../services/runtime';
 import { publicContent } from '../services/publicContent';
 export function publicRoutes(runtime: Runtime) {
   const app = new Hono<AppEnv>();
-  app.get('/bootstrap', async (c) => {
-    const body = await publicContent(c.env, runtime.now());
-    c.header('Cache-Control', 'public, max-age=0, s-maxage=20, must-revalidate');
-    return c.json(body);
-  });
+  for (const [path, version] of [
+    ['/bootstrap', 'archived'],
+    ['/001/bootstrap', '001'],
+    ['/v1/bootstrap', 'v1'],
+  ] as const)
+    app.get(path, async (c) => {
+      const body = await publicContent(c.env, runtime.now(), version);
+      c.header('Cache-Control', 'public, max-age=0, s-maxage=20, must-revalidate');
+      return c.json(body);
+    });
   return app;
 }

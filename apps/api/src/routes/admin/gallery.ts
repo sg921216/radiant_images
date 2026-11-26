@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
-import { galleryEditSchema, orderSchema, idSchema } from '@radiant/shared';
+import { v1GalleryEditSchema, orderSchema, idSchema } from '@radiant/shared';
+import { unavailableCategory } from '../../services/categories';
 import type { AppEnv } from '../../env';
 import type { Runtime } from '../../services/runtime';
 import { validate, jsonBody, ApiFault } from '../../middleware/validate';
@@ -59,14 +60,24 @@ export function galleryRoutes(runtime: Runtime) {
   });
   app.patch('/:id', async (c) => {
     const id = validate(idSchema, c.req.param('id'));
-    const input = validate(galleryEditSchema, await jsonBody(c.req.raw));
+    const input = validate(v1GalleryEditSchema, await jsonBody(c.req.raw));
     await getGalleryImage(c.env, id);
-    await auditedMutation(
+    const changed = await auditedMutation(
       c.env.DB,
       [
         c.env.DB.prepare(
-          'UPDATE gallery_images SET tag=COALESCE(?,tag),alt_text=COALESCE(?,alt_text),updated_at=? WHERE id=?',
-        ).bind(input.tag ?? null, input.altText ?? null, runtime.now().toISOString(), id),
+          `UPDATE gallery_images SET category_id=CASE WHEN ? THEN ? ELSE category_id END,alt_text=COALESCE(?,alt_text),updated_at=?
+           WHERE id=? AND (? IS NULL OR category_id=? OR EXISTS(SELECT 1 FROM categories WHERE id=? AND show_in_portfolio=1))`,
+        ).bind(
+          input.categoryId !== undefined,
+          input.categoryId ?? null,
+          input.altText ?? null,
+          runtime.now().toISOString(),
+          id,
+          input.categoryId ?? null,
+          input.categoryId ?? null,
+          input.categoryId ?? null,
+        ),
       ],
       {
         actor: c.get('owner').email,
@@ -76,7 +87,9 @@ export function galleryRoutes(runtime: Runtime) {
         outcome: 'ok',
         requestId: c.get('requestId'),
       },
+      { skipUnchanged: true },
     );
+    if (!changed) throw unavailableCategory('categoryId');
     return c.json(await getGalleryImage(c.env, id));
   });
   app.delete('/:id', async (c) => {

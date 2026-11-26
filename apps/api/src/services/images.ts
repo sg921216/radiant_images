@@ -1,11 +1,11 @@
 import { ulid } from 'ulid';
 import {
-  galleryImageSchema,
-  galleryUploadSchema,
+  v1GalleryImageSchema,
+  v1GalleryUploadSchema,
   IMAGE_VARIANTS,
   LIMITS,
   imageHeader,
-  type GalleryImage,
+  type V1GalleryImage,
 } from '@radiant/shared';
 import type { Env } from '../env';
 import type { Runtime } from './runtime';
@@ -14,20 +14,15 @@ import { ApiFault, validate } from '../middleware/validate';
 import { auditedMutation } from './mutation';
 import { fallbackAudit } from './audit';
 import { requireStorageCapacity } from './storageCapacity';
-type GalleryRow = {
-  id: string;
-  tag: string;
-  altText: string;
-  sortOrder: number;
-  width: number;
-  height: number;
-};
+import { unavailableCategory } from './categories';
+export const galleryReadSql =
+  'SELECT id,category_id AS categoryId,alt_text AS altText,sort_order AS sortOrder,width,height FROM gallery_images';
 export const imageKeys = (id: string) => [
   `originals/${id}/source`,
   ...Object.keys(IMAGE_VARIANTS).map((variant) => `images/${id}/${variant}.webp`),
 ];
-export function galleryView(env: Env, row: GalleryRow): GalleryImage {
-  return galleryImageSchema.parse({
+export function galleryView(env: Env, row: Record<string, unknown>): V1GalleryImage {
+  return v1GalleryImageSchema.parse({
     ...row,
     urls: {
       full: `${env.API_ORIGIN}/images/${row.id}/full`,
@@ -37,18 +32,14 @@ export function galleryView(env: Env, row: GalleryRow): GalleryImage {
   });
 }
 export async function listGallery(env: Env) {
-  return (
-    await env.DB.prepare(
-      'SELECT id,tag,alt_text AS altText,sort_order AS sortOrder,width,height FROM gallery_images ORDER BY sort_order',
-    ).all<GalleryRow>()
-  ).results.map((row) => galleryView(env, row));
+  return (await env.DB.prepare(galleryReadSql + ' ORDER BY sort_order').all()).results.map((row) =>
+    galleryView(env, row),
+  );
 }
 export async function getGalleryImage(env: Env, id: string) {
-  const row = await env.DB.prepare(
-    'SELECT id,tag,alt_text AS altText,sort_order AS sortOrder,width,height FROM gallery_images WHERE id=?',
-  )
+  const row = await env.DB.prepare(galleryReadSql + ' WHERE id=?')
     .bind(id)
-    .first<GalleryRow>();
+    .first();
   if (!row) throw new ApiFault(404, 'not_found', 'This image was not found.');
   return galleryView(env, row);
 }
@@ -63,7 +54,7 @@ export async function uploadImage(
   requestId: string,
 ) {
   const names = [
-    'tag',
+    'categoryId',
     'altText',
     'width',
     'height',
@@ -78,7 +69,7 @@ export async function uploadImage(
     if (!names.includes(key) || form.getAll(key).length !== 1)
       invalid('The upload contains invalid fields.');
   const fields = validate(
-    galleryUploadSchema,
+    v1GalleryUploadSchema,
     Object.fromEntries(names.slice(0, 6).map((name) => [name, form.get(name)])),
   );
   const input = {} as ImageInputs;
@@ -204,14 +195,16 @@ export async function uploadImage(
         httpMetadata: { contentType: 'image/webp' },
         customMetadata: { createdAt },
       });
-    await auditedMutation(
+    const published = await auditedMutation(
       env.DB,
       [
         env.DB.prepare(
-          'INSERT INTO gallery_images (id,tag,alt_text,sort_order,width,height,original_mime,original_bytes,original_width,original_height,created_at,updated_at) SELECT ?,?,?,COALESCE(MAX(sort_order)+1,0),?,?,?,?,?,?,?,? FROM gallery_images',
+          `INSERT INTO gallery_images (id,category_id,alt_text,sort_order,width,height,original_mime,original_bytes,original_width,original_height,created_at,updated_at)
+           SELECT ?,?,?,(SELECT COALESCE(MAX(sort_order)+1,0) FROM gallery_images),?,?,?,?,?,?,?,?
+           WHERE ? IS NULL OR EXISTS(SELECT 1 FROM categories WHERE id=? AND show_in_portfolio=1)`,
         ).bind(
           id,
-          fields.tag,
+          fields.categoryId,
           fields.altText,
           verified.full.width,
           verified.full.height,
@@ -221,6 +214,8 @@ export async function uploadImage(
           verified.original.height,
           createdAt,
           createdAt,
+          fields.categoryId,
+          fields.categoryId,
         ),
       ],
       {
@@ -231,7 +226,9 @@ export async function uploadImage(
         outcome: 'ok',
         requestId,
       },
+      { skipUnchanged: true },
     );
+    if (!published) throw unavailableCategory('categoryId');
   } catch (error) {
     try {
       await env.MEDIA.delete(keys);

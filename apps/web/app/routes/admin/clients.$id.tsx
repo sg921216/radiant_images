@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
-  legacyClientInputSchema as clientInputSchema,
+  clientInputSchema,
   sendEmailSchema,
   expandTemplate,
   PLACEHOLDERS,
-  type LegacyClient as Client,
+  type Client,
   type ChecklistState,
   type QuestionnaireInvite,
   type EmailTemplate,
@@ -22,6 +22,7 @@ type ClientEmail = {
   sentAt: string;
 };
 type Detail = Client & {
+  sharingRevision: string;
   emails: ClientEmail[];
   checklist: ChecklistState[];
   questionnaires: QuestionnaireInvite[];
@@ -29,6 +30,9 @@ type Detail = Client & {
 export function ClientDetailEditor({ id }: { id: string }) {
   const [detail, setDetail] = useState<Detail | null>(null),
     [draft, setDraft] = useState<ClientDraft | null>(null),
+    [draftRevision, setDraftRevision] = useState(''),
+    [review, setReview] = useState(false),
+    [winner, setWinner] = useState<Detail | null>(null),
     [templates, setTemplates] = useState<EmailTemplate[]>([]),
     [busy, setBusy] = useState(false),
     [status, setStatus] = useState(''),
@@ -49,6 +53,7 @@ export function ClientDetailEditor({ id }: { id: string }) {
         if (active) {
           setDetail(value);
           setDraft(clientDraft(value));
+          setDraftRevision(value.sharingRevision);
         }
       })
       .catch(() => {
@@ -67,10 +72,21 @@ export function ClientDetailEditor({ id }: { id: string }) {
     };
   }, [path]);
   async function refresh() {
-    setDetail(await apiRequest<Detail>(path, { auth: true }));
+    const value = await apiRequest<Detail>(path, { auth: true });
+    setDetail(value);
+    return value;
+  }
+  async function readWinner() {
+    try {
+      setWinner(await refresh());
+    } catch {
+      setStatus(
+        'The latest client details could not be loaded. Keep your draft open and try again.',
+      );
+    }
   }
   async function save() {
-    if (!draft || busy) return;
+    if (!draft || busy || review) return;
     const parsed = clientInputSchema.safeParse(draft);
     if (!parsed.success) {
       setStatus(
@@ -80,11 +96,25 @@ export function ClientDetailEditor({ id }: { id: string }) {
     }
     setBusy(true);
     try {
-      await apiRequest(path, { method: 'PUT', body: parsed.data, auth: true });
-      await refresh();
+      await apiRequest(path, {
+        method: 'PUT',
+        body: { ...parsed.data, expectedRevision: draftRevision },
+        auth: true,
+      });
+      const current = await refresh();
+      setDraft(clientDraft(current));
+      setDraftRevision(current.sharingRevision);
       setStatus('Client saved.');
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Save failed. Your draft is still here.');
+      if (
+        !(error instanceof APIError) ||
+        error.status >= 500 ||
+        error.code === 'session_share_changed'
+      ) {
+        setReview(true);
+        await readWinner();
+      }
     } finally {
       setBusy(false);
     }
@@ -227,9 +257,63 @@ export function ClientDetailEditor({ id }: { id: string }) {
         <h2>Client details</h2>
         <fieldset disabled={busy}>
           <legend>Manually entered details</legend>
-          <ClientFields draft={draft} onChange={setDraft} />
-          <button onClick={() => void save()}>Save client</button>
+          <ClientFields draft={draft} onChange={setDraft} retained={detail} />
+          <button disabled={review} onClick={() => void save()}>
+            Save client
+          </button>
         </fieldset>
+        {review && (
+          <section aria-label="Review current client details">
+            <h3>Review current client details</h3>
+            {winner ? (
+              <>
+                <dl>
+                  {Object.entries({
+                    ...clientDraft(winner),
+                    sessionTypeId: winner.sessionTypeName,
+                  }).map(([key, value]) => (
+                    <div key={key}>
+                      <dt>
+                        {
+                          {
+                            firstName: 'First name',
+                            lastName: 'Last name',
+                            email: 'Email',
+                            phone: 'Phone',
+                            sessionTypeId: 'Session type',
+                            sessionDate: 'Session date',
+                            notes: 'Notes',
+                          }[key]
+                        }
+                      </dt>
+                      <dd>{value || 'None'}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p>
+                  Copy any edits you want to keep. Starting with the current record replaces the
+                  draft above.
+                </p>
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    setDraft(clientDraft(winner));
+                    setDraftRevision(winner.sharingRevision);
+                    setReview(false);
+                    setWinner(null);
+                    setStatus('Current record loaded. Reapply the edits you want to save.');
+                  }}
+                >
+                  Start with current record
+                </button>
+              </>
+            ) : (
+              <button disabled={busy} onClick={() => void readWinner()}>
+                Load current record
+              </button>
+            )}
+          </section>
+        )}
       </section>
       <section aria-label="Client checklist">
         <h2>Session checklist</h2>

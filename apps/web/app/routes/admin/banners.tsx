@@ -3,11 +3,11 @@ import {
   bannerInputSchema,
   localScheduleToIso,
   scheduleLocalValue,
-  type PublicBootstrap,
+  type V1Bootstrap,
 } from '@radiant/shared';
 import { apiRequest } from '../../lib/api';
 import { AdminLayout } from '../../components/AdminLayout';
-type Banner = NonNullable<PublicBootstrap['banner']>;
+type Banner = NonNullable<V1Bootstrap['banner']>;
 const blank = { message: '', linkUrl: '', startsAt: '', endsAt: '' };
 export function BannerEditor() {
   const [banners, setBanners] = useState<Banner[]>([]),
@@ -23,7 +23,7 @@ export function BannerEditor() {
   useEffect(() => {
     void Promise.all([
       apiRequest<Banner[]>('/admin/banners', { auth: true }).then(setBanners),
-      apiRequest<PublicBootstrap>('/public/bootstrap').then((value) =>
+      apiRequest<V1Bootstrap>('/public/v1/bootstrap').then((value) =>
         setTimezone(value.config.timezone),
       ),
     ]).catch(() => setStatus('Banners could not be loaded. Reload to try again.'));

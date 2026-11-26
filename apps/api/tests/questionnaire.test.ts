@@ -54,7 +54,7 @@ async function prepare(f: ReturnType<typeof fixture>) {
     firstName: 'Avery',
     lastName: 'Example',
     email: 'avery@example.invalid',
-    shootType: 'family',
+    sessionTypeId: '01K00000000000000000000003',
   });
   expect(created.status).toBe(201);
   expect((await f.call('/admin/questionnaire', 'PUT', [question])).status).toBe(200);
@@ -238,7 +238,7 @@ test('invitation associations stay with their client and public links never expo
       firstName: 'Blake',
       lastName: 'Example',
       email: 'blake@example.invalid',
-      shootType: 'newborn',
+      sessionTypeId: '01K00000000000000000000002',
     })
   ).json()) as Client;
   const invite = (await (

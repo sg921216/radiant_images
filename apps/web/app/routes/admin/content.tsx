@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { ulid } from 'ulid';
-import { type PublicBootstrap, pageEditSchema, faqEditSchema } from '@radiant/shared';
-import { apiRequest } from '../../lib/api';
+import { type V1Bootstrap, pageEditSchema, faqEditSchema } from '@radiant/shared';
+import { editorRequest } from '../../lib/api';
+import { usePublicationDrafts } from '../../lib/publicationDrafts';
 import { AdminLayout } from '../../components/AdminLayout';
-type Page = PublicBootstrap['pages'][number];
-type FAQ = PublicBootstrap['faq'];
+type Page = V1Bootstrap['pages'][number];
+type FAQ = V1Bootstrap['faq'];
+const copyPages = ['about', 'maternity', 'newborn', 'family'] as const;
 export function ContentEditor() {
   const [pages, setPages] = useState<Page[]>([]);
   const [faq, setFAQ] = useState<FAQ>([]);
@@ -12,13 +14,20 @@ export function ContentEditor() {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const { remember, ...versions } = usePublicationDrafts<Page | FAQ>();
+  const pagePath = '/admin/pages/' + selected;
   useEffect(() => {
     let active = true;
-    void apiRequest<PublicBootstrap>('/public/bootstrap')
-      .then((data) => {
+    void Promise.all([
+      Promise.all(copyPages.map((page) => editorRequest<Page>('/admin/pages/' + page))),
+      editorRequest<FAQ>('/admin/faq'),
+    ])
+      .then(([copy, questions]) => {
         if (active) {
-          setPages(data.pages);
-          setFAQ(data.faq);
+          for (const page of copy) remember('/admin/pages/' + page.value.page, page.etag);
+          remember('/admin/faq', questions.etag);
+          setPages(copy.map((page) => page.value));
+          setFAQ(questions.value);
           setLoaded(true);
         }
       })
@@ -26,7 +35,7 @@ export function ContentEditor() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [remember]);
   const current = pages.find((page) => page.page === selected);
   function edit(change: Partial<Page>) {
     setPages((previous) =>
@@ -44,17 +53,73 @@ export function ContentEditor() {
     }
     setBusy(true);
     try {
-      await apiRequest(kind === 'page' ? `/admin/pages/${selected}` : '/admin/faq', {
-        method: 'PUT',
-        auth: true,
-        body: result.data,
-      });
+      const saved = await versions.save(kind === 'page' ? pagePath : '/admin/faq', result.data);
+      if (Array.isArray(saved)) setFAQ(saved);
+      else
+        setPages((previous) => previous.map((page) => (page.page === saved.page ? saved : page)));
       setStatus('Saved. Public pages refresh within 60 seconds.');
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Save failed. Your draft is still here.');
     } finally {
       setBusy(false);
     }
+  }
+  function review(path: string) {
+    if (!(path in versions.conflicts)) return null;
+    const latest = versions.conflicts[path]?.value;
+    return (
+      <section aria-label="Review published content">
+        <h3>Review published content</h3>
+        {latest ? (
+          <>
+            {Array.isArray(latest) ? (
+              latest.map((entry) => (
+                <article key={entry.id}>
+                  <h4>{entry.question}</h4>
+                  <p>{entry.answer}</p>
+                </article>
+              ))
+            ) : (
+              <>
+                <p>{latest.introMd}</p>
+                {latest.howItWorks.map((step, index) => (
+                  <article key={index}>
+                    <h4>{step.title}</h4>
+                    <p>{step.body}</p>
+                  </article>
+                ))}
+              </>
+            )}
+            <p>Copy any edits you want to keep before replacing this draft.</p>
+            <button
+              disabled={busy}
+              onClick={() => {
+                const published = versions.accept(path);
+                if (Array.isArray(published)) setFAQ(published);
+                else
+                  setPages((previous) =>
+                    previous.map((page) => (page.page === published.page ? published : page)),
+                  );
+                setStatus('Current content loaded. Reapply the edits you want to save.');
+              }}
+            >
+              Use published content
+            </button>
+          </>
+        ) : (
+          <button
+            disabled={busy}
+            onClick={() =>
+              void versions
+                .readWinner(path)
+                .catch(() => setStatus('Current content could not be loaded. Try again.'))
+            }
+          >
+            Load published content
+          </button>
+        )}
+      </section>
+    );
   }
   return (
     <>
@@ -147,10 +212,14 @@ export function ContentEditor() {
                   >
                     Add step
                   </button>
-                  <button disabled={busy} onClick={() => void save('page')}>
+                  <button
+                    disabled={busy || pagePath in versions.conflicts}
+                    onClick={() => void save('page')}
+                  >
                     Save page
                   </button>
                 </div>
+                {review(pagePath)}
               </>
             )}
           </section>
@@ -223,10 +292,14 @@ export function ContentEditor() {
               >
                 Add question
               </button>
-              <button disabled={busy} onClick={() => void save('faq')}>
+              <button
+                disabled={busy || '/admin/faq' in versions.conflicts}
+                onClick={() => void save('faq')}
+              >
                 Save FAQ
               </button>
             </div>
+            {review('/admin/faq')}
           </section>
         </>
       )}

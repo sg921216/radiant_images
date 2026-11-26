@@ -198,7 +198,13 @@ test('changes to independently reviewed Newborn and Family pages can both publis
   for (const draft of drafts) expect(readSection(result, draft.page)).toEqual(draft.body);
 });
 test('owner can atomically edit a page and unsafe content or mismatched path leaves it unchanged', async () => {
-  const headers = await ownerHeaders(env);
+  const owner = await ownerHeaders(env);
+  const headers = {
+    ...owner,
+    'If-Match': (await app().request('/admin/pages/about', { headers: owner }, env)).headers.get(
+      'etag',
+    )!,
+  };
   const page = { page: 'about', introMd: 'A new **welcome**.', howItWorks: [] };
   expect(
     (
@@ -238,8 +244,18 @@ test('FAQ replacement preserves required topics and rolls back all rows on failu
       'SELECT id,question,answer,sort_order AS sortOrder FROM faq_entries ORDER BY sort_order',
     ).all()
   ).results;
-  const request = (body: unknown) =>
-    app().request('/admin/faq', { method: 'PUT', headers, body: JSON.stringify(body) }, env);
+  const request = async (body: unknown) => {
+    const current = await app().request('/admin/faq', { headers }, env);
+    return app().request(
+      '/admin/faq',
+      {
+        method: 'PUT',
+        headers: { ...headers, 'If-Match': current.headers.get('etag')! },
+        body: JSON.stringify(body),
+      },
+      env,
+    );
+  };
   expect((await request(rows.map((r) => ({ ...r, answer: 'A revised answer.' })))).status).toBe(
     200,
   );

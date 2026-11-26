@@ -1,19 +1,20 @@
-import type { PublicBootstrap } from '@radiant/shared';
+import type { V1Bootstrap } from '@radiant/shared';
 
 // Kept self-contained so the build can serialize it into a CSP-hashed head script.
 export function startPublicBootstrap(apiOrigin: string, path: string) {
-  window.__radiantBootstrap = fetch(apiOrigin + '/public/bootstrap', {
+  window.__radiantBootstrap = fetch(apiOrigin + '/public/v1/bootstrap', {
     cache: 'no-store',
     credentials: 'omit',
     signal: AbortSignal.timeout(10000),
   })
     .then(async (response) => {
       if (!response.ok) return null;
-      const data = (await response.json()) as PublicBootstrap;
+      const data = (await response.json()) as V1Bootstrap;
       const tag = path.replace(/^\//, '').replace(/\/$/, '');
       if (['maternity', 'newborn', 'family'].includes(tag)) {
+        const category = data.categories.find((c) => c.serviceKey === tag);
         const image = data.gallery
-          ?.filter((image) => image.tag === tag)
+          ?.filter((image) => image.categoryId === category?.id)
           .sort((a, b) => a.sortOrder - b.sortOrder)[0];
         if (
           image &&

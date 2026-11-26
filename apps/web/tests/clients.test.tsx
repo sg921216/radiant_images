@@ -5,13 +5,25 @@ import { MemoryRouter } from 'react-router';
 import { ClientsEditor } from '../app/routes/admin/clients';
 import { ClientDetailEditor } from '../app/routes/admin/clients.$id';
 const id = '01K00000000000000000000001';
+const categories = [
+  {
+    id: '01K00000000000000000000003',
+    name: 'Family',
+    serviceKey: 'family',
+    sortOrder: 0,
+    offerForInquiries: true,
+    showInPortfolio: true,
+  },
+];
 const client = {
   id,
   firstName: 'Avery',
   lastName: 'Example',
   email: 'avery@example.invalid',
   phone: null,
-  shootType: 'family',
+  sessionTypeId: '01K00000000000000000000003',
+  sessionTypeName: 'Family',
+  sharingRevision: '1'.repeat(32),
   sessionDate: null,
   notes: 'Manual details',
   createdAt: '2026-11-13T12:00:00.000Z',
@@ -140,7 +152,9 @@ test.each(['before email', 'after email'] as const)(
             { error: { code: 'internal_error', message: 'Save failed.' } },
             { status: 500 },
           )
-        : listResponse,
+        : String(_input).endsWith('/categories')
+          ? Response.json(categories)
+          : listResponse,
     );
     vi.stubGlobal('fetch', fetcher);
     render(
@@ -194,12 +208,14 @@ test('checklist responds immediately and rolls back a failed update without losi
         ? new Promise<Response>((resolve) => {
             finish = resolve;
           })
-        : String(input).endsWith('/templates')
-          ? Response.json([])
-          : Response.json({
-              ...client,
-              checklist: [{ itemId: id, label: 'Planning', completedAt: null }],
-            }),
+        : String(input).endsWith('/categories')
+          ? Response.json(categories)
+          : String(input).endsWith('/templates')
+            ? Response.json([])
+            : Response.json({
+                ...client,
+                checklist: [{ itemId: id, label: 'Planning', completedAt: null }],
+              }),
     ),
   );
   render(
@@ -229,7 +245,7 @@ test('client creation preserves manual entry after failure', async () => {
           { error: { code: 'internal_error', message: 'Save failed.' } },
           { status: 500 },
         )
-      : Response.json([]),
+      : Response.json(String(_input).endsWith('/categories') ? categories : []),
   );
   vi.stubGlobal('fetch', fetcher);
   render(
@@ -242,7 +258,7 @@ test('client creation preserves manual entry after failure', async () => {
   await user.type(screen.getByLabelText('Client first name'), 'Avery');
   await user.type(screen.getByLabelText('Client last name'), 'Example');
   await user.type(screen.getByLabelText('Client email'), 'avery@example.invalid');
-  await user.selectOptions(screen.getByLabelText('Session type'), 'family');
+  await user.selectOptions(screen.getByLabelText('Session type'), '01K00000000000000000000003');
   await user.click(screen.getByRole('button', { name: 'Create client' }));
   await screen.findByText('Save failed.');
   expect(screen.getByLabelText('Client first name')).toHaveValue('Avery');
@@ -254,9 +270,11 @@ test.each([
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
     init?.method === 'POST'
       ? Response.json({ error: { code, message, retryable: false } }, { status: Number(status) })
-      : String(input).endsWith('/templates')
-        ? Response.json([])
-        : Response.json(client),
+      : String(input).endsWith('/categories')
+        ? Response.json(categories)
+        : String(input).endsWith('/templates')
+          ? Response.json([])
+          : Response.json(client),
   );
   vi.stubGlobal('fetch', fetcher);
   render(
@@ -287,32 +305,34 @@ test('owner responses use original snapshot prompts and safe invitation IDs in e
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) =>
-      String(input).endsWith('/templates')
-        ? Response.json([])
-        : Response.json({
-            ...client,
-            emails: [
-              {
-                id,
-                templateId: null,
-                questionnaireInviteId: id,
-                subject: 'Your questions',
-                body: '[questionnaire link omitted]',
-                sentAt: '2026-11-13T12:00:00.000Z',
-              },
-            ],
-            questionnaires: [
-              {
-                id,
-                sentAt: '2026-11-13T12:00:00.000Z',
-                expiresAt: '2026-12-13T12:00:00.000Z',
-                submittedAt: '2026-11-14T12:00:00.000Z',
-                status: 'submitted',
-                questionsSnapshot: [snapshot],
-                answers: { [id]: 'Original studio' },
-              },
-            ],
-          }),
+      String(input).endsWith('/categories')
+        ? Response.json(categories)
+        : String(input).endsWith('/templates')
+          ? Response.json([])
+          : Response.json({
+              ...client,
+              emails: [
+                {
+                  id,
+                  templateId: null,
+                  questionnaireInviteId: id,
+                  subject: 'Your questions',
+                  body: '[questionnaire link omitted]',
+                  sentAt: '2026-11-13T12:00:00.000Z',
+                },
+              ],
+              questionnaires: [
+                {
+                  id,
+                  sentAt: '2026-11-13T12:00:00.000Z',
+                  expiresAt: '2026-12-13T12:00:00.000Z',
+                  submittedAt: '2026-11-14T12:00:00.000Z',
+                  status: 'submitted',
+                  questionsSnapshot: [snapshot],
+                  answers: { [id]: 'Original studio' },
+                },
+              ],
+            }),
     ),
   );
   render(

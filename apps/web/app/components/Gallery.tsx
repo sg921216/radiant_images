@@ -1,4 +1,4 @@
-import type { GalleryImage, ShootType } from '@radiant/shared';
+import type { V1GalleryImage as GalleryImage } from '@radiant/shared';
 import { useState } from 'react';
 function Picture({ image, index }: { image: GalleryImage; index: number }) {
   const [failed, setFailed] = useState(false);
@@ -30,11 +30,11 @@ function Picture({ image, index }: { image: GalleryImage; index: number }) {
 }
 export function Gallery({
   images,
-  tag,
+  categoryId,
   loading,
 }: {
   images: GalleryImage[];
-  tag?: ShootType;
+  categoryId?: string;
   loading?: boolean;
 }) {
   if (loading)
@@ -44,7 +44,7 @@ export function Gallery({
       </div>
     );
   const visible = images
-    .filter((image) => !tag || image.tag === tag)
+    .filter((image) => categoryId === undefined || image.categoryId === categoryId)
     .sort((a, b) => a.sortOrder - b.sortOrder);
   return visible.length ? (
     <div className="gallery">

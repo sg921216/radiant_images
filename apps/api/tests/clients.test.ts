@@ -1,3 +1,4 @@
+import { clientValidationCases } from '../../../e2e/fixtures/client-validation';
 import { env } from 'cloudflare:workers';
 import { beforeEach, expect, test } from 'vitest';
 import { createApp } from './helpers/app';
@@ -17,7 +18,7 @@ const client = {
   firstName: 'Avery',
   lastName: 'Example',
   email: 'avery@example.invalid',
-  shootType: 'family',
+  sessionTypeId: '01K00000000000000000000003',
   notes: 'Synthetic manual entry',
 };
 const call = (path: string, method = 'GET', body?: unknown, bindings: Env = env) =>
@@ -148,9 +149,34 @@ test.each([
   },
 );
 
+test.each(clientValidationCases)('client endpoints enforce %s', async (_, fields, accepted) => {
+  const created = await call('/admin/clients', 'POST', currentInput);
+  expect(created.status).toBe(201);
+  const { id } = await created.json<{ id: string }>();
+  const path = '/admin/clients/' + id;
+  const initial = await (await call(path)).json<{ sharingRevision: string }>();
+  const snapshot = async () =>
+    Promise.all([
+      env.DB.prepare('SELECT * FROM clients ORDER BY id')
+        .all()
+        .then((r) => r.results),
+      env.DB.prepare("SELECT id FROM audit_events WHERE outcome='ok' ORDER BY id")
+        .all()
+        .then((r) => r.results),
+    ]);
+  const before = await snapshot();
+  const input = { ...currentInput, ...fields };
+  expect((await call('/admin/clients', 'POST', input)).status).toBe(accepted ? 201 : 400);
+  expect(
+    (await call(path, 'PUT', { ...input, expectedRevision: initial.sharingRevision })).status,
+  ).toBe(accepted ? 200 : 400);
+  if (!accepted) expect(await snapshot()).toEqual(before);
+});
+
 test('older client editor retains its instructions after a newer full edit', async () => {
   const instance = createApi({ now, fetch });
-  const legacy = { ...client, phone: null, sessionDate: null };
+  const { sessionTypeId: _id, ...oldFields } = client;
+  const legacy = { ...oldFields, shootType: 'family', phone: null, sessionDate: null };
   // Use the deployed create shape on either schema to reach the old-tab scenario.
   const cols = (await env.DB.prepare('PRAGMA table_info(clients)').all<{ name: string }>()).results;
   const isLegacy = cols.some((c) => c.name === 'shoot_type');
@@ -201,7 +227,7 @@ async function existing() {
       .slice(0, 2)
       .map((id, index) =>
         env.DB.prepare(
-          "INSERT INTO clients (id,first_name,last_name,email,shoot_type) VALUES (?,'Synthetic',?,'synthetic@example.invalid','family')",
+          "INSERT INTO clients (id,first_name,last_name,email,session_type_id) VALUES (?,'Synthetic',?,'synthetic@example.invalid','01K00000000000000000000003')",
         ).bind(id, String(index)),
       ),
   );
@@ -211,7 +237,8 @@ test('manual client create/search/edit returns explicit empty activity and valid
   expect(response.status).toBe(201);
   const created = (await response.json()) as { id: string };
   const detail = await call(`/admin/clients/${created.id}`);
-  expect(await detail.json()).toMatchObject({
+  const record = await detail.json<{ sharingRevision: string }>();
+  expect(record).toMatchObject({
     ...client,
     phone: null,
     sessionDate: null,
@@ -226,6 +253,7 @@ test('manual client create/search/edit returns explicit empty activity and valid
       await call(`/admin/clients/${created.id}`, 'PUT', {
         ...client,
         notes: 'Updated manually',
+        expectedRevision: record.sharingRevision,
         phone: '+1 555 123 4567',
       })
     ).status,

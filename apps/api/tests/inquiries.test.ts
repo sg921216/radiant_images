@@ -8,7 +8,7 @@ const valid = {
   lastName: 'Example',
   email: 'avery@example.invalid',
   contactMethod: 'email',
-  shootType: 'family',
+  sessionTypeId: '01K00000000000000000000003',
   message: 'A synthetic family session',
   turnstileToken: 'synthetic',
 };

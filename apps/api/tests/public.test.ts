@@ -170,11 +170,11 @@ test('only published image variants can be read, never originals or recovery obj
   const app = createApp();
   expect((await app.request(`/images/${id}/full`, {}, env)).status).toBe(404);
   await env.DB.prepare(
-    "INSERT INTO gallery_images (id,tag,alt_text,sort_order,width,height,original_mime,original_bytes,original_width,original_height) VALUES (?,'family','A synthetic family portrait',0,1,1,'image/png',1,1,1)",
+    "INSERT INTO gallery_images (id,category_id,alt_text,sort_order,width,height,original_mime,original_bytes,original_width,original_height) VALUES (?,'01K00000000000000000000003','A synthetic family portrait',0,1,1,'image/png',1,1,1)",
   )
     .bind(id)
     .run();
-  const bootstrap = await app.request('/public/bootstrap', {}, env);
+  const bootstrap = await app.request('/public/001/bootstrap', {}, env);
   expect(bootstrap.status).toBe(200);
   const { gallery } = bootstrapSchema.parse(await bootstrap.json());
   const photo = gallery.find((entry) => entry.id === id);

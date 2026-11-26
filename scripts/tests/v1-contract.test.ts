@@ -1,3 +1,4 @@
+import { clientValidationCases } from '../../e2e/fixtures/client-validation';
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { parse } from 'yaml';
@@ -884,48 +885,29 @@ test.each(['session-share', 'session-details'])('%s declares the stale owner res
   expect(accepts(schema, { error: { ...error, shareUrl: 'unexpected' } })).toBe(false);
 });
 
-test.each([
-  ['international phone', { phone: '  +1 (555) 010-1234  ' }, true],
-  ['seven characters', { phone: '1234567' }, true],
-  ['twenty characters', { phone: '1'.repeat(20) }, true],
-  ['blank phone', { phone: '' }, true],
-  ['null phone', { phone: null }, true],
-  ['short phone', { phone: 'abc' }, false],
-  ['six digits', { phone: '123456' }, false],
-  ['twenty-one digits', { phone: '1'.repeat(21) }, false],
-  ['letters in phone', { phone: '123abcd' }, false],
-  ['whitespace-only phone', { phone: '   ' }, false],
-  ['unexpected property', { unexpected: true }, false],
-  ['blank first name', { firstName: '  ' }, false],
-  ['embedded newline', { lastName: 'Test\nName' }, false],
-  ['padded name at the limit', { firstName: ' ' + 'a'.repeat(80) + ' ' }, true],
-  ['overlong name', { lastName: 'a'.repeat(81) }, false],
-  ['padded email', { email: ' tester@example.invalid ' }, true],
-  ['malformed email', { email: 'a..b@example.invalid' }, false],
-  ['overlong email', { email: 'a'.repeat(240) + '@example.invalid' }, false],
-  ['empty date', { sessionDate: '' }, true],
-  ['impossible date', { sessionDate: '2026-02-30' }, false],
-  ['padded notes at the limit', { notes: ' ' + 'a'.repeat(4000) + ' ' }, true],
-] as const)('client create and update retain the shared rule for %s', (_, fields, expected) => {
-  const contact = {
-    firstName: 'Studio',
-    lastName: 'Tester',
-    email: 'tester@example.invalid',
-    ...fields,
-  };
-  expect(
-    shared.legacyClientInputSchema.safeParse({ ...contact, shootType: 'family' }).success,
-  ).toBe(expected);
-  const input = { ...contact, sessionTypeId: '0'.repeat(26) };
-  const create = '#/components/schemas/ClientInput';
-  const update = '#/components/schemas/ClientUpdateInput';
-  expect(accepts(create, input)).toBe(expected);
-  expect(accepts(update, { ...input, expectedRevision: 'a'.repeat(32) })).toBe(expected);
-  expect.soft(clientInputSchema.safeParse(input).success).toBe(expected);
-  expect
-    .soft(clientUpdateReader.safeParse({ ...input, expectedRevision: 'a'.repeat(32) }).success)
-    .toBe(expected);
-});
+test.each(clientValidationCases)(
+  'client create and update retain the shared rule for %s',
+  (_, fields, expected) => {
+    const contact = {
+      firstName: 'Studio',
+      lastName: 'Tester',
+      email: 'tester@example.invalid',
+      ...fields,
+    };
+    expect(
+      shared.legacyClientInputSchema.safeParse({ ...contact, shootType: 'family' }).success,
+    ).toBe(expected);
+    const input = { ...contact, sessionTypeId: '0'.repeat(26) };
+    const create = '#/components/schemas/ClientInput';
+    const update = '#/components/schemas/ClientUpdateInput';
+    expect(accepts(create, input)).toBe(expected);
+    expect(accepts(update, { ...input, expectedRevision: 'a'.repeat(32) })).toBe(expected);
+    expect.soft(clientInputSchema.safeParse(input).success).toBe(expected);
+    expect
+      .soft(clientUpdateReader.safeParse({ ...input, expectedRevision: 'a'.repeat(32) }).success)
+      .toBe(expected);
+  },
+);
 
 test('ordinary client edits carry the revision read with the draft', () => {
   const route = contract.paths['/admin/clients/{id}']!;

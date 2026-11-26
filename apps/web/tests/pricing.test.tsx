@@ -91,7 +91,7 @@ test('owner editor requires all shoot types and retains changes after publish fa
           { error: { code: 'internal_error', message: 'Publication failed.' } },
           { status: 500 },
         )
-      : Response.json(revision),
+      : Response.json(revision, { headers: { ETag: '"' + '1'.repeat(32) + '"' } }),
   );
   vi.stubGlobal('fetch', fetcher);
   render(<PricingEditor />);

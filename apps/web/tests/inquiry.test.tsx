@@ -11,6 +11,16 @@ vi.mock('@marsidev/react-turnstile', () => ({
     </button>
   ),
 }));
+const categories = [
+  {
+    id: '01K00000000000000000000003',
+    name: 'Family',
+    serviceKey: 'family' as const,
+    sortOrder: 0,
+    offerForInquiries: true,
+    showInPortfolio: true,
+  },
+];
 const config = {
   shootLocations: ['Studio'],
   referralSources: ['Business Card'],
@@ -23,7 +33,7 @@ async function fill() {
   await user.type(screen.getByLabelText('First name'), 'Avery');
   await user.type(screen.getByLabelText('Last name'), 'Example');
   await user.type(screen.getByLabelText('Email address'), 'avery@example.invalid');
-  await user.selectOptions(screen.getByLabelText('Shoot type'), 'family');
+  await user.selectOptions(screen.getByLabelText('Session type'), '01K00000000000000000000003');
   await user.click(screen.getByRole('button', { name: 'Solve test CAPTCHA' }));
   return user;
 }
@@ -32,7 +42,7 @@ test('unknown delivery preserves draft and remains blocked until an explicit own
     throw new Error('lost response');
   });
   vi.stubGlobal('fetch', fetcher);
-  render(<InquiryForm config={config} refresh={async () => {}} />);
+  render(<InquiryForm categories={categories} config={config} refresh={async () => {}} />);
   const user = await fill();
   await user.click(screen.getByRole('button', { name: 'Send inquiry' }));
   await screen.findByText(/may have been sent/i);
@@ -55,7 +65,7 @@ test('confirmed receipt finishes without another send; definite rejection retain
     ),
   );
   vi.stubGlobal('fetch', fetcher);
-  render(<InquiryForm config={config} refresh={async () => {}} />);
+  render(<InquiryForm categories={categories} config={config} refresh={async () => {}} />);
   const user = await fill();
   await user.click(screen.getByRole('button', { name: 'Send inquiry' }));
   await screen.findByText('Your inquiry was not sent.');
@@ -70,7 +80,7 @@ test('confirmed receipt finishes without another send; definite rejection retain
 test('validation focuses error summary, preserves draft, and does not dispatch', async () => {
   const fetcher = vi.fn();
   vi.stubGlobal('fetch', fetcher);
-  render(<InquiryForm config={config} refresh={async () => {}} />);
+  render(<InquiryForm categories={categories} config={config} refresh={async () => {}} />);
   const user = await fill();
   await user.selectOptions(screen.getByLabelText('Preferred contact method'), 'text');
   await user.click(screen.getByRole('button', { name: 'Send inquiry' }));
@@ -82,7 +92,7 @@ test('gallery filters, orders, reserves dimensions and replaces failed images ac
   const images = [
     {
       id: 'one',
-      tag: 'family' as const,
+      categoryId: '01K00000000000000000000003',
       altText: 'Synthetic family at a park',
       sortOrder: 2,
       width: 1200,
@@ -95,7 +105,7 @@ test('gallery filters, orders, reserves dimensions and replaces failed images ac
     },
     {
       id: 'two',
-      tag: 'newborn' as const,
+      categoryId: '01K00000000000000000000002',
       altText: 'Synthetic newborn portrait',
       sortOrder: 1,
       width: 800,
@@ -107,7 +117,7 @@ test('gallery filters, orders, reserves dimensions and replaces failed images ac
       },
     },
   ];
-  render(<Gallery images={images} tag="family" />);
+  render(<Gallery images={images} categoryId="01K00000000000000000000003" />);
   const picture = screen.getByRole('img', { name: images[0]!.altText });
   expect(picture).toHaveAttribute('width', '1200');
   expect(picture).toHaveAttribute('srcset');

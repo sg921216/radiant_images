@@ -24,7 +24,11 @@ export function ServicePage({ type }: { type: ShootType }) {
         <BookNow />
       </section>
       <section aria-label={`${title} portfolio`}>
-        <Gallery images={data?.gallery ?? []} tag={type} loading={!data} />
+        <Gallery
+          images={data?.gallery ?? []}
+          categoryId={data?.categories.find((c) => c.serviceKey === type)?.id ?? ''}
+          loading={!data}
+        />
       </section>
       <section className="how-it-works">
         <p className="eyebrow">A little preparation, lasting memories</p>

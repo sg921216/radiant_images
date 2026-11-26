@@ -11,11 +11,19 @@ export class APIError extends Error {
     super(message);
   }
 }
-export async function apiRequest<T>(
+type RequestOptions = {
+  method?: string;
+  body?: unknown;
+  auth?: boolean;
+  signal?: AbortSignal;
+  ifMatch?: string;
+};
+async function request<T>(
   path: string,
-  options: { method?: string; body?: unknown; auth?: boolean; signal?: AbortSignal } = {},
-): Promise<T> {
+  options: RequestOptions,
+): Promise<{ value: T; etag: string | null }> {
   const headers = new Headers();
+  if (options.ifMatch) headers.set('If-Match', options.ifMatch);
   if (options.auth) {
     const token = getToken();
     if (token) headers.set('Authorization', `Bearer ${token}`);
@@ -39,7 +47,8 @@ export async function apiRequest<T>(
     clearToken();
     window.dispatchEvent(new Event('owner-session-ended'));
   }
-  if (response.status === 204) return undefined as T;
+  const etag = response.headers.get('ETag');
+  if (response.status === 204) return { value: undefined as T, etag };
   const data = await response.json();
   if (!response.ok)
     throw new APIError(
@@ -49,5 +58,14 @@ export async function apiRequest<T>(
       data.error?.fields,
       data.error?.retryable,
     );
-  return data as T;
+  return { value: data as T, etag };
+}
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return (await request<T>(path, options)).value;
+}
+export async function editorRequest<T>(path: string, options: RequestOptions = {}) {
+  const { value, etag } = await request<T>(path, { ...options, auth: true });
+  if (!etag || !/^"[0-9a-f]{32}"$/.test(etag))
+    throw new Error('The current edit version could not be read. Reload the editor before saving.');
+  return { value, etag };
 }

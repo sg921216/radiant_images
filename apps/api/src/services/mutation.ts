@@ -4,13 +4,21 @@ export async function auditedMutation(
   db: D1Database,
   statements: D1PreparedStatement[],
   event: AuditEvent,
-  { requireLastChange = false }: { requireLastChange?: boolean } = {},
+  {
+    requireLastChange = false,
+    skipUnchanged = false,
+    after = [],
+  }: {
+    requireLastChange?: boolean;
+    skipUnchanged?: boolean;
+    after?: D1PreparedStatement[];
+  } = {},
 ) {
   // For a guarded update, record its actual outcome in the same transaction.
   const outcome = requireLastChange ? "CASE WHEN changes() > 0 THEN 'ok' ELSE 'error' END" : "'ok'";
   const entry = db
     .prepare(
-      `INSERT INTO audit_events (id,actor,action,outcome,request_id,entity_type,entity_id,detail) VALUES(?,?,?,${outcome},?,?,?,?)`,
+      `INSERT INTO audit_events (id,actor,action,outcome,request_id,entity_type,entity_id,detail) SELECT ?,?,?,${outcome},?,?,?,? ${skipUnchanged ? 'WHERE changes()>0' : ''}`,
     )
     .bind(
       ulid(),
@@ -22,8 +30,11 @@ export async function auditedMutation(
       JSON.stringify(sanitizedDetail(event.detail)),
     );
   try {
-    const results = await db.batch([...statements, entry]);
-    return !requireLastChange || (results[statements.length - 1]?.meta.changes ?? 0) > 0;
+    const results = await db.batch([...statements, entry, ...after]);
+    return (
+      !(requireLastChange || skipUnchanged) ||
+      (results[statements.length - 1]?.meta.changes ?? 0) > 0
+    );
   } catch (error) {
     try {
       await audit(db, { ...event, outcome: 'error', detail: { code: 'mutation_failed' } });
