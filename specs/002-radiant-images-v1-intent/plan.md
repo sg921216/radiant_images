@@ -308,7 +308,7 @@ Use the ordinary release lock, two-host block, drain and verified recovery captu
 | G3 · Renderer CPU and cost | [Renderer CPU and included usage](#renderer-cpu-and-included-usage). The first cohort runs at T050 and the usage projection at T068. |
 | A2 · Environment names | [Environments](#environments). Tasks use its names. |
 | C2 · Complexity | Complexity tracking lists each added operational component. |
-| U7 · T001 evidence | The Setup baseline and Build exposure inventory are in the acceptance record. |
+| U7 · T001 evidence | T001 will create `acceptance.md` and populate the Setup baseline and Build exposure inventory. |
 | D1, D2, A3, A4, I5 · Specification wording | QR-006b and QR-006c are the single statement of activation. Superseded answers are marked. FR-002d and FR-004 state the code alphabet and the rolling periods. |
 | A5 · Diagnostics on private journeys | The retained evidence is stated under delivery sequence and acceptance. T007 and T017 test and implement it. |
 | I4 · Checkpoint A tasks | T066 and T077 have their own section between the P1 and P2 stories. |

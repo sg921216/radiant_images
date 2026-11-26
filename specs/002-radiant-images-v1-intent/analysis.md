@@ -1,13 +1,8 @@
 # Specification analysis report
 
-**Feature 002 · 2026-11-26 · 1 iteration · DEFERRED_REMAINING**
+**Feature 002 · 2026-11-26 · CLEAN**
 
-Foundation work can proceed. Both open findings concern documentation. T070 needs the agreed search-indexing check, and the plan review needs to identify T001 as the future source of the setup evidence. A2 is closed in the specification and contract. The previous V1 contract run passed all 130 tests. Browser verification of the Home warning remains scheduled with the editor. [US4 acceptance scenario](./spec.md#L120) · [Findings log](./findings.fixed.md)
-
-| ID | Category | Analysis severity | Finding | Disposition |
-| --- | --- | --- | --- | --- |
-| U1 | Underspecification | Medium | T070 asks for “visibility.” A gallery hidden from the studio listing can still be eligible for search indexing. [T070](./tasks.md#L202) · [Owner’s five checks](./002-radiant-images-v1-intent.md#L449) | **Warning, deferred to a task edit.** T070 should record a result for each capability, including exclusion from search indexing. A failed or unverified capability holds launch under the recorded owner decision. |
-| I2 | Inconsistency | Low | The plan says the setup baseline and build exposure inventory are in the acceptance record. The feature’s `acceptance.md` is absent, and T001 is open and explicitly creates it. [Plan review entry](./plan.md#L311) · [T001](./tasks.md#L11) | **Info, deferred to a plan edit.** Describe T001 as the future producer of both records. Evidence collection remains part of T001. |
+The two remaining documentation findings are closed. T070 names all five Pixieset checks and requires a result for each before launch. The plan identifies T001 as the task that will create the acceptance record. Both tasks are open. [T070](./tasks.md#L202) · [Plan review entry](./plan.md#L311) · [Findings log](./findings.fixed.md)
 
 ## Coverage
 
@@ -52,5 +47,4 @@ Coverage here counts a task that specifies the work or its verification. Accepta
 ## Next actions
 
 1. At T052 and T054, exercise the rejected Home save through the owner endpoint and editor. Verify the warning, retained draft, previous public copy and successful retry with valid text.
-2. Before the launch review, update T070 to read “Verify gallery passwords, download controls, favorites, gallery expiry and exclusion from search indexing on the studio’s Pixieset plan. Record a result for each. Any failed or unverified capability holds launch.”
-3. Update the plan review entry to read “T001 will create the acceptance record and populate the setup baseline and build exposure inventory.”
+2. At T070, verify all five Pixieset capabilities and record each outcome in the acceptance record created by T001.

@@ -2,7 +2,11 @@
 
 **Radiant Images V1 · 2026-11-26 · `speckit-fix-findings`**
 
-## Current run — two documentation findings
+## Approved documentation edits · U1 and I2 resolved
+
+T070 now names all five Pixieset capabilities, including exclusion from search indexing. It requires an individual result for each and holds launch if any capability fails or remains unverified. The plan now states that T001 will create `acceptance.md` and populate the Setup baseline and Build exposure inventory. Both tasks remain open for evidence collection. The two wording corrections close the remaining findings. [T070](./tasks.md#L202) · [T001](./tasks.md#L11) · [Plan review entry](./plan.md#L311)
+
+## Earlier run — two documentation findings
 
 | Iterations | Resolved this run | Deferred | Final status |
 | --- | --- | --- | --- |
@@ -12,6 +16,8 @@
 - **I2 · Info.** T001 is open and the feature acceptance file is absent. The plan’s review entry describes the baseline and exposure inventory as already recorded. The correction belongs in `plan.md`. [Review entry](./plan.md#L311) · [T001](./tasks.md#L11)
 
 The skill limits fixes to implementation code. Reanalysis confirmed both findings and matched all 26 requirements to task IDs. This iteration updated the two reports. [Analysis](./analysis.md)
+
+**Rerun at `695285d` on 2026-11-26.** One iteration, zero resolved, two deferred (`DEFERRED_REMAINING`). U1 still requires the agreed search-indexing wording in T070. I2 still requires future tense in the plan because T001 is open and the acceptance file is absent. No implementation change was applicable. The recheck confirmed all 26 requirement mappings. [Analysis](./analysis.md)
 
 ## Owner clarification — Home introduction required
 
