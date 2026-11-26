@@ -3,6 +3,7 @@ import { publicRoutes } from './routes/public';
 import { imageRoutes } from './routes/images';
 import { inquiryRoutes } from './routes/inquiries';
 import { contentRoutes } from './routes/admin/content';
+import { isCategorySave, categoryRoutes } from './routes/admin/categories';
 import { pricingRoutes } from './routes/admin/pricing';
 import { galleryRoutes } from './routes/admin/gallery';
 import { bannerRoutes } from './routes/admin/banners';
@@ -27,7 +28,7 @@ import { ApiFault } from './middleware/validate';
 import { rateLimit } from './middleware/rateLimit';
 import { productionRuntime, type Runtime } from './services/runtime';
 import { audit, fallbackAudit } from './services/audit';
-import { PublicationRefusal } from './services/publication';
+import { publicationActions, PublicationRefusal } from './services/publication';
 import { restoreStatus } from './services/backup';
 import { scheduled } from './scheduled';
 import { authenticate } from './services/session';
@@ -57,11 +58,21 @@ export function createApp(
       "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
     );
     c.header('Strict-Transport-Security', 'max-age=31536000');
-    if (await restoreStatus(c.env))
+    if (await restoreStatus(c.env)) {
+      if (isCategorySave(c.req.method, c.req.path))
+        fallbackAudit(
+          {
+            action: publicationActions.categories,
+            outcome: 'error',
+            requestId: c.get('requestId'),
+          },
+          'maintenance',
+        );
       return c.json(
         { error: { code: 'maintenance', message: 'The website is temporarily unavailable.' } },
         503,
       );
+    }
     await next();
   });
   app.use(
@@ -161,24 +172,24 @@ export function createApp(
       if (c.req.header('Origin') === c.env.WEB_ORIGIN)
         c.header('Access-Control-Expose-Headers', 'ETag, Retry-After');
     }
-    if (error instanceof PublicationRefusal) {
-      const action =
-        error.section === 'pricing'
-          ? 'pricing.published'
-          : error.section === 'faq'
-            ? 'content.faq_saved'
-            : 'content.page_saved';
+    const section =
+      error instanceof PublicationRefusal
+        ? error.section
+        : isCategorySave(c.req.method, c.req.path)
+          ? 'categories'
+          : undefined;
+    if (section) {
       const event = {
-        actor: c.get('owner').email,
-        action,
+        actor: c.get('owner')?.email ?? 'system',
+        action: publicationActions[section],
         outcome: 'error' as const,
         requestId: c.get('requestId'),
-        detail: { code: error.code },
+        detail: { code: error instanceof ApiFault ? error.code : 'mutation_failed' },
       };
       try {
         await audit(c.env.DB, event);
       } catch {
-        fallbackAudit(event, error.code);
+        fallbackAudit(event, event.detail.code);
       }
     }
     if (error instanceof ApiFault)
@@ -193,10 +204,11 @@ export function createApp(
         },
         error.status,
       );
-    fallbackAudit(
-      { action: 'request.failed', outcome: 'error', requestId: c.get('requestId') },
-      'internal_error',
-    );
+    if (!section)
+      fallbackAudit(
+        { action: 'request.failed', outcome: 'error', requestId: c.get('requestId') },
+        'internal_error',
+      );
     return c.json(
       {
         error: { code: 'internal_error', message: 'Something went wrong. Please try again later.' },
@@ -224,6 +236,7 @@ export function createApp(
   app.route('/images', imageRoutes);
   app.route('/inquiries', inquiryRoutes(runtime));
   app.route('/admin', contentRoutes(runtime));
+  app.route('/admin/categories', categoryRoutes);
   app.route('/admin/pricing', pricingRoutes(runtime));
   app.route('/admin/gallery', galleryRoutes(runtime));
   app.route('/admin/banners', bannerRoutes(runtime));

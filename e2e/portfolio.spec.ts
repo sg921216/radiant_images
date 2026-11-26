@@ -168,6 +168,39 @@ test('a warm edit changes the script-free publication and the original open Home
   expect(body.includes('A newly published introduction.')).toBe(true);
 });
 
+test('an open Portfolio updates its description and business data on the next scheduled refresh', async ({
+  page,
+  request,
+}) => {
+  await change(request, 'seed');
+  await page.clock.install();
+  await page.goto('/portfolio?category=' + discoveryTypes.school);
+  await expect(page.locator('button[aria-controls="main-navigation"]')).toBeEnabled();
+  const meta = page.locator('meta[name=description]');
+  const business = page.locator('script[type="application/ld+json"]');
+  await expect(meta).toHaveAttribute('content', discoveryDescription);
+  expect(JSON.parse((await business.textContent())!).sameAs).toEqual([
+    'https://social.example.invalid/studio',
+  ]);
+  const violations: string[] = [];
+  page.on('console', (message) => {
+    if (/content security policy|securitypolicyviolation/i.test(message.text()))
+      violations.push(message.text());
+  });
+  const beforeCommit = await page.evaluate(() => Date.now());
+  await change(request, 'edit');
+  await page.clock.fastForward(25_000);
+  await expect(meta).toHaveAttribute('content', /newly published/);
+  await expect(business).toHaveCount(1);
+  expect(JSON.parse((await business.textContent())!).sameAs).toBeUndefined();
+  await expect(page.getByRole('link', { name: 'Studio profile' })).toHaveCount(0);
+  const raw = await request.get('/portfolio/index.html?category=' + discoveryTypes.school);
+  expect(raw.status()).toBe(200);
+  expect(await raw.text()).toContain(await meta.getAttribute('content'));
+  expect((await page.evaluate(() => Date.now())) - beforeCommit).toBeLessThanOrEqual(60_000);
+  expect(violations).toEqual([]);
+});
+
 test('independent Home, Portfolio and Contact windows expire a withdrawn publication and preserve the inquiry draft', async ({
   browser,
   request,

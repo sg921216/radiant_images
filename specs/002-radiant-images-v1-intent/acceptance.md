@@ -547,4 +547,24 @@ Separate Home, Portfolio and Contact windows verified quotation and portrait rem
 
 The local Worker tests exercised a configured API origin and a private candidate API binding. Each performed one credential-free public read. Invalid publications produced a recovery document. Across all eight routes, stalled headers and stalled bodies were cancelled at 2,000 ms on the controlled clock. By 2,500 ms GET supplied a keyboard-accessible retry and studio address, HEAD supplied an empty body, and both returned 503 with no-store and a two-second retry interval. The next healthy request returned 200. The local private gateway also served the updated script-free Home after quotation removal, and the generated rehearsal web Worker rendered a seeded Home from its paired API binding.
 
+On each of the five browser projects, an already-open filtered Portfolio updated its description, structured data and footer on the next 25-second refresh. A fresh script-free GET returned the same new description within the 60-second budget. The archived 001 Contact form also passed on all five projects using its own Worker, asset routing and build scripts against the current API. The two-stack isolation run verified independent publications after peer reset and shutdown. A further 31 desktop Chromium checks passed across pricing, print, PDF, navigation, accessibility, banner scheduling, gallery editing and inquiries.
+
 T050's private deployment still requires T066 and T077. Its artifact digests, runtime version IDs, gateway observations and ten provider CPU samples remain outstanding.
+
+`pnpm check` passed formatting, lint, type checking, 888 tests and the build. The default suite skips one opt-in private diagnostic. The accessibility suite also passed on Chromium desktop and mobile after adding Portfolio to its eight-page navigation and keyboard checks.
+
+### T051 and the category portion of T055 · Local owner editing, November 26
+
+Before implementing the category writer, the seeded Worker contract suite passed the existing read of the three fixed services and failed 19 cases. Sixteen reached an undeclared 404 on the authorized category PUT. The three session-denial cases returned the expected 401 or 403, but recorded zero correlated category failures. The separate Chromium check loaded Family and its pricing with scripts disabled, signed the owner into a separate context and read the category list with its edit tag. Its rename PUT also returned 404. The remaining editor baselines belong to T052–T055.
+
+The closure test then observed a 503 with no sanitized category diagnostic. The six inherited pricing, FAQ and page writers returned 412 for a weak tag. T052 requires HTTP 400 for unsupported syntax and reserves 412 for a well-formed stale revision.
+
+### T057 · Local category publication
+
+The focused suite passed all 64 shared-schema and Worker tests, including 25 category API cases. Two owner saves with the same revision produced one winner. A stale retry preserved the winning list. A category with both a published portrait and a client retained both assignments through each flag change and re-offer. Removing it returned 409 with both dependencies. A forced write failure and a forced success-audit failure each rolled back the rows and revision. During recovery closure a denied write produced one redacted diagnostic without writing an audit to the closed database.
+
+All five Playwright projects passed the fixed-service rename through the real owner API. A separate visitor with scripts disabled saw the new Portfolio label, followed it to the original Family pricing URL and saw the original Family heading and package text.
+
+Reproduce with `pnpm exec vitest run apps/api/tests/categories.test.ts apps/api/tests/content.test.ts apps/api/tests/pricing.test.ts packages/shared/tests/categories.test.ts` and `pnpm exec playwright test e2e/site-content.spec.ts`.
+
+`pnpm check` passed formatting, lint, type checking, 919 tests and the build. One opt-in diagnostic was skipped. Another focused run passed all 164 public API, category and V1 contract cases after the input and published schemas began sharing the same uniqueness check.

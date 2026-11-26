@@ -26,6 +26,40 @@ function editedSection(data: PublicBootstrap, section: Section, marker: string) 
   if (section === 'faq') return data.faq.map((f) => ({ ...f, answer: marker }));
   return { ...data.pages.find((p) => p.page === section)!, introMd: marker };
 }
+test.each(editorialSections)(
+  '%s rejects unsupported edit tag syntax with a 400 and one sanitized outcome',
+  async (section) => {
+    const owner = await ownerHeaders(env);
+    const instance = createApi({ now, fetch });
+    const path = editPath(section);
+    const before = await instance.request(path, { headers: owner }, env);
+    const previousTag = before.headers.get('ETag');
+    const body = await before.json();
+    const reply = await instance.request(
+      path,
+      {
+        method: 'PUT',
+        headers: { ...owner, 'If-Match': 'W/' + previousTag },
+        body: JSON.stringify(
+          editedSection(await publication(), section, 'Unpublished draft marker'),
+        ),
+      },
+      env,
+    );
+    expect(reply.status).toBe(400);
+    const after = await instance.request(path, { headers: owner }, env);
+    expect(after.headers.get('ETag')).toBe(previousTag);
+    expect(await after.json()).toEqual(body);
+    const events = await env.DB.prepare(
+      'SELECT action,outcome,detail FROM audit_events WHERE request_id=?',
+    )
+      .bind(reply.headers.get('X-Request-Id'))
+      .all();
+    expect(events.results).toHaveLength(1);
+    expect(events.results[0]?.outcome).toBe('error');
+    expect(JSON.stringify(events.results)).not.toContain('Unpublished draft marker');
+  },
+);
 test.each(
   editorialSections.flatMap((section) =>
     ([412, 428] as const).map((status) => ({ section, status })),

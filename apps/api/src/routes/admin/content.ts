@@ -3,9 +3,13 @@ import { pageEditSchema, faqEditSchema, pageSchema, faqSchema } from '@radiant/s
 import type { AppEnv } from '../../env';
 import type { Runtime } from '../../services/runtime';
 import { validate, jsonBody, ApiFault } from '../../middleware/validate';
-import { readPublication, publishSection, reviewedTag } from '../../services/publication';
+import {
+  PublicationRefusal,
+  readPublication,
+  publishSection,
+  reviewedTag,
+} from '../../services/publication';
 import { audit, fallbackAudit } from '../../services/audit';
-import { ownerCategories } from '../../services/categories';
 function copyPage(key: string) {
   const result = pageSchema.shape.page.safeParse(key);
   if (!result.success)
@@ -16,15 +20,10 @@ function copyPage(key: string) {
 }
 export function contentRoutes(runtime: Runtime) {
   const app = new Hono<AppEnv>();
-  app.get('/categories', async (c) => {
-    const { categories, revision } = await ownerCategories(c.env.DB);
-    c.header('ETag', `"${revision}"`);
-    return c.json(categories);
-  });
   for (const path of ['/pages/:page', '/faq'])
     app.use(path, async (c, next) => {
       await next();
-      if (c.res.status === 400) {
+      if (c.res.status === 400 && !(c.error instanceof PublicationRefusal)) {
         const event = {
           actor: c.get('owner').email,
           action: 'content.validation',

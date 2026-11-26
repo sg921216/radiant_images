@@ -1,14 +1,14 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from './fixtures';
 import { signInOwner, apiOrigin } from './providers';
-const publicRoutes = ['/', '/maternity', '/newborn', '/family', '/about', '/faq', '/contact'];
+import { marketingPaths } from './marketing-routes';
 test.use({ screenshot: 'off', trace: 'off' });
 test('public and owner routes pass automated WCAG checks and keyboard navigation', async ({
   page,
   request,
 }) => {
   test.setTimeout(120000);
-  for (const path of publicRoutes) {
+  for (const path of marketingPaths) {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     if (path === '/contact')

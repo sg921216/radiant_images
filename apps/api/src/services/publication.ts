@@ -3,24 +3,35 @@ import type { AuditEvent } from './audit';
 import { auditedMutation } from './mutation';
 
 export type CopyPage = 'about' | 'maternity' | 'newborn' | 'family';
-type Section = 'pricing' | 'faq' | CopyPage;
+type Section = 'pricing' | 'faq' | 'categories' | CopyPage;
+export const publicationActions: Record<Section, string> = {
+  pricing: 'pricing.published',
+  faq: 'content.faq_saved',
+  categories: 'content.categories_saved',
+  about: 'content.page_saved',
+  maternity: 'content.page_saved',
+  newborn: 'content.page_saved',
+  family: 'content.page_saved',
+};
+const refusals = {
+  400: ['validation_failed', 'Supply a single strong edit tag.'],
+  412: ['stale_edit', 'This section has changed. Review the latest publication before saving.'],
+  428: [
+    'edit_version_required',
+    'Keep this draft open. Open the current editor in a new tab, review the published section and save the edits you want to apply.',
+  ],
+} as const;
 export class PublicationRefusal extends ApiFault {
   constructor(
     public section: Section,
-    missing: boolean,
+    status: keyof typeof refusals,
   ) {
-    super(
-      missing ? 428 : 412,
-      missing ? 'edit_version_required' : 'stale_edit',
-      missing
-        ? 'Keep this draft open. Open the current editor in a new tab, review the published section and save the edits you want to apply.'
-        : 'This section has changed. Review the latest publication before saving.',
-    );
+    super(status, refusals[status][0], refusals[status][1]);
   }
 }
 export function reviewedTag(section: Section, header: string | undefined) {
-  if (!header || !/^"[0-9a-f]{32}"$/.test(header))
-    throw new PublicationRefusal(section, header === undefined);
+  if (header === undefined) throw new PublicationRefusal(section, 428);
+  if (!/^"[0-9a-f]{32}"$/.test(header)) throw new PublicationRefusal(section, 400);
   return header.slice(1, -1);
 }
 export async function readPublication(
@@ -58,6 +69,6 @@ export async function publishSection(
     event,
     { skipUnchanged: true, after: changes(guard) },
   );
-  if (!accepted) throw new PublicationRefusal(section, false);
+  if (!accepted) throw new PublicationRefusal(section, 412);
   return `"${next}"`;
 }

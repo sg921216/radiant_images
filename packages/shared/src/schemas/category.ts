@@ -27,24 +27,35 @@ export const categorySchema = categoryInputSchema
   );
 export type Category = z.infer<typeof categorySchema>;
 
-function distinct(rows: z.output<typeof categoryInputSchema>[]) {
-  return (
-    new Set(rows.map((row) => row.id)).size === rows.length &&
-    new Set(rows.map((row) => row.sortOrder)).size === rows.length &&
-    new Set(rows.map((row) => row.name.toLowerCase())).size === rows.length
-  );
+function distinctCategories(rows: z.output<typeof categoryInputSchema>[], ctx: z.RefinementCtx) {
+  for (const field of ['id', 'name', 'sortOrder'] as const) {
+    const used = new Set<string | number>();
+    rows.forEach((row, i) => {
+      const value = field === 'name' ? row.name.toLowerCase() : row[field];
+      if (used.has(value))
+        ctx.addIssue({
+          code: 'custom',
+          path: [i, field],
+          message: {
+            id: 'Each category needs a distinct ID.',
+            name: 'Use a different category name.',
+            sortOrder: 'Use a different position.',
+          }[field],
+        });
+      used.add(value);
+    });
+  }
 }
-const duplicateMessage = 'Each category needs a distinct ID, name and position.';
 export const categoryListInputSchema = z
   .array(categoryInputSchema)
   .min(3)
   .max(20)
-  .refine(distinct, duplicateMessage);
+  .superRefine(distinctCategories);
 export const categoryListSchema = z
   .array(categorySchema)
   .min(3)
   .max(20)
-  .refine(distinct, duplicateMessage)
+  .superRefine(distinctCategories)
   .refine(
     (rows) => SHOOT_TYPES.every((key) => rows.filter((row) => row.serviceKey === key).length === 1),
     'Include each studio service exactly once.',
