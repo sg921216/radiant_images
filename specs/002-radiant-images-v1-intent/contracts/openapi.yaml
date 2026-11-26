@@ -2710,7 +2710,7 @@ paths:
       tags: [client-session]
       summary: Open or reload a session summary
       description: Opening the page never sends mail. A malformed or altered token receives the identical
-        404 as an unknown link. Check the release switch, active share and verification address on every
+        404 as an unknown link. A remembered grant expires exactly 30 days after verification, including time spent suspended. Check the release switch, active share and verification address on every
         load. Missing, expired, invalid or different-link grants on a live link return verification_required.
         A single authorized snapshot binds the matching unexpired grant and active share to the four returned fields. Limit 30 views per network
         address per 10 minutes.
@@ -2793,7 +2793,7 @@ paths:
       operationId: verifyClientSessionCode
       tags: [client-session]
       summary: Redeem the latest code for this link
-      description: Accept one code exactly once within 15 minutes. Require the same active link and
+      description: Accept the latest unused code only before its original 15-minute deadline. Suspension prevents redemption and leaves that deadline intact. Require the same active link and
         current bound address. Consume the code, issue the grant and read the authorized summary in one transaction. Count wrong attempts for this link strictly newer
         than ten minutes ago. With ten counted, return 429 even for a correct code. Retry-After gives
         whole seconds rounded up until the oldest counted attempt ages out. Refused attempts during
