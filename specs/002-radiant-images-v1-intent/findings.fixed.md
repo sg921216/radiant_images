@@ -2,7 +2,36 @@
 
 **Radiant Images V1 · 2026-11-26 · `speckit-fix-findings`**
 
-## Current run — recheck of the three deferred findings
+## Current run — two documentation findings
+
+| Iterations | Resolved this run | Deferred | Final status |
+| --- | --- | --- | --- |
+| 1 | 0 | 2 | DEFERRED_REMAINING |
+
+- **U1 · Warning.** T070 still calls the fifth Pixieset check “visibility.” The owner requires exclusion from search indexing and an individual result for all five checks. The correction belongs in `tasks.md`. [T070](./tasks.md#L202) · [Owner’s checklist](./002-radiant-images-v1-intent.md#L449)
+- **I2 · Info.** T001 is open and the feature acceptance file is absent. The plan’s review entry describes the baseline and exposure inventory as already recorded. The correction belongs in `plan.md`. [Review entry](./plan.md#L311) · [T001](./tasks.md#L11)
+
+The skill limits fixes to implementation code. Reanalysis confirmed both findings and matched all 26 requirements to task IDs. This iteration updated the two reports. [Analysis](./analysis.md)
+
+## Owner clarification — Home introduction required
+
+**A2 resolved in the specification and contract.** Rebekah requires an introduction before publishing Home. A blank or whitespace-only draft triggers a warning toast on Save. The draft stays editable and visitors continue seeing the last published introduction. T052 and T054 cover the API refusal and the owner correcting the draft. T061 delivers the editor warning. U1 and I2 remain open. [Owner scenario](./spec.md#L120) · [Home contract](./contracts/openapi.yaml#L1173)
+
+The focused contract run (`pnpm exec vitest run scripts/tests/v1-contract.test.ts -t 'saving Home requires|legacy and V1 bootstrap routes'`) initially failed both cases because the owner request and published bootstrap accepted an empty introduction. After the schema change, `pnpm exec vitest run scripts/tests/v1-contract.test.ts --reporter=dot` passed all 130 tests. Browser acceptance remains due with the planned editor.
+
+## Earlier run — V1 contract suite and deferred findings
+
+| Iterations | Resolved | Deferred | Final status |
+| --- | --- | --- | --- |
+| 1 | 0 | 3 (2 warnings, 1 informational) | DEFERRED_REMAINING |
+
+- **A2 · Warning · Deferred — requires human decision.** The contract permits an empty Home introduction. The visitor scenario still expects an introduction. The owner’s choice determines the acceptance case for the editor save and subsequent Home load. [Visitor scenario](./spec.md#L102) · [Home contract](./contracts/openapi.yaml#L1173)
+- **U1 · Warning · Deferred to a task edit.** T070 uses “visibility” for the fifth Pixieset check. The recorded owner decision specifically requires exclusion from search indexing. The correction belongs in the protected task list. [T070](./tasks.md#L202)
+- **I2 · Info · Deferred to a plan edit.** The plan describes existing setup evidence. T001 is open and will create the feature acceptance record. The correction belongs in the protected plan. [Plan review](./plan.md#L311) · [T001](./tasks.md#L11)
+
+Ran `pnpm exec vitest run scripts/tests/v1-contract.test.ts --reporter=dot`. All 129 tests passed. The reanalysis matched all 26 requirements to existing task IDs. This iteration updated the reports and applied zero implementation fixes. [Analysis](./analysis.md)
+
+## Earlier run — recheck of the three deferred findings
 
 | Iterations | Resolved | Deferred | Final status |
 | --- | --- | --- | --- |

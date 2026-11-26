@@ -267,7 +267,7 @@ test('legacy and V1 bootstrap routes validate gallery shapes and derivative URLs
       showInPortfolio: true,
       offerForInquiries: true,
     })),
-    home: { heroImageId: null, homeIntroMd: '', serviceArea: 'Connecticut' },
+    home: { heroImageId: null, homeIntroMd: 'Welcome to the studio.', serviceArea: 'Connecticut' },
     testimonials: [],
     socialLinks: [],
     pageDescriptions: Object.fromEntries(pages.map((page) => [page, ''])),
@@ -279,6 +279,9 @@ test('legacy and V1 bootstrap routes validate gallery shapes and derivative URLs
     expect(accepts(path, response)).toBe(true);
     expect(accepts(path, { ...response, gallery: [] })).toBe(true);
   }
+  expect(
+    accepts(current, { ...currentSnapshot, home: { ...currentSnapshot.home, homeIntroMd: '' } }),
+  ).toBe(false);
   for (const [path, response, sample] of [
     [legacy, legacySnapshot, legacyPhoto],
     [current, currentSnapshot, currentSnapshot.gallery[0]!],
@@ -1011,4 +1014,17 @@ test('the contract validates the strong ETag on an owner FAQ response', async ()
   await check(tag);
   await expect(check()).rejects.toThrow(/Missing contract header: ETag/);
   await expect(check('W/' + tag)).rejects.toThrow(/Invalid contract header: ETag/);
+});
+
+test('saving Home requires a nonblank introduction within the 1,200-character limit', () => {
+  const request = '#/paths/~1admin~1home/put/requestBody/content/application~1json/schema';
+  const acceptsIntro = (homeIntroMd: string) =>
+    accepts(request, { heroImageId: null, serviceArea: 'Connecticut', homeIntroMd });
+
+  for (const valid of ['A', 'First paragraph.\n\n**Second paragraph.**', 'a'.repeat(1200)]) {
+    expect(acceptsIntro(valid)).toBe(true);
+  }
+  for (const invalid of ['', ' \t\n\u00a0', 'a'.repeat(1201)]) {
+    expect(acceptsIntro(invalid)).toBe(false);
+  }
 });

@@ -2,12 +2,11 @@
 
 **Feature 002 · 2026-11-26 · 1 iteration · DEFERRED_REMAINING**
 
-Foundation work can proceed. The reanalysis confirmed two warnings and one informational correction. Rebekah has already specified the five Pixieset launch checks. The remaining product decision is what visitors see after she clears the Home introduction. [Findings log](./findings.fixed.md)
+Foundation work can proceed. Both open findings concern documentation. T070 needs the agreed search-indexing check, and the plan review needs to identify T001 as the future source of the setup evidence. A2 is closed in the specification and contract. The previous V1 contract run passed all 130 tests. Browser verification of the Home warning remains scheduled with the editor. [US4 acceptance scenario](./spec.md#L120) · [Findings log](./findings.fixed.md)
 
 | ID | Category | Analysis severity | Finding | Disposition |
 | --- | --- | --- | --- | --- |
 | U1 | Underspecification | Medium | T070 asks for “visibility.” A gallery hidden from the studio listing can still be eligible for search indexing. [T070](./tasks.md#L202) · [Owner’s five checks](./002-radiant-images-v1-intent.md#L449) | **Warning, deferred to a task edit.** T070 should record a result for each capability, including exclusion from search indexing. A failed or unverified capability holds launch under the recorded owner decision. |
-| A2 | Ambiguity | Medium | US3 expects a visible Home introduction. FR-013 caps its length at 1,200 characters. The V1 bootstrap contract test passes with `homeIntroMd` empty. The current Home component renders fixed introductory copy. [US3](./spec.md#L102) · [FR-013](./spec.md#L171) · [Contract fixture](../../scripts/tests/v1-contract.test.ts#L270) · [Home component](../../apps/web/app/components/HomeIntro.tsx#L13) | **Warning, deferred — requires human decision.** Specify the visitor-visible result of clearing the field, then test the owner save and subsequent Home load against that result. |
 | I2 | Inconsistency | Low | The plan says the setup baseline and build exposure inventory are in the acceptance record. The feature’s `acceptance.md` is absent, and T001 is open and explicitly creates it. [Plan review entry](./plan.md#L311) · [T001](./tasks.md#L11) | **Info, deferred to a plan edit.** Describe T001 as the future producer of both records. Evidence collection remains part of T001. |
 
 ## Coverage
@@ -47,11 +46,11 @@ Coverage here counts a task that specifies the work or its verification. Accepta
 
 - All 26 top-level requirements have task coverage (14 functional, six quality and six success criteria). The four compound requirements include 25 lettered clauses.
 - The task inventory contains 80 top-level tasks and 34 lettered release subtasks. Setup, evidence, migration, testing and release tasks support the relevant story or an explicit constitution gate.
-- Planned coverage is 26/26 (100%). All 80 top-level task boxes are open. The review found one ambiguity, zero duplicate requirements, zero critical issues and zero unmapped tasks.
+- Planned coverage is 26/26 (100%). All 80 top-level task boxes are open. The owner decision closes the remaining ambiguity. The review found zero duplicate requirements, zero critical issues and zero unmapped tasks.
 - The plan addresses Principles I–VII. Foundation, full-stack, privacy, accessibility and operational evidence gates remain open as recorded in the plan. No new conflict requiring a constitution amendment was identified.
 
 ## Next actions
 
-1. Before T046 and T056, settle the empty-introduction behavior. Restoring the approved release copy would preserve the visible introduction. Record the owner’s decision and verify the result after saving and reloading Home.
+1. At T052 and T054, exercise the rejected Home save through the owner endpoint and editor. Verify the warning, retained draft, previous public copy and successful retry with valid text.
 2. Before the launch review, update T070 to read “Verify gallery passwords, download controls, favorites, gallery expiry and exclusion from search indexing on the studio’s Pixieset plan. Record a result for each. Any failed or unverified capability holds launch.”
 3. Update the plan review entry to read “T001 will create the acceptance record and populate the setup baseline and build exposure inventory.”
