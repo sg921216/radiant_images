@@ -1,16 +1,14 @@
 # Specification analysis report
 
-**Feature 002 · 2026-11-26 · DEFERRED_REMAINING**
+**Feature 002 · 2026-11-26 · Planning findings resolved**
 
-All 26 top-level requirements have planned task coverage. Three findings from the current review remain open. The earlier Pixieset and setup-record corrections are closed. The findings log distinguishes those earlier IDs from the IDs below. [Findings log](./findings.fixed.md)
+All 26 top-level requirements have planned task coverage. The owner selected the existing cutover closure for U1 and approved both missing test cases. Runtime evidence will be recorded as the owning tasks run. [Acceptance record](./acceptance.md)
 
-## Open findings
-
-| ID | Category | Severity | Finding | Recommended change |
-| --- | --- | --- | --- | --- |
-| U1 | Underspecification | High | The 001 duplicate key uses normalized email and message. V1 includes applicable session answers. The cutover procedure handles an old form posting to V1 but leaves open how an accepted 001 inquiry remains protected when its equivalent is submitted from the new form within 120 seconds. [001 key](../../apps/api/src/services/inquiry.ts#L15) · [FR-006–007](./spec.md#L162) · [Cutover](./plan.md#L222) | Choose a transition before T039. V1 can check the old key until its original expiry, which retains the broader 001 matching rule for those claims. Alternatively, the operator can keep inquiry admission closed until the last 001 claim expires. Rehearse the selected behavior with an accepted 001 send and an equivalent V1 form submission on opposite sides of cutover. |
-| G1 | Test coverage | Medium | T034–T035 compare equivalent normalized answers. Their specified duplicate checks can pass when the fingerprint ignores a meaningful change to a visible timeframe. [T034–T035](./tasks.md#L91) | Within 120 seconds, submit two valid V1 requests with the same email and message and fresh challenges. Change only the business field `preferredTimeframe` from “early March” to “late March”. Require two 202 responses and two controlled-mail dispatches carrying the respective answers. On an independent fixture, retain the blank-versus-omitted control with one dispatch and a duplicate refusal. |
-| G2 | Test coverage | Medium | The receipt contract requires elapsed time in the inclusive interval from zero to 300 seconds. T079 names the upper boundary and a late arrival. It leaves a pre-submission arrival untested. [Observation contract](./contracts/README.md#L98) · [T079](./tasks.md#L203) | For each trial kind, finish a valid ten-case controlled cohort with one matching receipt dated one millisecond before its request started. Require zero qualifying exports. Repeat on a fresh cohort with arrival exactly at request start and require one qualifying export. All other observations meet the contract in both runs. |
+| Finding | Approved disposition | Verification tasks |
+| --- | --- | --- |
+| U1 | Drain legacy inquiry submissions and hold V1 admission until the last 001 duplicate claim expires. Preserve its absolute deadline across restart. [Cutover plan](./plan.md#coordinated-cutover) | T063g, T065g, T076g |
+| G1 | Verify two distinct timeframes reach the mailbox within the duplicate window. Preserve the one-dispatch control for equivalent inputs. | [T035](./tasks.md#L92) |
+| G2 | For each trial kind, a receipt one millisecond before request start disqualifies the cohort. A receipt exactly at start can qualify it. | [T079](./tasks.md#L203) |
 
 ## Verification
 
@@ -53,10 +51,9 @@ Coverage here counts a task that specifies the work or its verification. Accepta
 
 - All 26 top-level requirements have task coverage (14 functional, six quality and six success criteria). The four compound requirements include 25 lettered clauses.
 - The task inventory contains 80 top-level tasks and 34 lettered release subtasks. Setup, evidence, migration, testing and release tasks support the relevant story or an explicit constitution gate.
-- Planned coverage is 26/26 (100%). All 80 top-level tasks and 34 lettered subtasks are open. The review identified one underspecified cutover rule and two test coverage gaps, with zero ambiguous requirements, duplicate requirements, critical issues or unmapped tasks.
+- Planned coverage is 26/26 (100%). The three findings from the inquiry and receipt review have been addressed in the plan and tasks.
 - The plan addresses Principles I–VII. Foundation, full-stack, privacy, accessibility and operational evidence gates remain open as recorded in the plan. No new conflict requiring a constitution amendment was identified.
 
-## Next actions
+## Implementation
 
-1. Record the U1 transition decision in the cutover plan before implementing T039. Exercise an active legacy claim with a controlled clock and check behavior at its original expiry.
-2. Add the G1 pair to T035 at the V1 inquiry handler and the G2 pair to T079 at the protected trial runner. Record the observed outcomes when those paths are available.
+Follow the task dependencies and record observed results in the [acceptance record](./acceptance.md).

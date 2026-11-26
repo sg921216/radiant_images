@@ -2,7 +2,11 @@
 
 **Radiant Images V1 · 2026-11-26 · `speckit-fix-findings`**
 
-## Current run · Inquiry cutover and live-mail receipt checks
+## Owner decision and planning closure · 2026-11-26
+
+U1, G1 and G2 are resolved at the planning level. The owner chose to use the existing cutover closure until the last 001 inquiry duplicate claim expires. T063g, T065g and T076g cover its test, implementation and rehearsal. T035 now requires two dispatches for distinct timeframes, and T079 covers pre-start and exact-start receipt times in both trial kinds. Their executable acceptance evidence is due during implementation. [Plan](./plan.md#coordinated-cutover) · [Tasks](./tasks.md) · [Analysis](./analysis.md)
+
+## Earlier run · Inquiry cutover and live-mail receipt checks
 
 | Iterations | Findings resolved | Findings deferred | Final status |
 | --- | --- | --- | --- |
