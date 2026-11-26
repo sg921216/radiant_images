@@ -1,5 +1,12 @@
 import { LIMITS } from '../constants';
 import { z } from '../validation';
+import { nullableCategoryIdSchema, publicCategoryListSchema } from './category';
+import {
+  homeContentSchema,
+  pageDescriptionsSchema,
+  socialLinksSchema,
+  testimonialListSchema,
+} from './siteContent';
 import {
   emailSchema,
   galleryTagSchema,
@@ -75,3 +82,16 @@ export type PublicConfig = z.infer<typeof publicConfigSchema>;
 export type GalleryImage = z.infer<typeof galleryImageSchema>;
 export type PricingRevision = z.infer<typeof pricingRevisionSchema>;
 export type PublicBootstrap = z.infer<typeof bootstrapSchema>;
+export const v1GalleryImageSchema = galleryImageSchema
+  .omit({ tag: true })
+  .extend({ categoryId: nullableCategoryIdSchema });
+export const v1BootstrapSchema = bootstrapSchema.extend({
+  gallery: z.array(v1GalleryImageSchema).max(LIMITS.galleryImages),
+  categories: publicCategoryListSchema,
+  home: homeContentSchema,
+  testimonials: testimonialListSchema,
+  socialLinks: socialLinksSchema,
+  pageDescriptions: pageDescriptionsSchema,
+});
+export type V1GalleryImage = z.infer<typeof v1GalleryImageSchema>;
+export type V1Bootstrap = z.infer<typeof v1BootstrapSchema>;

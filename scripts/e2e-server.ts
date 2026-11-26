@@ -14,9 +14,11 @@ const child = spawn(
     resolve('node_modules/wrangler/bin/wrangler.js'),
     'dev',
     '--config',
-    'e2e/wrangler.toml',
+    process.env.RI_STACK_CONFIG ?? 'e2e/wrangler.toml',
     '--persist-to',
-    resolve('.wrangler/e2e'),
+    process.env.RI_STACK_ROOT
+      ? resolve(process.env.RI_STACK_ROOT, 'state')
+      : resolve('.wrangler/e2e'),
     '--ip',
     '127.0.0.1',
     '--port',

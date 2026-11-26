@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { parse } from 'yaml';
+import * as shared from '../../packages/shared/src';
 import {
   assertContract,
   checkApplicableDeclarations,
@@ -31,6 +32,8 @@ const contract = parse(
 const schemaId = 'urn:radiant:feature-contract';
 const validator = createContractValidator();
 validator.addSchema({ components: contract.components, paths: contract.paths }, schemaId);
+
+const { v1BootstrapSchema: v1Reader, clientUpdateSchema: clientUpdateReader } = shared;
 
 function accepts(reference: string, value: unknown) {
   return validator.validate(schemaId + reference, value);
@@ -252,6 +255,15 @@ test('legacy and V1 bootstrap routes validate gallery shapes and derivative URLs
   };
   const legacyPhoto = { ...photo, tag: 'general' };
   const legacySnapshot = { ...snapshot, gallery: [legacyPhoto] };
+  const boundedGallery = [
+    { ...legacyPhoto, tag: 'family' },
+    { ...legacyPhoto, id: '1'.repeat(26), sortOrder: 1, urls: derivativeUrls('1'.repeat(26)) },
+  ];
+  for (const gallery of [boundedGallery, boundedGallery.slice(1)]) {
+    const bounded = { ...snapshot, gallery };
+    expect(accepts(legacy, bounded)).toBe(true);
+    expect(bootstrapSchema.safeParse(bounded).success).toBe(true);
+  }
   expect(accepts(archived, legacySnapshot)).toBe(false);
   expect(accepts(archived, { ...snapshot, gallery: [] })).toBe(true);
   const services = ['maternity', 'newborn', 'family'];
@@ -272,6 +284,26 @@ test('legacy and V1 bootstrap routes validate gallery shapes and derivative URLs
     socialLinks: [],
     pageDescriptions: Object.fromEntries(pages.map((page) => [page, ''])),
   };
+  for (const [key, value] of Object.entries(deliverySettings)) {
+    const config = { ...publicSettings, [key]: value };
+    expect(accepts(legacy, { ...legacySnapshot, config })).toBe(false);
+    expect(bootstrapSchema.safeParse({ ...legacySnapshot, config }).success).toBe(false);
+    expect(accepts(current, { ...currentSnapshot, config })).toBe(false);
+    expect(v1Reader.safeParse({ ...currentSnapshot, config }).success).toBe(false);
+  }
+  expect.soft(v1Reader.safeParse(currentSnapshot).success).toBe(true);
+  const publishedPhoto = currentSnapshot.gallery[0]!;
+  for (const extra of [
+    { ...publishedPhoto, permissionNote: 'fixture' },
+    {
+      ...publishedPhoto,
+      urls: { ...publishedPhoto.urls, original: 'https://studio.example.invalid/original' },
+    },
+  ]) {
+    const invalid = { ...currentSnapshot, gallery: [extra] };
+    expect(accepts(current, invalid)).toBe(false);
+    expect(v1Reader.safeParse(invalid).success).toBe(false);
+  }
   for (const [path, response] of [
     [legacy, legacySnapshot],
     [current, currentSnapshot],
@@ -296,6 +328,7 @@ test('legacy and V1 bootstrap routes validate gallery shapes and derivative URLs
       const snapshot = { ...response, gallery: photos.slice(0, count) };
       expect(accepts(path, snapshot)).toBe(count === 60);
       if (path === legacy) expect(bootstrapSchema.safeParse(snapshot).success).toBe(count === 60);
+      else expect.soft(v1Reader.safeParse(snapshot).success).toBe(count === 60);
     }
   }
   for (const [route, response, sample] of [
@@ -588,6 +621,10 @@ test('the public category list exposes offered choices and the owner can still e
       const list = [...fixed, { ...custom, showInPortfolio, offerForInquiries }];
       expect(accepts(admin, list)).toBe(true);
       expect(accepts(published, list)).toBe(showInPortfolio || offerForInquiries);
+      const ownerReader = shared.categoryListSchema;
+      const publicReader = shared.publicCategoryListSchema;
+      expect.soft(ownerReader.safeParse(list).success).toBe(true);
+      expect.soft(publicReader.safeParse(list).success).toBe(showInPortfolio || offerForInquiries);
     }
   }
   for (const schema of [admin, published]) {
@@ -643,7 +680,7 @@ test('owner verification addresses use the client email rule and return the trim
   const override = '#/components/schemas/SessionDetailsInput/properties/recipientEmail';
   const confirmation = '#/components/schemas/SessionShareInput/oneOf/0/properties/confirmedAddress';
   const saved = '#/components/schemas/OwnerSessionShare/properties/verificationAddress';
-  const client = { firstName: 'Studio', lastName: 'Client', shootType: 'family' };
+  const client = { firstName: 'Studio', lastName: 'Client', sessionTypeId: inquiry.sessionTypeId };
   for (const email of [
     ' studio+family@example.invalid ',
     'studio+family@example.invalid',
@@ -876,12 +913,18 @@ test.each([
     email: 'tester@example.invalid',
     ...fields,
   };
-  expect(clientInputSchema.safeParse({ ...contact, shootType: 'family' }).success).toBe(expected);
+  expect(
+    shared.legacyClientInputSchema.safeParse({ ...contact, shootType: 'family' }).success,
+  ).toBe(expected);
   const input = { ...contact, sessionTypeId: '0'.repeat(26) };
   const create = '#/components/schemas/ClientInput';
   const update = '#/components/schemas/ClientUpdateInput';
   expect(accepts(create, input)).toBe(expected);
   expect(accepts(update, { ...input, expectedRevision: 'a'.repeat(32) })).toBe(expected);
+  expect.soft(clientInputSchema.safeParse(input).success).toBe(expected);
+  expect
+    .soft(clientUpdateReader.safeParse({ ...input, expectedRevision: 'a'.repeat(32) }).success)
+    .toBe(expected);
 });
 
 test('ordinary client edits carry the revision read with the draft', () => {
@@ -901,6 +944,12 @@ test('ordinary client edits carry the revision read with the draft', () => {
   expect(accepts(update, input)).toBe(false);
   expect(accepts(update, { ...input, expectedRevision: '' })).toBe(false);
   expect(accepts(update, { ...input, expectedRevision: revision })).toBe(true);
+  expect.soft(clientInputSchema.safeParse(input).success).toBe(true);
+  expect(clientInputSchema.safeParse({ ...input, expectedRevision: revision }).success).toBe(false);
+  expect(clientUpdateReader.safeParse(input).success).toBe(false);
+  expect
+    .soft(clientUpdateReader.safeParse({ ...input, expectedRevision: revision }).success)
+    .toBe(true);
   const detail = {
     ...input,
     id: 'test',
@@ -992,15 +1041,35 @@ test.each([
   expect(write.responses['428']?.$ref).toBe('#/components/responses/EditorPreconditionRequired');
 });
 
-test.each(['pricing', 'faq', 'pages/{page}'])(
+test.each(['categories', 'testimonials', 'pricing', 'faq', 'pages/{page}'])(
   'the %s owner read supplies its section tag',
   (route) => {
     const response = contract.paths['/admin/' + route]!.get?.responses['200'];
-    expect(response).toMatchObject({
-      headers: { ETag: { required: true, schema: { $ref: '#/components/schemas/EditorTag' } } },
-    });
+    expect(response).toMatchObject({ headers: { ETag: { required: true } } });
+    const path = encodeURIComponent(('/admin/' + route).replaceAll('/', '~1'));
+    const schema = '#/paths/' + path + '/get/responses/200/headers/ETag/schema';
+    const tag = '"' + 'a'.repeat(32) + '"';
+    expect(accepts(schema, tag)).toBe(true);
+    expect(accepts(schema, 'W/' + tag)).toBe(false);
   },
 );
+
+test('the combined site read binds a strong tag to each of its three drafts', () => {
+  const reference = '#/components/schemas/SiteContent/properties/editTags';
+  const tags = {
+    home: '"' + '1'.repeat(32) + '"',
+    pageDescriptions: '"' + '2'.repeat(32) + '"',
+    socialLinks: '"' + '3'.repeat(32) + '"',
+  };
+  expect(accepts(reference, tags)).toBe(true);
+  for (const [field, valid] of Object.entries(tags)) {
+    expect(
+      accepts(reference, Object.fromEntries(Object.entries(tags).filter(([k]) => k !== field))),
+    ).toBe(false);
+    for (const invalid of ['', '*', valid.slice(1, -1), 'W/' + valid, valid + ', ' + tags.home])
+      expect(accepts(reference, { ...tags, [field]: invalid })).toBe(false);
+  }
+});
 
 test('the contract validates the strong ETag on an owner FAQ response', async () => {
   const check = (tag?: string) =>

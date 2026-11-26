@@ -7,6 +7,19 @@ export const recoveryTime = new Date('2026-11-14T12:00:00.000Z');
 export const recoveryClientId = '01K00000000000000000000002';
 export const recoveryKey = 'backups/01K00000000000000000000090.json';
 export const recoveryLifetime = 28 * 86_400_000;
+export const publicationSections = [
+  'categories',
+  'testimonials',
+  'home',
+  'descriptions',
+  'social',
+  'pricing',
+  'faq',
+  'about',
+  'maternity',
+  'newborn',
+  'family',
+] as const;
 
 // Freeze the original wire manifest independently of the backup writer and ORM.
 const commonTables = [
@@ -71,19 +84,6 @@ export async function recoverySnapshot(version: 1 | 2) {
         sharing_revision: 'a'.repeat(32),
       },
     ];
-    const sections = [
-      'categories',
-      'testimonials',
-      'home',
-      'descriptions',
-      'social',
-      'pricing',
-      'faq',
-      'about',
-      'maternity',
-      'newborn',
-      'family',
-    ];
     tables.site_content = [
       {
         id: 1,
@@ -94,7 +94,7 @@ export async function recoverySnapshot(version: 1 | 2) {
         description_overrides: '{}',
         updated_at: at,
         ...Object.fromEntries(
-          sections.map((section, i) => [
+          publicationSections.map((section, i) => [
             `${section}_revision`,
             (i + 1).toString(16).padStart(32, '0'),
           ]),

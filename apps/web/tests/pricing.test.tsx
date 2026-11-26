@@ -1,5 +1,5 @@
 import { expect, test, vi, afterEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import type { PricingRevision } from '@radiant/shared';
@@ -24,6 +24,50 @@ const revision: PricingRevision = {
   })),
 };
 afterEach(() => vi.unstubAllGlobals());
+test.each(['lost reply', 'stale tag'])(
+  'pricing keeps the draft and reads the winning publication after a %s',
+  async (failure) => {
+    const validTag = (digit: string) => '"' + digit.repeat(32) + '"';
+    let changed = false;
+    let readsAfterFailure = 0;
+    const writes: (string | null)[] = [];
+    const winner = {
+      ...revision,
+      packages: revision.packages.map((p) => ({ ...p, name: 'Winning ' + p.shootType })),
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'PUT') {
+          writes.push(new Headers(init.headers).get('If-Match'));
+          changed = true;
+          if (failure === 'lost reply') throw new TypeError('Response lost');
+          return Response.json(
+            { error: { code: 'stale_edit', message: 'Review the latest pricing.' } },
+            { status: 412 },
+          );
+        }
+        if (changed) readsAfterFailure++;
+        return Response.json(changed ? winner : revision, {
+          headers: { ETag: validTag(changed ? '2' : '1') },
+        });
+      }),
+    );
+    render(<PricingEditor />);
+    const name = await screen.findByLabelText('Maternity package 1 name');
+    const user = userEvent.setup();
+    await user.clear(name);
+    await user.type(name, 'Retained owner draft');
+    await user.click(screen.getByRole('button', { name: 'Publish pricing' }));
+    expect.soft(writes.length === 1 && writes[0] === validTag('1')).toBe(true);
+    expect(name).toHaveValue('Retained owner draft');
+    await waitFor(() => expect(readsAfterFailure).toBeGreaterThan(0));
+    await screen.findByText('Winning maternity', { exact: false });
+    const ordinarySave = screen.queryByRole('button', { name: 'Publish pricing' });
+    if (ordinarySave) await user.click(ordinarySave);
+    expect(writes).toHaveLength(1);
+  },
+);
 test('service pricing contains its packages and PDF failure leaves pricing and printing available', async () => {
   render(
     <MemoryRouter>

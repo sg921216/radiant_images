@@ -1,9 +1,9 @@
 import { env } from 'cloudflare:workers';
-import { beforeEach, expect, test } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import { seedLocalDatabase } from '../src/db/seedData';
 import { createBackup, restoreBackup, reopenAfterRestore } from '../src/services/backup';
 import { deleteClient, DELETION_HEAD, readDeletionLedger } from '../src/services/clientDeletion';
-import { maintain, healthSignal } from '../src/scheduled';
+import { maintain, healthSignal, runScheduled } from '../src/scheduled';
 import type { Env } from '../src/env';
 import { imageKeys, deleteImage } from '../src/services/images';
 import { restoreMedia } from '../src/services/mediaRecovery';
@@ -116,6 +116,7 @@ for (const version of [1, 2] as const) {
     ['missing manifest entry', 'backup_tables_invalid'],
     ['transient manifest entry', 'backup_tables_invalid'],
     ['unknown column', 'backup_columns_invalid'],
+    ['bad checksum', 'backup_checksum_failed'],
   ] as const)(
     `refuses %s in v${version} before replacing durable records`,
     async (change, reason) => {
@@ -138,6 +139,14 @@ for (const version of [1, 2] as const) {
           break;
       }
       await putRecoverySnapshot(copy);
+      if (change === 'bad checksum') {
+        const saved = (await env.RECOVERY.get(recoveryKey))!;
+        const envelope = await saved.json<{ sha256: string; snapshot: unknown }>();
+        await env.RECOVERY.put(
+          recoveryKey,
+          JSON.stringify({ ...envelope, sha256: '0'.repeat(64) }),
+        );
+      }
       await expect(restoreBackup(env, recoveryKey, later(1))).rejects.toThrow(reason);
       expect(
         await env.DB.prepare('SELECT notes FROM clients WHERE id=?')
@@ -149,6 +158,242 @@ for (const version of [1, 2] as const) {
     },
   );
 }
+
+test('a 16 MiB envelope verifies and one extra byte preserves the last copy and signals failure', async () => {
+  const rowCount = 512;
+  // Measure serialized overhead using the actual writer before adding ASCII body bytes.
+  await env.DB.prepare(
+    `WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<?)
+     INSERT INTO client_emails(id,client_id,subject,body,gmail_message_id,sent_at)
+     SELECT printf('01S%023d',i),?,'Synthetic capacity fixture','',printf('capacity-%d',i),? FROM seq`,
+  )
+    .bind(rowCount, recoveryClientId, now.toISOString())
+    .run();
+  const baseline = await createBackup(env, now);
+  const initial = await env.RECOVERY.head(baseline);
+  expect(initial).not.toBeNull();
+  const maximum = 16 * 1024 ** 2;
+  const remaining = maximum - initial!.size;
+  await env.DB.prepare(
+    `UPDATE client_emails SET body = printf('%.*c', ? + (CAST(substr(id,4) AS INTEGER) <= ?), 'x')
+     WHERE subject='Synthetic capacity fixture'`,
+  )
+    .bind(Math.floor(remaining / rowCount), remaining % rowCount)
+    .run();
+  const key = await createBackup(env, now);
+  const verified = await env.RECOVERY.head(key);
+  expect(verified?.size).toBe(maximum);
+  await env.DB.prepare(
+    "UPDATE client_emails SET body=body || 'x' WHERE gmail_message_id='capacity-1'",
+  ).run();
+  const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const provider = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected provider call'));
+  try {
+    await expect(
+      runScheduled('0 3 * * *', env, { now: () => now, fetch: provider }),
+    ).rejects.toThrow('maintenance_failed');
+    expect(provider).not.toHaveBeenCalled();
+    const status = await env.RECOVERY.get('operations/backup.json');
+    expect(await status?.json()).toMatchObject({ status: 'error' });
+    const signals = errorLog.mock.calls.map(
+      ([line]) => JSON.parse(String(line)) as Record<string, unknown>,
+    );
+    expect(signals).toContainEqual(
+      expect.objectContaining({ action: 'operations.failed', outcome: 'error' }),
+    );
+    for (const signal of signals) {
+      expect(Object.keys(signal).sort()).toEqual(['action', 'code', 'outcome', 'requestId']);
+      expect(JSON.stringify(signal)).not.toMatch(/@|Synthetic|backups\/|capacity-1/);
+    }
+  } finally {
+    errorLog.mockRestore();
+  }
+  const objects = (await env.RECOVERY.list({ prefix: 'backups/' })).objects;
+  expect(objects.map((object) => object.key).sort()).toEqual([baseline, key].sort());
+  expect((await env.RECOVERY.head(key))?.etag).toBe(verified!.etag);
+}, 30_000);
+
+const acceptedIssuance = '01K00000000000000000000061';
+const uncertainIssuance = '01K00000000000000000000062';
+const deletedIssuance = '01K00000000000000000000063';
+const acceptanceTime = new Date(now.getTime() - 3_000).toISOString();
+type HistoryRow = {
+  id: string;
+  client_id: string;
+  template_id: string | null;
+  questionnaire_invite_id: string | null;
+  subject: string;
+  body: string;
+  gmail_message_id: string;
+  sent_at: string;
+};
+
+async function seedReceipts() {
+  // Supply committed provider evidence on the old schema, before the new reader/writer exists.
+  // On migrated runs the receipts must use the table installed by the application migration.
+  if (
+    !(await env.DB.prepare(
+      "SELECT name FROM d1_migrations WHERE name='0004_radiant_v1.sql'",
+    ).first())
+  )
+    await env.DB.exec(
+      'CREATE TABLE verification_history_receipts (issuance_id TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE, reserved_at TEXT NOT NULL, gmail_message_id TEXT, accepted_at TEXT)',
+    );
+  const insert = env.DB.prepare(
+    'INSERT INTO verification_history_receipts (issuance_id,client_id,reserved_at,gmail_message_id,accepted_at) VALUES (?,?,?,?,?)',
+  );
+  const reservedAt = new Date(now.getTime() - 5_000).toISOString();
+  await env.DB.batch([
+    insert.bind(
+      acceptedIssuance,
+      recoveryClientId,
+      reservedAt,
+      'synthetic-accepted',
+      acceptanceTime,
+    ),
+    insert.bind(uncertainIssuance, recoveryClientId, reservedAt, null, null),
+    insert.bind(deletedIssuance, ids[0], reservedAt, 'synthetic-deleted', acceptanceTime),
+  ]);
+}
+
+async function readHistoryCopy(key: string) {
+  const saved = await env.RECOVERY.get(key);
+  expect(saved).not.toBeNull();
+  const text = await saved!.text();
+  const envelope = JSON.parse(text) as {
+    snapshot: { version: number; tables: { client_emails: HistoryRow[] } };
+  };
+  expect.soft(envelope.snapshot.version).toBe(2);
+  expect.soft(text.includes('verification_history_receipts')).toBe(false);
+  expect.soft(text.includes(uncertainIssuance)).toBe(false);
+  const history = envelope.snapshot.tables.client_emails;
+  expect.soft(history.filter((r) => r.id === uncertainIssuance)).toHaveLength(0);
+  for (const [id, client, provider] of [
+    [acceptedIssuance, recoveryClientId, 'synthetic-accepted'],
+    [deletedIssuance, ids[0], 'synthetic-deleted'],
+  ]) {
+    const matches = history.filter((r) => r.id === id);
+    expect.soft(matches.length, 'one ordinary row per accepted issuance').toBe(1);
+    const row = matches[0];
+    if (row) {
+      expect(
+        row.client_id === client &&
+          row.gmail_message_id === provider &&
+          row.sent_at === acceptanceTime,
+      ).toBe(true);
+      expect(row.template_id).toBeNull();
+      expect(row.questionnaire_invite_id).toBeNull();
+      expect(row.body.includes('[access code omitted]')).toBe(true);
+    }
+  }
+  return history;
+}
+
+test.each(['pending repair', 'concurrent repair', 'identical row'] as const)(
+  'a backup during %s recovers each confirmed issuance once and respects later deletion',
+  async (state) => {
+    await seedReceipts();
+    const provider = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new Error('Unexpected external request'));
+    try {
+      if (state === 'identical row') {
+        const initial = await readHistoryCopy(await createBackup(env, now));
+        const row = initial.find((r) => r.id === acceptedIssuance);
+        expect(row !== undefined).toBe(true);
+        await env.DB.prepare(
+          'INSERT INTO client_emails (id,client_id,template_id,questionnaire_invite_id,subject,body,gmail_message_id,sent_at) VALUES (?,?,?,?,?,?,?,?)',
+        )
+          .bind(
+            row!.id,
+            row!.client_id,
+            row!.template_id,
+            row!.questionnaire_invite_id,
+            row!.subject,
+            row!.body,
+            row!.gmail_message_id,
+            row!.sent_at,
+          )
+          .run();
+      }
+      const [key] = await Promise.all([
+        createBackup(env, now),
+        state === 'concurrent repair'
+          ? maintain(env, { now: () => now, fetch: provider })
+          : Promise.resolve(),
+      ]);
+      const history = await readHistoryCopy(key);
+      if (state === 'concurrent repair') {
+        expect
+          .soft(
+            await env.DB.prepare('SELECT count(*) AS n FROM client_emails WHERE id=?')
+              .bind(acceptedIssuance)
+              .first('n'),
+            'concurrent repair committed',
+          )
+          .toBe(1);
+      }
+      await deleteClient(env, ids[0]!, later(1), 'owner@example.invalid', 'recovery-delete');
+      await restoreBackup(env, key, later(1));
+      await reopenAfterRestore(env);
+      const rows = (
+        await env.DB.prepare('SELECT * FROM client_emails WHERE id IN (?,?,?) ORDER BY id')
+          .bind(acceptedIssuance, uncertainIssuance, deletedIssuance)
+          .all<HistoryRow>()
+      ).results;
+      expect(rows.map((r) => r.id)).toEqual([acceptedIssuance]);
+      expect(
+        rows[0]?.sent_at === acceptanceTime && rows[0].body.includes('[access code omitted]'),
+      ).toBe(true);
+      expect(rows[0]?.body === history.find((r) => r.id === acceptedIssuance)?.body).toBe(true);
+      expect(
+        await env.DB.prepare('SELECT count(*) AS n FROM client_emails WHERE client_id=?')
+          .bind(ids[0])
+          .first('n'),
+      ).toBe(0);
+      expect(provider).not.toHaveBeenCalled();
+    } finally {
+      provider.mockRestore();
+    }
+  },
+);
+
+test('contradictory accepted history prevents a new recovery copy and reports a sanitized failure', async () => {
+  const key = await createBackup(env, now);
+  const previous = (await env.RECOVERY.head(key))!.etag;
+  await seedReceipts();
+  await env.DB.prepare(
+    'INSERT INTO client_emails (id,client_id,subject,body,gmail_message_id,sent_at) VALUES (?,?,?,?,?,?)',
+  )
+    .bind(
+      acceptedIssuance,
+      recoveryClientId,
+      'Session verification',
+      '[access code omitted]',
+      'synthetic-conflicting-provider',
+      acceptanceTime,
+    )
+    .run();
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const provider = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 503 }));
+  try {
+    await expect(
+      runScheduled('0 3 * * *', env, { now: () => now, fetch: provider }),
+    ).rejects.toThrow('maintenance_failed');
+    expect(await (await env.RECOVERY.get('operations/backup.json'))?.json()).toMatchObject({
+      status: 'error',
+    });
+    expect(log).toHaveBeenCalled();
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/synthetic-|@|backups\/|01K000/);
+    expect(provider).not.toHaveBeenCalled();
+  } finally {
+    log.mockRestore();
+  }
+  expect((await env.RECOVERY.list({ prefix: 'backups/' })).objects.map((o) => o.key)).toEqual([
+    key,
+  ]);
+  expect((await env.RECOVERY.head(key))?.etag).toBe(previous);
+});
 
 test('new backups stop when combined media and recovery storage has no safe headroom', async () => {
   const media = new Proxy(env.MEDIA, {

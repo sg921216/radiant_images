@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { createApp } from './helpers/app';
 import { ownerHeaders } from './helpers/owner';
+import { seedLocalDatabase } from '../src/db/seedData';
 import type { Env } from '../src/env';
 import type { Runtime } from '../src/services/runtime';
 import { productionRuntime } from '../src/services/runtime';
@@ -46,6 +47,65 @@ const upload = (body = form(), bindings: Env = env, run = runtime()) =>
     { method: 'POST', headers: { Authorization: authorization }, body },
     bindings,
   );
+
+test.each(['omit', 'empty'])(
+  'a new General image has a null category when the field is %s',
+  async (mode) => {
+    const data = form();
+    data.delete('tag');
+    if (mode === 'empty') data.set('categoryId', '');
+    const reply = await upload(data);
+    expect(reply.status).toBe(201);
+    const row = await reply.json<{ id: string; categoryId: string | null }>();
+    expect(row.categoryId).toBeNull();
+    expect(row).not.toHaveProperty('tag');
+    expect(
+      await env.DB.prepare('SELECT category_id FROM gallery_images WHERE id=?')
+        .bind(row.id)
+        .first(),
+    ).toEqual({ category_id: null });
+  },
+);
+
+test('a withdrawn category is retained on an alt edit and cannot be newly selected', async () => {
+  await seedLocalDatabase(env.DB, true);
+  const api = createApp(runtime());
+  expect((await api.request('/public/v1/bootstrap', {}, env)).status).toBe(200);
+  const id = '01K00000000000000000000071';
+  await env.DB.prepare(
+    "INSERT INTO categories (id,name,normalized_name,service_key,sort_order,show_in_portfolio,offer_for_inquiries) VALUES (?,'Studio','studio',NULL,3,1,1)",
+  )
+    .bind(id)
+    .run();
+  const data = form();
+  data.delete('tag');
+  data.set('categoryId', id);
+  const first = await upload(data);
+  expect(first.status).toBe(201);
+  const image = await first.json<{ id: string; categoryId: string }>();
+  expect(image.categoryId).toBe(id);
+  await env.DB.prepare('UPDATE categories SET show_in_portfolio=0 WHERE id=?').bind(id).run();
+  const patch = (body: unknown) =>
+    api.request(
+      '/admin/gallery/' + image.id,
+      {
+        method: 'PATCH',
+        headers: { Authorization: authorization, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+      env,
+    );
+  const alt = await patch({ altText: 'New studio caption' });
+  expect(alt.status).toBe(200);
+  expect(await alt.json()).toMatchObject({ categoryId: id, altText: 'New studio caption' });
+  expect((await patch({ categoryId: null })).status).toBe(200);
+  expect((await patch({ categoryId: id })).status).toBe(400);
+  expect(
+    await env.DB.prepare('SELECT category_id FROM gallery_images WHERE id=?')
+      .bind(image.id)
+      .first(),
+  ).toEqual({ category_id: null });
+});
 test('upload publishes only after four private writes and exposes descriptive ordered variants', async () => {
   const response = await upload(form('  A synthetic family portrait  '));
   expect(response.status).toBe(201);

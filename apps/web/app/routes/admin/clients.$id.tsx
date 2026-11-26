@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
-  clientInputSchema,
+  legacyClientInputSchema as clientInputSchema,
   sendEmailSchema,
   expandTemplate,
   PLACEHOLDERS,
-  type Client,
+  type LegacyClient as Client,
   type ChecklistState,
   type QuestionnaireInvite,
   type EmailTemplate,

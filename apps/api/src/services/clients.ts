@@ -1,4 +1,4 @@
-import { clientSchema, type Client } from '@radiant/shared';
+import { legacyClientSchema as clientSchema, type LegacyClient as Client } from '@radiant/shared';
 import { ApiFault } from '../middleware/validate';
 export const clientColumns =
   'id,first_name AS firstName,last_name AS lastName,email,phone,shoot_type AS shootType,session_date AS sessionDate,notes,created_at AS createdAt';

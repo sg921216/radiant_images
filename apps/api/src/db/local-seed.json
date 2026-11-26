@@ -1,5 +1,34 @@
 [
   {
+    "schemaVersion": 2,
+    "sql": "INSERT OR IGNORE INTO categories (id,name,normalized_name,service_key,sort_order,show_in_portfolio,offer_for_inquiries) VALUES (?,?,?,?,?,1,1),(?,?,?,?,?,1,1),(?,?,?,?,?,1,1)",
+    "values": [
+      "01K00000000000000000000001",
+      "Maternity",
+      "maternity",
+      "maternity",
+      0,
+      "01K00000000000000000000002",
+      "Newborn",
+      "newborn",
+      "newborn",
+      1,
+      "01K00000000000000000000003",
+      "Family",
+      "family",
+      "family",
+      2
+    ]
+  },
+  {
+    "schemaVersion": 2,
+    "sql": "INSERT OR IGNORE INTO site_content (id,home_intro_md,service_area) VALUES (1,?,?)",
+    "values": [
+      "Photography by Rebekah, celebrating the people and moments you hold close.",
+      "Connecticut"
+    ]
+  },
+  {
     "sql": "INSERT OR IGNORE INTO site_config (id, inquiry_recipient, sender_address, public_contact_email, shoot_locations, referral_sources, timezone) VALUES (?, ?, ?, ?, ?, ?, ?)",
     "values": [
       1,

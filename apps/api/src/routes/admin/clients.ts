@@ -1,7 +1,11 @@
 import { Hono } from 'hono';
 import { ulid } from 'ulid';
 import { z } from 'zod';
-import { clientInputSchema, clientSchema, idSchema } from '@radiant/shared';
+import {
+  legacyClientInputSchema as clientInputSchema,
+  legacyClientSchema as clientSchema,
+  idSchema,
+} from '@radiant/shared';
 import type { AppEnv } from '../../env';
 import type { Runtime } from '../../services/runtime';
 import { validate, jsonBody } from '../../middleware/validate';

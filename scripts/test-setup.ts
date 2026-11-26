@@ -13,9 +13,11 @@ const result = spawnSync(
     'DB',
     '--local',
     '--config',
-    resolve('e2e/wrangler.toml'),
+    process.env.RI_STACK_CONFIG ?? resolve('e2e/wrangler.toml'),
     '--persist-to',
-    resolve('.wrangler/e2e'),
+    process.env.RI_STACK_ROOT
+      ? resolve(process.env.RI_STACK_ROOT, 'state')
+      : resolve('.wrangler/e2e'),
   ],
   { stdio: 'inherit', env: { ...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false' } },
 );

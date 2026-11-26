@@ -1,11 +1,20 @@
+import { applyD1Migrations, reset } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
+import type { PricingRevision } from '@radiant/shared';
 import { expect, test, vi } from 'vitest';
+import { parse } from 'yaml';
+import publication from '../../../e2e/fixtures/recovered-publication.json';
+import contractSource from '../../../specs/002-radiant-images-v1-intent/contracts/openapi.yaml?raw';
 import rehearsal from '../../../scripts/cloudflare-recovery-rehearsal/worker';
+import { createApp as createApi } from '../src';
 import { seedLocalDatabase } from '../src/db/seedData';
-import { reopenAfterRestore, restoreBackup } from '../src/services/backup';
+import { createBackup, reopenAfterRestore, restoreBackup } from '../src/services/backup';
 import { deleteClient } from '../src/services/clientDeletion';
 import { sha256 } from '../src/services/crypto';
+import { deleteImage } from '../src/services/images';
+import { redeemGrant } from '../src/services/session';
 import { createApp } from './helpers/app';
+import { assertContract, type ContractDocument } from './helpers/contracts';
 import { ownerHeaders } from './helpers/owner';
 import {
   recoveryClientId,
@@ -13,7 +22,414 @@ import {
   recoverySnapshot,
   putRecoverySnapshot,
   recoveryTime,
+  publicationSections,
 } from './helpers/recovery-copy';
+
+const publicationContract = parse(contractSource) as ContractDocument;
+const variants = ['full', 'card', 'thumb'] as const;
+type Snapshot = Awaited<ReturnType<typeof recoverySnapshot>>;
+type Photo = typeof publication.photos.approved;
+const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+
+function insertFixtureRow(
+  table: 'clients' | 'client_session_details' | 'gallery_images' | 'questionnaire_invites',
+  row: Record<string, string | number | null>,
+) {
+  const columns = Object.keys(row);
+  return env.DB.prepare(
+    `INSERT INTO ${table} (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`,
+  ).bind(...Object.values(row));
+}
+
+function capturedPhoto(photo: Photo, category: { tag: string } | { category_id: string }) {
+  return {
+    id: photo.id,
+    ...category,
+    alt_text: photo.altText,
+    sort_order: photo.sortOrder,
+    width: 3,
+    height: 3,
+    original_width: 3,
+    original_height: 3,
+    original_mime: 'image/webp',
+    original_bytes: bytes(photo.webp.full).length,
+    created_at: recoveryTime.toISOString(),
+    updated_at: recoveryTime.toISOString(),
+  };
+}
+
+async function seedPublication(copy: Snapshot) {
+  const legacy = (
+    await env.DB.prepare('PRAGMA table_info(gallery_images)').all<{ name: string }>()
+  ).results.some(({ name }) => name === 'tag');
+  const service = publication.service;
+  const liveCategory = legacy
+    ? { tag: service }
+    : {
+        category_id: (await env.DB.prepare('SELECT id FROM categories WHERE service_key=?')
+          .bind(service)
+          .first<string>('id'))!,
+      };
+  const savedCategory =
+    copy.version === 1
+      ? { tag: service }
+      : {
+          category_id: String(copy.tables.categories!.find((c) => c.service_key === service)!.id),
+        };
+  for (const photo of Object.values(publication.photos)) {
+    copy.tables.gallery_images!.push(capturedPhoto(photo, savedCategory));
+    await insertFixtureRow('gallery_images', capturedPhoto(photo, liveCategory)).run();
+    await env.MEDIA.put(`originals/${photo.id}/source`, bytes(photo.webp.full), {
+      httpMetadata: { contentType: 'image/webp' },
+    });
+    for (const variant of variants)
+      await env.MEDIA.put(`images/${photo.id}/${variant}.webp`, bytes(photo.webp[variant]), {
+        httpMetadata: { contentType: 'image/webp' },
+      });
+  }
+  if (copy.version === 2) {
+    if (!legacy) {
+      await env.DB.batch([
+        insertFixtureRow('clients', {
+          ...copy.tables.clients![0]!,
+          session_type_id: liveCategory.category_id!,
+        }),
+        insertFixtureRow('client_session_details', copy.tables.client_session_details![0]!),
+      ]);
+    }
+    copy.tables.site_content![0]!.hero_image_id = publication.photos.withdrawn.id;
+    for (const { id, quote, attribution, sortOrder } of Object.values(publication.testimonials)) {
+      const at = recoveryTime.toISOString();
+      copy.tables.testimonials!.push({
+        id,
+        quote,
+        attribution,
+        sort_order: sortOrder,
+        permission_confirmed_at: at,
+      });
+      if (!legacy)
+        await env.DB.prepare(
+          'INSERT INTO testimonials (id,quote,attribution,sort_order,permission_confirmed_at) VALUES (?,?,?,?,?)',
+        )
+          .bind(id, quote, attribution, sortOrder, at)
+          .run();
+    }
+    if (!legacy)
+      await env.DB.prepare('UPDATE site_content SET hero_image_id=? WHERE id=1')
+        .bind(publication.photos.withdrawn.id)
+        .run();
+  }
+  return legacy;
+}
+
+test.each([
+  { build: '001', version: 1, permission: 'withdrawn' },
+  { build: 'V1', version: 1, permission: 'withdrawn' },
+  { build: 'V1', version: 2, permission: 'withdrawn' },
+  { build: 'V1', version: 2, permission: 'changed quote' },
+  { build: 'V1', version: 2, permission: 'changed attribution' },
+  { build: '001', version: 1, permission: 'empty' },
+  { build: 'V1', version: 1, permission: 'empty' },
+  { build: 'V1', version: 2, permission: 'empty' },
+  { build: '001', version: 1, permission: 'unavailable after interruption' },
+  { build: 'V1', version: 2, permission: 'unavailable after interruption' },
+] as const)(
+  '$build recovery of v$version respects the $permission permission fixture',
+  async ({ build, version, permission }) => {
+    if (build === '001') {
+      await reset();
+      const migrations = env.TEST_MIGRATIONS.filter(({ name }) => /^000[1-3]_/.test(name));
+      expect(migrations).toHaveLength(3);
+      await applyD1Migrations(env.DB, migrations);
+    }
+    await seedLocalDatabase(env.DB, true, build);
+    const copy = await recoverySnapshot(version);
+    const legacy = await seedPublication(copy);
+    const defaults =
+      version === 1 && !legacy
+        ? await env.DB.prepare(
+            'SELECT home_intro_md AS homeIntroMd, service_area AS serviceArea FROM site_content WHERE id=1',
+          ).first()
+        : null;
+    if (defaults)
+      await env.DB.prepare(
+        "UPDATE site_content SET home_intro_md='Intervening V1 publication' WHERE id=1",
+      ).run();
+    const key = build === '001' ? await createBackup(env, recoveryTime) : recoveryKey;
+    if (build !== '001') await putRecoverySnapshot(copy);
+    const closure = new Date(recoveryTime.getTime() + 1000);
+    const provider = vi
+      .fn<typeof fetch>()
+      .mockRejectedValue(new Error('Unexpected provider request'));
+    const runtime = { now: () => closure, fetch: provider };
+    const before = createApi(runtime);
+    for (const photo of Object.values(publication.photos))
+      for (const variant of variants) {
+        const response = await before.request(`/images/${photo.id}/${variant}`, {}, env);
+        expect(response.status).toBe(200);
+        expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes(photo.webp[variant]));
+      }
+    if (version === 2 && !legacy) {
+      // Deleting the client must leave the independently permitted quote eligible.
+      await deleteClient(
+        env,
+        recoveryClientId,
+        closure,
+        'owner@example.invalid',
+        'permission-fixture',
+      );
+      await env.DB.prepare('UPDATE site_content SET hero_image_id=NULL WHERE id=1').run();
+      const { withdrawn } = publication.testimonials;
+      if (permission === 'changed quote' || permission === 'changed attribution') {
+        const field = permission === 'changed quote' ? 'quote' : 'attribution';
+        await env.DB.prepare(`UPDATE testimonials SET ${field}=? WHERE id=?`)
+          .bind('Newly approved wording', withdrawn.id)
+          .run();
+      } else {
+        await env.DB.prepare('DELETE FROM testimonials WHERE id=?').bind(withdrawn.id).run();
+      }
+      if (permission === 'empty') await env.DB.prepare('DELETE FROM testimonials').run();
+    }
+    const { approved, withdrawn } = publication.photos;
+    const empty = permission === 'empty' || permission === 'unavailable after interruption';
+    for (const photo of permission === 'empty' ? [withdrawn, approved] : [withdrawn]) {
+      await deleteImage(env, runtime, photo.id, 'owner@example.invalid', 'withdrawal-fixture');
+      for (const variant of variants)
+        expect((await before.request(`/images/${photo.id}/${variant}`, {}, env)).status).toBe(404);
+    }
+    // A failed import keeps the site closed. Retry the same capture and closure.
+    const precedingKeys = new Set((await env.RECOVERY.list()).objects.map(({ key }) => key));
+    await env.DB.exec(
+      "CREATE TRIGGER interrupt_import BEFORE INSERT ON pricing_revisions BEGIN SELECT RAISE(ABORT,'interrupt_import'); END;",
+    );
+    await expect(restoreBackup(env, key, closure)).rejects.toThrow();
+    await expect(reopenAfterRestore(env)).rejects.toThrow('restore_not_verified');
+    expect((await before.request('/public/bootstrap', {}, env)).status).toBe(503);
+    if (permission === 'unavailable after interruption') {
+      // Lose the pinned approval record while the recovery process is stopped.
+      // Keep the original backup, media, ledger and other reconciliation inputs intact.
+      const lost = [];
+      for (const object of (await env.RECOVERY.list()).objects) {
+        if (precedingKeys.has(object.key)) continue;
+        const record = await env.RECOVERY.get(object.key);
+        if ((await record?.text())?.includes(approved.id)) lost.push(object.key);
+      }
+      expect.soft(lost.length, 'pinned approval record for this recovery').toBeGreaterThan(0);
+      for (const key of lost) await env.RECOVERY.delete(key);
+    }
+    await env.DB.exec('DROP TRIGGER interrupt_import');
+    vi.resetModules();
+    const restarted = await import('../src/services/backup');
+    await restarted.restoreBackup(env, key, closure);
+    await restarted.reopenAfterRestore(env);
+    if (version === 2) {
+      expect(
+        await env.DB.prepare('SELECT id FROM clients WHERE id=?').bind(recoveryClientId).first(),
+      ).toBeNull();
+      expect(
+        await env.DB.prepare('SELECT client_id FROM client_session_details WHERE client_id=?')
+          .bind(recoveryClientId)
+          .first(),
+      ).toBeNull();
+    }
+    const after = createApi(runtime);
+    const restoredPhotos = (
+      await env.DB.prepare('SELECT id FROM gallery_images ORDER BY sort_order').all<{
+        id: string;
+      }>()
+    ).results;
+    expect.soft(restoredPhotos.map(({ id }) => id)).toEqual(empty ? [] : [approved.id]);
+    for (const photo of [withdrawn, approved]) {
+      for (const variant of variants) {
+        const path = `/images/${photo.id}/${variant}`;
+        const reply = await after.request(path, {}, env);
+        const permitted = !empty && photo.id === approved.id;
+        expect.soft(reply.status, path).toBe(permitted ? 200 : 404);
+        if (permitted && reply.ok) {
+          expect
+            .soft(reply.headers.get('Cache-Control'))
+            .toBe('public, max-age=20, must-revalidate');
+          expect
+            .soft(new Uint8Array(await reply.arrayBuffer()))
+            .toEqual(bytes(photo.webp[variant]));
+        }
+        if (!permitted && reply.status === 404)
+          expect.soft(await reply.json()).toMatchObject({ error: { code: 'not_found' } });
+      }
+    }
+    const paths = ['/public/bootstrap', '/public/001/bootstrap'];
+    if (build === 'V1') paths.push('/public/v1/bootstrap');
+    for (const path of paths) {
+      const reply = await after.request(path, {}, env);
+      expect.soft(reply.status, path).toBe(200);
+      if (!reply.ok) continue;
+      await expect
+        .soft(assertContract(publicationContract, path, 'GET', reply))
+        .resolves.toBeUndefined();
+      const data = await reply.json<{
+        gallery: { id: string; sortOrder: number; tag?: string; categoryId?: string }[];
+        categories?: { id: string; serviceKey: string | null }[];
+        home?: { heroImageId: string | null; homeIntroMd: string; serviceArea: string };
+        testimonials?: unknown[];
+      }>();
+      const showControl = !empty && path !== '/public/bootstrap';
+      expect
+        .soft(
+          data.gallery.map((p) => p.id),
+          path,
+        )
+        .toEqual(showControl ? [approved.id] : []);
+      if (showControl) expect.soft(data.gallery[0]?.sortOrder).toBe(approved.sortOrder);
+      if (showControl && path === '/public/001/bootstrap')
+        expect.soft(data.gallery[0]?.tag).toBe(publication.service);
+      if (path === '/public/v1/bootstrap') {
+        if (showControl) {
+          const family = data.categories?.find((c) => c.serviceKey === publication.service);
+          expect(family).toBeDefined();
+          expect.soft(data.gallery[0]?.categoryId).toBe(family!.id);
+        }
+        expect.soft(data.home?.heroImageId).toBeNull();
+        if (defaults) expect.soft(data.home).toMatchObject(defaults);
+        expect
+          .soft(data.testimonials)
+          .toEqual(version === 2 && !empty ? [publication.testimonials.approved] : []);
+      }
+    }
+    expect(provider).toHaveBeenCalledTimes(0);
+  },
+);
+
+test.each([1, 2] as const)(
+  'a v%i restore invalidates all pre-restore edit tokens even when draft values match',
+  async (version) => {
+    await seedLocalDatabase(env.DB, true);
+    // Establish the same ordinary client and published prices for both input formats.
+    await putRecoverySnapshot(await recoverySnapshot(2));
+    await restoreBackup(env, recoveryKey, recoveryTime);
+    await reopenAfterRestore(env);
+    let headers = await ownerHeaders(env, recoveryTime);
+    const provider = vi
+      .fn<typeof fetch>()
+      .mockRejectedValue(new Error('Unexpected provider request'));
+    const app = createApi({ now: () => recoveryTime, fetch: provider });
+    const clientPath = `/admin/clients/${recoveryClientId}`;
+    const get = async (path: string) => {
+      const reply = await app.request(path, { headers }, env);
+      expect(reply.status, path).toBe(200);
+      return reply;
+    };
+    const put = (path: string, draft: unknown, tag?: string) =>
+      app.request(
+        path,
+        {
+          method: 'PUT',
+          headers: tag ? { ...headers, 'If-Match': tag } : headers,
+          body: JSON.stringify(draft),
+        },
+        env,
+      );
+    const revisions = async () => {
+      const cols = publicationSections.map((s) => `${s}_revision`);
+      const tokens = await env.DB.prepare(
+        `SELECT ${cols.join(',')} FROM site_content WHERE id=1`,
+      ).first<Record<string, string>>();
+      expect(tokens).toBeTruthy();
+      const values = cols.map((col) => tokens![col]!);
+      expect(values.every((value) => /^[0-9a-f]{32}$/.test(value))).toBe(true);
+      expect(new Set(values).size).toBe(11);
+      return values;
+    };
+    const oldTokens = await revisions();
+    const price = await get('/admin/pricing');
+    const oldTag = price.headers.get('ETag');
+    expect(/^"[0-9a-f]{32}"$/.test(oldTag ?? '')).toBe(true);
+    const priceBefore = await price.json<PricingRevision>();
+    const priceDraft = {
+      packages: priceBefore.packages.map((p) => ({ ...p, priceCents: p.priceCents + 100 })),
+    };
+    type ClientRecord = {
+      firstName: string;
+      lastName: string;
+      email: string;
+      phone: string | null;
+      sessionTypeId: string;
+      sessionDate: string | null;
+      notes: string;
+      sharingRevision: string;
+    };
+    const readClient = async () => (await get(clientPath)).json<ClientRecord>();
+    const clientBefore = await readClient();
+    const clientDraft = (record: ClientRecord) => ({
+      firstName: record.firstName,
+      lastName: record.lastName,
+      email: record.email,
+      phone: record.phone,
+      sessionTypeId: record.sessionTypeId,
+      sessionDate: record.sessionDate,
+      notes: 'Reviewed synthetic change',
+      expectedRevision: record.sharingRevision,
+    });
+    let key = recoveryKey;
+    if (version === 1) await putRecoverySnapshot(await recoverySnapshot(1));
+    else key = await createBackup(env, recoveryTime);
+    await restoreBackup(env, key, recoveryTime);
+    await reopenAfterRestore(env);
+    expect((await app.request(clientPath, { headers }, env)).status).toBe(401);
+    const grant = 'r'.repeat(43);
+    await env.DB.prepare(
+      'INSERT INTO exchange_codes(code_hash,owner_email,expires_at) VALUES (?,?,?)',
+    )
+      .bind(
+        await sha256(grant),
+        'owner@example.invalid',
+        new Date(recoveryTime.getTime() + 60_000).toISOString(),
+      )
+      .run();
+    headers = {
+      ...headers,
+      Authorization: 'Bearer ' + (await redeemGrant(env, grant, recoveryTime)).token,
+    };
+    const renewed = await revisions();
+    expect.soft(renewed.every((token) => !oldTokens.includes(token))).toBe(true);
+    const successCount = () =>
+      env.DB.prepare(
+        "SELECT count(*) AS n FROM audit_events WHERE outcome='ok' AND action IN ('pricing.published','client.edited')",
+      ).first<number>('n');
+    const priorCount = (await successCount())!;
+    const priceAfter = await get('/admin/pricing');
+    const freshTag = priceAfter.headers.get('ETag');
+    expect.soft(/^"[0-9a-f]{32}"$/.test(freshTag ?? '') && freshTag !== oldTag).toBe(true);
+    expect(await priceAfter.json()).toEqual(priceBefore);
+    const clientAfter = await readClient();
+    expect
+      .soft(
+        /^[0-9a-f]{32}$/.test(clientAfter.sharingRevision) &&
+          clientAfter.sharingRevision !== clientBefore.sharingRevision,
+      )
+      .toBe(true);
+    expect(
+      JSON.stringify(
+        clientDraft({ ...clientAfter, sharingRevision: clientBefore.sharingRevision }),
+      ) === JSON.stringify(clientDraft(clientBefore)),
+    ).toBe(true);
+    expect(clientAfter.notes === clientBefore.notes).toBe(true);
+    expect.soft((await put('/admin/pricing', priceDraft, oldTag!)).status).toBe(412);
+    expect.soft((await put(clientPath, clientDraft(clientBefore))).status).toBe(409);
+    expect(await successCount()).toBe(priorCount);
+    expect(await (await get('/admin/pricing')).json()).toEqual(priceBefore);
+    expect(JSON.stringify(await readClient()) === JSON.stringify(clientAfter)).toBe(true);
+    expect((await put('/admin/pricing', priceDraft, freshTag!)).status).toBe(200);
+    expect((await put(clientPath, clientDraft(clientAfter))).status).toBe(200);
+    expect((await readClient()).notes).toBe('Reviewed synthetic change');
+    expect(
+      (await (await get('/admin/pricing')).json<PricingRevision>()).packages.map(
+        (p) => p.priceCents,
+      ),
+    ).toEqual(priceDraft.packages.map((p) => p.priceCents));
+    expect(await successCount()).toBe(priorCount + 2);
+    expect(provider).not.toHaveBeenCalled();
+  },
+);
 
 test.each([1, 2] as const)(
   'a v%i restore and retry preserve the last accepted questionnaire submission',
@@ -23,6 +439,7 @@ test.each([1, 2] as const)(
     const submittedInvite = '01K00000000000000000000005';
     const pendingInvite = '01K00000000000000000000006';
     const deletedInvite = '01K00000000000000000000007';
+    const unconfirmedInvite = '01K00000000000000000000009';
     const questionId = '01K00000000000000000000008';
     const questions = JSON.stringify([
       {
@@ -49,6 +466,7 @@ test.each([1, 2] as const)(
         [submittedInvite, recoveryClientId, submittedToken],
         [pendingInvite, recoveryClientId, 'p'.repeat(43)],
         [deletedInvite, deletedClientId, 'd'.repeat(43)],
+        [unconfirmedInvite, recoveryClientId, 'u'.repeat(43)],
       ] as const) {
         copy.tables.questionnaire_invites!.push({
           id,
@@ -68,24 +486,21 @@ test.each([1, 2] as const)(
       .results;
     const live = columns.some(({ name }) => name === 'shoot_type') ? legacy : await makeCopy(2);
     for (const table of ['clients', 'questionnaire_invites'] as const) {
-      for (const row of live.tables[table]!) {
-        const keys = Object.keys(row);
-        await env.DB.prepare(
-          `INSERT INTO ${table} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`,
-        )
-          .bind(...Object.values(row))
-          .run();
-      }
+      for (const row of live.tables[table]!) await insertFixtureRow(table, row).run();
     }
     await putRecoverySnapshot(version === 1 ? legacy : await makeCopy(2));
+    // The last authoritative live state cannot confirm this captured pending invitation.
+    await env.DB.prepare('DELETE FROM questionnaire_invites WHERE id=?')
+      .bind(unconfirmedInvite)
+      .run();
     let current = submittedAt;
     const provider = vi
       .fn<typeof fetch>()
       .mockRejectedValue(new Error('Unexpected provider request'));
     const app = createApp({ now: () => current, fetch: provider });
-    const submit = () =>
+    const submit = (token = submittedToken) =>
       app.request(
-        `/questionnaire/${submittedToken}`,
+        `/questionnaire/${token}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -124,6 +539,15 @@ test.each([1, 2] as const)(
       expiresAt: expiry,
       answers: null,
     });
+    expect.soft(questionnaires.find(({ id }) => id === unconfirmedInvite)).toMatchObject({
+      status: 'expired',
+      expiresAt: closure.toISOString(),
+      submittedAt: null,
+      answers: null,
+    });
+    expect
+      .soft(questionnaires.map(({ id }) => id).sort())
+      .toEqual([submittedInvite, pendingInvite, unconfirmedInvite].sort());
     expect(
       await env.DB.prepare('SELECT id FROM clients WHERE id=?').bind(deletedClientId).first(),
     ).toBeNull();
@@ -132,7 +556,8 @@ test.each([1, 2] as const)(
         .bind(deletedInvite)
         .first(),
     ).toBeNull();
-    expect((await submit()).status).toBe(409);
+    expect.soft((await submit()).status).toBe(409);
+    expect.soft((await submit('u'.repeat(43))).status).toBe(409);
     expect(provider).toHaveBeenCalledTimes(0);
   },
 );
@@ -208,4 +633,136 @@ test('provider rollback reconciliation keeps deleted data offline until the inde
   expect(
     await env.DB.prepare("SELECT id FROM clients WHERE id='01K00000000000000000000002'").first(),
   ).toBeNull();
+});
+
+test('native bookmark reconciliation preserves a later questionnaire submission across retry', async () => {
+  const invoke = (action: string) =>
+    rehearsal.fetch(new Request(`https://recovery.invalid/${action}`, { method: 'POST' }), env);
+  expect((await invoke('seed')).status).toBe(200);
+  const client = '01K00000000000000000000001';
+  const deleted = '01K00000000000000000000002';
+  const questionId = '01K00000000000000000000057';
+  const ids = {
+    submitted: '01K00000000000000000000051',
+    pending: '01K00000000000000000000052',
+    unknown: '01K00000000000000000000053',
+    deleted: '01K00000000000000000000054',
+  };
+  const tokens = {
+    submitted: 's'.repeat(43),
+    pending: 'p'.repeat(43),
+    unknown: 'u'.repeat(43),
+    deleted: 'd'.repeat(43),
+  };
+  const instant = new Date(Date.now() - 1000);
+  const submittedAt = new Date(instant.getTime() + 100);
+  const expiry = new Date(instant.getTime() + 30 * 86_400_000).toISOString();
+  const questions = JSON.stringify([
+    {
+      id: questionId,
+      prompt: 'Choose a setting',
+      kind: 'short_text',
+      options: null,
+      required: true,
+      sortOrder: 0,
+    },
+  ]);
+  const bookmark = [];
+  for (const kind of ['submitted', 'pending', 'unknown', 'deleted'] as const) {
+    bookmark.push(
+      env.DB.prepare(
+        'INSERT INTO questionnaire_invites (id,client_id,token_hash,questions_snapshot,sent_at,expires_at) VALUES (?,?,?,?,?,?)',
+      ).bind(
+        ids[kind],
+        kind === 'deleted' ? deleted : client,
+        await sha256(tokens[kind]),
+        questions,
+        instant.toISOString(),
+        expiry,
+      ),
+    );
+  }
+  await env.DB.batch(bookmark);
+  const deletedRow = (await env.DB.prepare('SELECT * FROM clients WHERE id=?')
+    .bind(deleted)
+    .first<Record<string, string | number | null>>())!;
+  expect((await invoke('backup')).status).toBe(200);
+  const provider = vi.fn<typeof fetch>().mockRejectedValue(new Error('Unexpected provider call'));
+  const app = createApi({ now: () => submittedAt, fetch: provider });
+  const submit = (token: string) =>
+    app.request(
+      `/questionnaire/${token}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ answers: { [questionId]: 'Studio fixture' } }),
+      },
+      env,
+    );
+  expect((await submit(tokens.submitted)).status).toBe(201);
+  await env.DB.prepare('DELETE FROM questionnaire_invites WHERE id=?').bind(ids.unknown).run();
+  expect((await invoke('provider-delete')).status).toBe(200);
+  // Replace just the affected D1 rows with their bookmark values. R2 stays at the closure.
+  const columns = Object.keys(deletedRow);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM questionnaire_responses WHERE invite_id=?').bind(ids.submitted),
+    env.DB.prepare('DELETE FROM questionnaire_invites WHERE id IN (?,?,?,?)').bind(
+      ...Object.values(ids),
+    ),
+    env.DB.prepare(
+      `INSERT INTO clients (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`,
+    ).bind(...Object.values(deletedRow)),
+    ...bookmark,
+  ]);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    vi.resetModules();
+    const { default: restarted } =
+      await import('../../../scripts/cloudflare-recovery-rehearsal/worker');
+    expect(
+      (
+        await restarted.fetch(
+          new Request('https://recovery.invalid/provider-reconcile', { method: 'POST' }),
+          env,
+        )
+      ).status,
+    ).toBe(200);
+    const observed = new Date(Math.max(Date.now(), submittedAt.getTime()) + 1000);
+    const api = createApi({ now: () => observed, fetch: provider });
+    const detail = await api.request(
+      `/admin/clients/${client}`,
+      { headers: await ownerHeaders(env, observed) },
+      env,
+    );
+    expect(detail.status).toBe(200);
+    const { questionnaires } = await detail.json<{
+      questionnaires: {
+        id: string;
+        status: string;
+        expiresAt: string;
+        answers: Record<string, string> | null;
+        submittedAt: string | null;
+      }[];
+    }>();
+    const completed = questionnaires.filter((q) => q.id === ids.submitted);
+    expect(completed).toHaveLength(1);
+    expect.soft(completed[0]!.status).toBe('submitted');
+    expect.soft(completed[0]!.submittedAt).toBe(submittedAt.toISOString());
+    expect.soft(completed[0]!.answers?.[questionId] === 'Studio fixture').toBe(true);
+    expect
+      .soft(questionnaires.find((q) => q.id === ids.pending))
+      .toMatchObject({ status: 'pending', expiresAt: expiry, answers: null });
+    expect
+      .soft(questionnaires.find((q) => q.id === ids.unknown))
+      .toMatchObject({ status: 'expired', submittedAt: null, answers: null });
+    expect(
+      await env.DB.prepare('SELECT id FROM questionnaire_invites WHERE id=?')
+        .bind(ids.deleted)
+        .first(),
+    ).toBeNull();
+    expect(
+      await env.DB.prepare('SELECT id FROM clients WHERE id=?').bind(deleted).first(),
+    ).toBeNull();
+  }
+  expect((await submit(tokens.submitted)).status).toBe(409);
+  expect(provider).not.toHaveBeenCalled();
 });

@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 import { signInOwner, syntheticCaptcha } from './providers';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import type { PricingRevision } from '../packages/shared/src';
 
 test.describe('cross-origin owner edits', () => {
@@ -134,6 +134,68 @@ test('@smoke service, print and PDF use a complete published pricing revision', 
   await expect(page.getByRole('banner', { includeHidden: true })).not.toBeVisible();
   if (testInfo.project.name === 'chromium-desktop')
     await page.pdf({ path: testInfo.outputPath('pricing-print.pdf'), format: 'A4' });
+});
+test('an ID-free owner publication has the same revision in the service page, print and PDF', async ({
+  page,
+  request,
+  context,
+}, info) => {
+  await signInOwner(page, request);
+  const reading = page.waitForResponse(
+    (reply) =>
+      new URL(reply.url()).pathname === '/admin/pricing' && reply.request().method() === 'GET',
+  );
+  await page.getByRole('link', { name: 'Pricing', exact: true }).click();
+  const url = (await reading).url();
+  const result = await page.evaluate(async (endpoint) => {
+    const headers = { Authorization: 'Bearer ' + sessionStorage.getItem('radiant.owner') };
+    const reviewed = await fetch(endpoint, { headers, cache: 'no-store' });
+    const tag = reviewed.headers.get('etag');
+    if (!tag) return { status: reviewed.status, hasTag: false, publication: null };
+    const prices = (await reviewed.json()) as PricingRevision;
+    const packages = prices.packages.map(({ id: _id, ...fields }) => ({
+      ...fields,
+      priceCents: 26450,
+      name: 'New ' + fields.shootType + ' collection',
+    }));
+    const saved = await fetch(endpoint, {
+      method: 'PUT',
+      headers: { ...headers, 'Content-Type': 'application/json', 'If-Match': tag },
+      body: JSON.stringify({ packages }),
+    });
+    return {
+      status: saved.status,
+      hasTag: true,
+      publication: saved.ok ? ((await saved.json()) as PricingRevision) : null,
+    };
+  }, url);
+  expect(result.hasTag).toBe(true);
+  expect(result.status).toBe(200);
+  const published = result.publication!;
+  expect(published.packages.every((p) => /^[0-9A-HJKMNP-TV-Z]{26}$/.test(p.id))).toBe(true);
+  expect(new Set(published.packages.map((p) => p.id)).size).toBe(published.packages.length);
+  const visitor = await context.newPage();
+  await visitor.goto('/family');
+  const pricing = visitor.getByRole('region', { name: 'Family pricing' });
+  await expect(pricing.getByText('New family collection', { exact: true })).toBeVisible();
+  await expect(pricing.getByText('$264.50', { exact: true })).toBeVisible();
+  const readback = await request.get(new URL('/pricing', url).href);
+  expect(await readback.json()).toEqual(published);
+  const downloading = visitor.waitForEvent('download');
+  await visitor.getByRole('button', { name: 'Download all pricing (PDF)' }).click();
+  const file = await downloading;
+  expect(file.suggestedFilename()).toBe(`radiant-images-pricing-${published.revisionId}.pdf`);
+  const savedPath = info.outputPath('pricing-id-free.pdf');
+  await file.saveAs(savedPath);
+  expect(
+    (await readFile(savedPath)).includes(Buffer.from('Pricing revision ' + published.revisionId)),
+  ).toBe(true);
+  await visitor.emulateMedia({ media: 'print' });
+  const schedule = visitor.locator('.print-schedule');
+  await expect(schedule.locator('.revision')).toHaveCount(3);
+  for (const footer of await schedule.locator('.revision').all())
+    await expect(footer).toContainText(published.revisionId);
+  await expect(schedule.getByText('$264.50', { exact: true })).toHaveCount(3);
 });
 test('a PDF module outage leaves complete web pricing and print controls usable', async ({
   page,

@@ -1,5 +1,5 @@
 import { expect, test, vi, afterEach } from 'vitest';
-import { render, screen, act, fireEvent } from '@testing-library/react';
+import { render, screen, act, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { ClientsEditor } from '../app/routes/admin/clients';
@@ -20,6 +20,91 @@ const client = {
   questionnaires: [],
 };
 afterEach(() => vi.unstubAllGlobals());
+test('a background client refresh cannot rebase a dirty draft onto an unseen revision', async () => {
+  const familyId = '01K00000000000000000000003';
+  const item = { itemId: id, label: 'Fixture checklist item', completedAt: null };
+  const old = {
+    ...client,
+    sessionTypeName: 'Family',
+    sessionTypeId: familyId,
+    sharingRevision: '1'.repeat(32),
+    checklist: [item],
+  };
+  const newer = {
+    ...old,
+    lastName: 'Reviewed elsewhere',
+    sharingRevision: '2'.repeat(32),
+    checklist: [{ ...item, completedAt: old.createdAt }],
+  };
+  let latest = old as typeof old | typeof newer;
+  const drafts: Record<string, unknown>[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith('/templates')) return Response.json([]);
+      if (path.endsWith('/categories'))
+        return Response.json([
+          {
+            id: familyId,
+            name: 'Family',
+            serviceKey: 'family',
+            sortOrder: 0,
+            showInPortfolio: true,
+            offerForInquiries: true,
+          },
+        ]);
+      if (path.includes('/checklist/')) {
+        latest = newer;
+        return new Response(null, { status: 204 });
+      }
+      if (init?.method === 'PUT') {
+        drafts.push(JSON.parse(String(init.body)));
+        return Response.json(
+          {
+            error: { code: 'session_share_changed', message: 'Review the current client details.' },
+          },
+          { status: 409 },
+        );
+      }
+      return Response.json(latest);
+    }),
+  );
+  render(
+    <MemoryRouter>
+      <ClientDetailEditor id={id} />
+    </MemoryRouter>,
+  );
+  const notes = await screen.findByLabelText('Client notes');
+  const user = userEvent.setup();
+  await user.type(notes, ' draft');
+  await user.click(screen.getByRole('checkbox', { name: item.label }));
+  await screen.findByText('Checklist progress saved.');
+  expect(notes).toHaveValue('Manual details draft');
+  await user.click(screen.getByRole('button', { name: 'Save client' }));
+  await waitFor(() => expect(drafts).toHaveLength(1));
+  expect.soft(drafts[0]?.expectedRevision === old.sharingRevision).toBe(true);
+  expect(drafts[0]?.lastName).toBe(old.lastName);
+  expect(notes).toHaveValue('Manual details draft');
+  await waitFor(() =>
+    expect(
+      [...screen.queryAllByRole('alert'), ...screen.queryAllByRole('status')].some((node) =>
+        /review|changed/i.test(node.textContent ?? ''),
+      ),
+    ).toBe(true),
+  );
+  await waitFor(() =>
+    expect(
+      screen
+        .queryAllByText(newer.lastName, { exact: false })
+        .some((node) => node.textContent?.includes(newer.lastName)) ||
+        screen.queryAllByDisplayValue(newer.lastName).length > 0,
+    ).toBe(true),
+  );
+  const ordinarySave = screen.queryByRole('button', { name: 'Save client' });
+  if (ordinarySave) await user.click(ordinarySave);
+  expect(drafts).toHaveLength(1);
+});
 test('consecutive client input events preserve every entered field', async () => {
   vi.stubGlobal(
     'fetch',

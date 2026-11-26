@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, URL } from 'node:url';
 import { resolve } from 'node:path';
-import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { writeFileSync, mkdtempSync, rmSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import rows from './local-seed.json';
+import { localSeedRows } from './seedData';
 // CLI has no remote mode; this module is never imported into the deployed Worker.
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const directory = mkdtempSync(resolve(tmpdir(), 'radiant-synthetic-seed-'));
@@ -11,7 +11,7 @@ const file = resolve(directory, 'seed.sql');
 function literal(value: string | number) {
   return typeof value === 'number' ? String(value) : "'" + value.replaceAll("'", "''") + "'";
 }
-const sql = rows
+const sql = localSeedRows()
   .map((row) => {
     let index = 0;
     return row.sql.replace(/\?/g, () => literal(row.values[index++]!)) + ';';
@@ -27,8 +27,11 @@ try {
       'execute',
       'DB',
       '--local',
+      ...(process.env.RI_STACK_ROOT
+        ? ['--persist-to', resolve(process.env.RI_STACK_ROOT, 'state')]
+        : []),
       '--config',
-      resolve(root, 'apps/api/wrangler.toml'),
+      process.env.RI_STACK_CONFIG ?? resolve(root, 'apps/api/wrangler.toml'),
       '--file',
       file,
     ],
@@ -38,4 +41,6 @@ try {
   process.exitCode = result.status ?? 1;
 } finally {
   rmSync(file);
+  // The seed file is the only entry created here.
+  rmdirSync(directory);
 }

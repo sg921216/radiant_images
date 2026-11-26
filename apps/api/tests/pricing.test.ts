@@ -135,3 +135,31 @@ test('pointer update failure rolls back the revision and every package', async (
   expect((await env.DB.prepare('SELECT * FROM pricing_revisions').all()).results).toHaveLength(1);
   expect((await env.DB.prepare('SELECT * FROM pricing_packages').all()).results).toHaveLength(3);
 });
+
+test('duplicate positions within a service are a field error and preserve the reviewed publication', async () => {
+  const headers = await pricingHeaders();
+  const instance = app();
+  const get = () => instance.request('/admin/pricing', { headers }, env);
+  const before = await get();
+  const old = await before.json();
+  const input = draft('Studio');
+  const put = (packages: typeof input.packages) =>
+    instance.request(
+      '/admin/pricing',
+      { method: 'PUT', headers, body: JSON.stringify({ packages }) },
+      env,
+    );
+  const response = await put([...input.packages, { ...input.packages[0]!, name: 'Second option' }]);
+  expect(response.status).toBe(400);
+  const { error } = await response.json<{ error: { fields: Record<string, string> } }>();
+  expect(Object.keys(error.fields ?? {}).some((key) => key.startsWith('packages'))).toBe(true);
+  const next = await get();
+  expect(next.headers.get('etag') === before.headers.get('etag')).toBe(true);
+  expect(await next.json()).toEqual(old);
+  expect(
+    await env.DB.prepare(
+      "SELECT count(*) AS n FROM audit_events WHERE action='pricing.published' AND outcome='ok'",
+    ).first('n'),
+  ).toBe(0);
+  expect((await put(input.packages)).status).toBe(200);
+});

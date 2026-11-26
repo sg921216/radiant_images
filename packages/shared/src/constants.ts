@@ -1,4 +1,9 @@
 export const SHOOT_TYPES = ['maternity', 'newborn', 'family'] as const;
+export const SERVICE_CATEGORY_IDS = {
+  maternity: '01K00000000000000000000001',
+  newborn: '01K00000000000000000000002',
+  family: '01K00000000000000000000003',
+} as const satisfies Record<(typeof SHOOT_TYPES)[number], string>;
 export const GALLERY_TAGS = [...SHOOT_TYPES, 'general'] as const;
 export const LIMITS = {
   jsonBytes: 65536,

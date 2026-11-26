@@ -1,4 +1,4 @@
-import { SHOOT_TYPES, type Client } from '@radiant/shared';
+import { SHOOT_TYPES, type LegacyClient as Client } from '@radiant/shared';
 export const emptyClient = {
   firstName: '',
   lastName: '',

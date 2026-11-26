@@ -8,6 +8,11 @@ export async function resetSynthetic(env: Env): Promise<void> {
     'DROP TRIGGER IF EXISTS synthetic_checklist_failure; DROP TRIGGER IF EXISTS synthetic_history_failure;',
   );
   const tables = [
+    'verification_history_receipts',
+    'client_session_grants',
+    'client_session_codes',
+    'client_session_links',
+    'client_session_details',
     'client_emails',
     'questionnaire_responses',
     'questionnaire_invites',
@@ -19,7 +24,10 @@ export async function resetSynthetic(env: Env): Promise<void> {
     'pricing_publication',
     'pricing_packages',
     'pricing_revisions',
+    'site_content',
+    'testimonials',
     'gallery_images',
+    'categories',
     'banners',
     'faq_entries',
     'page_content',

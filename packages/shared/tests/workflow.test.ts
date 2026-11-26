@@ -11,7 +11,7 @@ test('client fields trim, default optional data and reject invalid manually ente
     firstName: ' Avery ',
     lastName: ' Example ',
     email: 'avery@example.invalid',
-    shootType: 'family',
+    sessionTypeId: id,
   };
   expect(clientInputSchema.parse(client)).toMatchObject({
     firstName: 'Avery',
@@ -93,6 +93,34 @@ test('ordered masters require distinct IDs and choice questions require distinct
   for (const options of [null, ['One'], ['Same', ' Same ']])
     expect(questionsSchema.safeParse([{ ...question, options }]).success).toBe(false);
 });
+
+test.each(['subject', 'body'] as const)(
+  'rejects a literal session link in a template or composed %s',
+  (field) => {
+    const path = '/s/' + 'ab'.repeat(32);
+    const template = {
+      id,
+      name: 'Session',
+      subject: 'Session',
+      body: 'Session details',
+      sortOrder: 0,
+    };
+    for (const link of [origin + path, path]) {
+      const input = { ...template, [field]: 'Open ' + link };
+      expect(templateListSchema(origin).safeParse([input]).success).toBe(false);
+      expect(
+        sendEmailSchema(origin).safeParse({ subject: input.subject, body: input.body }).success,
+      ).toBe(false);
+      expect(
+        hasQuestionnaireUrl(expandTemplate('Open {{firstName}}', { firstName: link }), origin),
+      ).toBe(true);
+    }
+    expect(
+      sendEmailSchema(origin).safeParse({ subject: 'Session', body: origin + '/portfolio' })
+        .success,
+    ).toBe(true);
+  },
+);
 test('answers validate against the immutable snapshot, including required fields and strict question IDs', () => {
   const question = {
     id,

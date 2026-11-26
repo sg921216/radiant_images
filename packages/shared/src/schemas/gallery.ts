@@ -1,5 +1,6 @@
 import { z } from '../validation';
 import { galleryTagSchema, idSchema } from './common';
+import { nullableCategoryIdSchema } from './category';
 export const altTextSchema = z
   .string()
   .trim()
@@ -22,3 +23,15 @@ export const orderSchema = z.strictObject({
     .max(60)
     .refine((ids) => new Set(ids).size === ids.length, 'Each image must appear once.'),
 });
+export const v1GalleryUploadSchema = galleryUploadSchema.omit({ tag: true }).extend({
+  categoryId: z.preprocess(
+    (value) => (value === '' || value === undefined ? null : value),
+    nullableCategoryIdSchema,
+  ),
+});
+export const v1GalleryEditSchema = z
+  .strictObject({
+    categoryId: nullableCategoryIdSchema.optional(),
+    altText: altTextSchema.optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, 'Choose a category or edit the description.');

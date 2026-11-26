@@ -4,6 +4,8 @@ import { cpus, totalmem, platform, release } from 'node:os';
 import { parse } from 'yaml';
 import { preparePerformance, mobileProfile, publicUsable } from './performance-helpers';
 import { syntheticCaptcha } from './providers';
+import { selectPerformanceReads } from './performance-inventory';
+import { assertContract, type ContractDocument } from '../apps/api/tests/helpers/contracts';
 test.use({ screenshot: 'off', trace: 'off' });
 const runner = {
   os: `${platform()} ${release()}`,
@@ -24,19 +26,20 @@ test('all JSON GETs meet nearest-rank p95 with full synthetic content and 200 cl
     'Runner-independent API profile runs once.',
   );
   test.setTimeout(300000);
-  const document = parse(
-    await readFile('specs/001-radiant-images-website/contracts/openapi.yaml', 'utf-8'),
-  ) as { paths: Record<string, Record<string, unknown>> };
-  const paths = Object.keys(document.paths).filter(
-    (path) =>
-      document.paths[path]?.get &&
-      !path.startsWith('/auth/google/') &&
-      !path.startsWith('/images/'),
+  const [historical, candidate] = await Promise.all(
+    ['001-radiant-images-website', '002-radiant-images-v1-intent'].map(
+      async (feature) =>
+        parse(
+          await readFile('specs/' + feature + '/contracts/openapi.yaml', 'utf8'),
+        ) as ContractDocument,
+    ),
   );
+  const profile = process.env.RI_GET_PROFILE ?? 'release';
+  const reads = selectPerformanceReads({ historical: historical!, candidate: candidate!, profile });
   const results: unknown[] = [];
-  for (const template of paths) {
+  for (const read of reads) {
     const fixture = await preparePerformance(request);
-    const path = template
+    const path = read.path
       .replace('{id}', fixture.clientId)
       .replace('{token}', fixture.questionnaireToken);
     const sample = async () => {
@@ -45,21 +48,34 @@ test('all JSON GETs meet nearest-rank p95 with full synthetic content and 200 cl
         `http://127.0.0.1:8787${path}?_performance=${Date.now()}`,
         { headers: { Authorization: `Bearer ${fixture.ownerToken}`, 'Cache-Control': 'no-cache' } },
       );
-      await response.body();
+      const bytes = await response.body();
+      const elapsed = performance.now() - start;
       if (response.status() !== 200)
-        throw new Error(`Unexpected read status for ${template}: ${response.status()}`);
-      return performance.now() - start;
+        throw new Error(`Unexpected read status for ${read.path}: ${response.status()}`);
+      return {
+        elapsed,
+        reply: new Response(new Uint8Array(bytes), {
+          status: response.status(),
+          headers: response.headers(),
+        }),
+      };
     };
-    for (let n = 0; n < 10; n++) await sample();
+    for (let n = 0; n < 10; n++)
+      await assertContract(candidate!, read.template, 'get', (await sample()).reply);
     const samples: number[] = [];
-    for (let n = 0; n < 20; n++)
-      samples.push(...(await Promise.all(Array.from({ length: 5 }, sample))));
+    for (let n = 0; n < 20; n++) {
+      const batch = await Promise.all(Array.from({ length: 5 }, sample));
+      await Promise.all(
+        batch.map((result) => assertContract(candidate!, read.template, 'get', result.reply)),
+      );
+      samples.push(...batch.map((result) => result.elapsed));
+    }
     const p95 = [...samples].sort((a, b) => a - b)[94]!;
-    results.push({ operation: template, samples, p95 });
-    expect.soft(p95, template).toBeLessThan(500);
+    results.push({ operation: read.path, samples, p95 });
+    expect.soft(p95, read.path).toBeLessThan(500);
   }
   await info.attach('api-latency.json', {
-    body: Buffer.from(JSON.stringify({ runner, results }, null, 2)),
+    body: Buffer.from(JSON.stringify({ runner, profile, results }, null, 2)),
     contentType: 'application/json',
   });
 });

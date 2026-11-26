@@ -1,0 +1,40 @@
+{
+  "revision": 1,
+  "service": "family",
+  "photos": {
+    "withdrawn": {
+      "id": "01K00000000000000000000041",
+      "altText": "Synthetic green square",
+      "sortOrder": 0,
+      "webp": {
+        "full": "UklGRh4AAABXRUJQVlA4TBEAAAAvAoAAAAdQqPKUov+BiOh/AAA=",
+        "card": "UklGRh4AAABXRUJQVlA4TBEAAAAvAUAAAAdQ0PKUov+BiOh/AAA=",
+        "thumb": "UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAdQ+PKUov+BiOh/AAA="
+      }
+    },
+    "approved": {
+      "id": "01K00000000000000000000042",
+      "altText": "Synthetic orange square",
+      "sortOrder": 1,
+      "webp": {
+        "full": "UklGRh4AAABXRUJQVlA4TBEAAAAvAoAAAAdQqIKWov+BiOh/AAA=",
+        "card": "UklGRh4AAABXRUJQVlA4TBEAAAAvAUAAAAdQ0IKWov+BiOh/AAA=",
+        "thumb": "UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAdQ+IKWov+BiOh/AAA="
+      }
+    }
+  },
+  "testimonials": {
+    "withdrawn": {
+      "id": "01K00000000000000000000043",
+      "quote": "The sample lighting felt natural.",
+      "attribution": "Studio fixture A",
+      "sortOrder": 0
+    },
+    "approved": {
+      "id": "01K00000000000000000000044",
+      "quote": "The sample session felt relaxed.",
+      "attribution": "Studio fixture B",
+      "sortOrder": 1
+    }
+  }
+}

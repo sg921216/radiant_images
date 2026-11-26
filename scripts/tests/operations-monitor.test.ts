@@ -22,6 +22,23 @@ function healthy(): MonitorInput {
     ],
   };
 }
+test.each([
+  [12 * 1024 ** 2 - 1, true],
+  [12 * 1024 ** 2, false],
+  [16 * 1024 ** 2, false],
+] as const)('monitors individual recovery envelopes at %i bytes', (size, healthySize) => {
+  const input = healthy();
+  input.objects[0]!.size = size;
+  input.objects.push({
+    key: 'media-recovery/synthetic-media-marker/original',
+    size: 13 * 1024 ** 2,
+    last_modified: ago(0),
+  });
+  const report = inspectOperations(input, now);
+  expect(report.ok).toBe(healthySize);
+  expect(report.issues).toEqual(healthySize ? [] : ['backup_envelope_capacity']);
+  expect(JSON.stringify(report)).not.toContain('synthetic');
+});
 test('a healthy heartbeat cannot conceal missing backups or expired recovery objects', () => {
   const input = healthy();
   input.objects = [

@@ -2,6 +2,7 @@ import { applyD1Migrations, reset } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { expect, test } from 'vitest';
 import { imageKeys } from '../src/services/images';
+import { SERVICE_CATEGORY_IDS } from '@radiant/shared';
 
 const migrationName = '0004_radiant_v1.sql';
 const services = ['maternity', 'newborn', 'family'];
@@ -138,6 +139,26 @@ test('the populated 001 graph moves to stable service IDs and General without lo
   expect(categories.map((row) => row.service_key).sort()).toEqual([...services].sort());
   for (const { id } of categories) expect(id).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
   const categoryFor = new Map(categories.map((row) => [row.service_key, row.id]));
+  expect(Object.fromEntries(categoryFor)).toEqual(SERVICE_CATEGORY_IDS);
+  const [site] = await rows('SELECT * FROM site_content WHERE id=1');
+  const revisions = Object.entries(site!)
+    .filter(([column]) => column.endsWith('_revision'))
+    .map(([, value]) => value);
+  expect(revisions).toHaveLength(11);
+  expect(new Set(revisions).size).toBe(11);
+  for (const revision of revisions) expect(revision).toMatch(/^[0-9a-f]{32}$/);
+  expect(
+    (await rows("SELECT name FROM sqlite_master WHERE type='table'")).map((row) => row.name),
+  ).toEqual(
+    expect.arrayContaining([
+      'testimonials',
+      'client_session_details',
+      'client_session_links',
+      'client_session_codes',
+      'client_session_grants',
+      'verification_history_receipts',
+    ]),
+  );
   expect(after.photos).toEqual(
     before.photos.map(({ tag, ...rest }) => ({
       ...rest,

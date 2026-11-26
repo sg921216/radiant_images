@@ -168,3 +168,80 @@ Status on 2026-11-26 from the [001 task list](../001-radiant-images-website/task
 Ran the two “owner browser” cases in `e2e/pricing.spec.ts` on desktop Chromium in the disposable checkout, with traces, screenshots and video off. Sign-in crossed the two loopback origins. Chromium saw the test response's strong tag on the wire, but page JavaScript read null. The separate pricing-edit case stopped at the missing tag on the actual pricing GET. The conditional save and stale retry remain to be verified at T015. Repository type checking passed.
 
 At this checkpoint the full `pnpm test --reporter=dot` run reported 468 passing tests and 15 expected failures across 71 files. The failures are the four migration, eight recovery and three pricing/CORS cases above. Formatting, lint, type checking, the web build, the API dry-run build and the repository privacy check passed. The T035 and T079 cases remain scheduled with their components.
+
+### T004 recovery regression coverage
+
+Ran `pnpm exec vitest run apps/api/tests/operations.test.ts apps/api/tests/recovery-rehearsal.test.ts scripts/tests/operations-monitor.test.ts -t '^(?!.*invalidates all pre-restore edit tokens)' --reporter=dot` against the 001 foundation. The local D1/R2 run had 31 passing and 26 failing cases. It excluded the two matched-value draft tests scheduled for T016.
+
+| Case | Required result | Observed on 001 |
+|---|---|---|
+| Portrait withdrawal | After restoring either a real 001 backup on migrations 0001–0003 or an independent v1 envelope, only the approved portrait and its three original derivative responses survive. | Both v1 paths restored the withdrawn gallery row. Its full, card and thumb reads changed from 404 before restore to 200 afterward. The approved control matched all three fixture byte sequences and their cache headers. The unversioned feed returned both photos. The bounded feed returned 404. |
+| Interrupted publication recovery | A retry uses the pinned approvals. An empty or lost approval set exposes no photos. A v2 restore also checks the exact approved wording and attribution and clears the withdrawn hero. | The failed import kept ingress closed. After loading the recovery module again, 001 restored both photos, including in the empty-set case. No pinned photo approval record was found. The v2 cases stopped at version validation. [Synthetic publication fixture, revision 1](../../e2e/fixtures/recovered-publication.json) |
+| Accepted mail awaiting repair | An accepted issuance appears once in backup and restored history at its original time. An uncertain issuance produces no history. Conflicting evidence fails the backup. | The v1 writer omitted both confirmed fixture receipts, including with concurrent maintenance. The surviving client had zero restored rows for that issuance. The scheduled backup succeeded with conflicting evidence. The identical-row control awaits a writer that materializes accepted history. |
+| Questionnaire reconciliation | Preserve the later submission exactly once, retain the confirmed pending deadline and expire an unconfirmed invitation at closure. | The v1 R2 restore accepted both a repeat submission and a submission for the unconfirmed invite (201). Local simulation of native bookmark recovery also returned the previously submitted invite as pending. A second native reconciliation returned 500. |
+| Backup capacity | Alert on an individual envelope at 12 MiB, allow 16 MiB, then fail safely one byte above the limit. | The monitor reported healthy at 12 MiB and 16 MiB. The below-threshold control passed. The actual writer verified a 16 MiB envelope. At 16 MiB + 1 the scheduled backup failed, recorded a sanitized failure and preserved the verified object's ETag and the backup inventory. |
+
+The v1 checksum control passed. The v2 checksum case awaits version support. T016 runs the two authored pre-restore draft tests after both readers and guarded owner writes work. They check all eleven publication tokens, the client revision, stale writes with fresh owner authentication, success-audit counts and reviewed writes.
+
+### T005 contract and performance inventory
+
+Ran `pnpm exec vitest run scripts/tests/contract-declarations.test.ts scripts/tests/contracts.test.ts scripts/tests/v1-contract.test.ts --reporter=dot`. Of 182 cases, 145 passed and 37 failed on the foundation baseline.
+
+- The performance runner selected the same 13 historical GET templates for every profile. Foundation requires 17, US1 requires 18, and release requires 21, with four concrete copy pages for one template. The runner accepted an unknown profile, a candidate missing an inherited GET and an unassigned new GET.
+- Removing a 412 or 428 declaration from any of the eight editorial PUT templates passed the old declaration check. So did removing the 409 from any of the three client PUTs. The harness caught missing owner denials, private response headers, retry headers and mismatched provider outcomes.
+- The 0.3.0 wire contract accepted the valid expanded bootstrap and ID-based client forms. The shared 001 readers rejected those positive controls. The six-field reader and wire contract rejected delivery settings in a public config. The independent 0.3.0 schema checks for normalized inquiries, gallery bounds, lists, prices, strong tags and site-section tags passed.
+
+T010 owns phase selection and declarations. T011 owns the ID-based shared readers. The performance test now calls the same historical selection function exercised by this regression suite.
+
+### T006 publication and owner-edit regressions
+
+Ran `pnpm exec vitest run apps/api/tests/content.test.ts apps/api/tests/clients.test.ts apps/api/tests/gallery.test.ts apps/api/tests/pricing.test.ts apps/api/tests/public.test.ts apps/api/tests/middleware.test.ts apps/web/tests/content.test.tsx apps/web/tests/pricing.test.tsx apps/web/tests/clients.test.tsx packages/shared/tests/categories.test.ts --reporter=dot`. The 001 baseline produced 55 failing and 48 passing cases.
+
+| Area | Expected behavior and observed baseline |
+|---|---|
+| Owner edits | Each of pricing, FAQ and four copy pages must refuse an authorized untagged save with 428 and a stale save with 412. Both requests returned 200 on all six sections. The owner page reads returned 404, including for the unsupported key that requires a field-specific 400. The duplicate pricing position regression passed. |
+| Owner drafts | The component tests simulate a lost reply and a stale reply after a competing save. The 001 editors omitted the reviewed tag and did not read back the winner. The client editor submitted a refreshed form without its original revision. The API accepted an old full-client PUT after a newer edit. |
+| Categories and publication | The client create endpoint rejected a valid session type ID, and the 001 reader did not return a nullable category ID on a General image. The new bootstrap paths returned 404. The race, category rename and withdrawal cases must run again after the 0004 schema and V1 reads are available. |
+| Browser pricing | Ran `pnpm exec playwright test e2e/pricing.spec.ts --grep 'an ID-free owner' --project chromium-desktop` in an isolated checkout with captures disabled. After sign-in, browser JavaScript could not read a tag from the real pricing GET. The ID-free PUT, web publication, print and downloaded PDF checks follow that assertion at T015. A standalone generation check confirmed that the shipped PDF includes its revision in the document subject. |
+
+Full workspace type checking passed. Once the 412 and 428 responses exist, the same tests check the event for each refusal against its HTTP request ID. They also verify the unchanged publication and edit tag, zero success audits and absence of submitted values from the event.
+
+### T007 and T008 local privacy, routing and isolation baselines
+
+Ran `pnpm exec vitest run scripts/tests/web-worker.test.ts scripts/tests/private-browser.test.ts scripts/tests/release-config.test.ts scripts/tests/sanitize-test-output.test.ts scripts/tests/privacy-gates.test.ts apps/api/tests/e2e-adapter.test.ts packages/shared/tests/workflow.test.ts --reporter=dot`. The 001 baseline returned 25 passes and 42 failures. All records and provider responses were synthetic.
+
+| Behavior | Observation |
+|---|---|
+| Private diagnostics and stored messages | The diagnostic redactor retained session, grant, code, contact and inquiry fixture values. The archive scanner skipped an extensionless resource. Expanded private links reached the stub mailbox and sent history. The writer and reader both admitted a session URL in historical mail. |
+| Worker isolation | Selected `e2e/worker-isolation.spec.ts` with `RI_STACK_ISOLATION=1` in Chromium using a disposable checkout and a configuration without global web servers. Fresh application stacks received independent loopback origins and working directories. The inherited launcher did not serve the assigned origins. The readiness assertion failed before seeding. T017 supplies the per-worker launcher and T019 verifies the two post-reset reads. |
+| Diagnostic retry | Ran `pnpm exec vitest run scripts/tests/diagnostic-trial.test.ts` with `RI_VERIFY_DIAGNOSTIC=1` in a disposable checkout. The original attempt and its one retry both failed at the controlled questionnaire assertion. The baseline produced zero trace archives and zero failure screenshots. Its artifact command returned success despite missing evidence. The outer test failed on the missing retry archive. The unit controls also found that unreadable and unsafe artifacts were retained. T019 must verify the pinned Trace Viewer and the mask over the real form field. |
+| Private and public web routing | Desktop Chromium requested the original routes, the eighth prerender, the private shell and their aliases. The Portfolio and private document requests returned 404. Some named document paths redirected to a trailing slash. The gateway served assets directly for canonical marketing routes. Both local and generated production Worker-first lists omitted the new routes. Run `pnpm exec playwright test e2e/seo.spec.ts --project chromium-desktop --workers 1` against a loopback build. |
+| Rehearsal mail and clocks | The fallback mail runtime attempted the mock provider five times and the tester received no message. No external request left the test. After replacing the fixture API and restarting its runner, the 001 runtime returned the advancing wall clock instead of the fixed 2031 instant. At code and grant deadline equality, both still appeared valid. Missing run state did not fail closed. Reproduce with `pnpm exec vitest run scripts/tests/private-browser.test.ts -t 'fixed proof clock\|fixture clock controls\|rehearsal delivery requires'`. |
+
+### T009 foundation baseline
+
+The complete baseline command `pnpm exec vitest run -t '^(?!.*invalidates all pre-restore edit tokens)' --reporter=dot` reported 474 passing, 164 failing and three skipped tests. The failures match the targeted groups above: four migration, 26 recovery and monitoring, 37 contract, 55 publication and owner editing, and 42 privacy and routing. The two restore-revision cases run at T016. The opt-in diagnostic trial ran independently against Chromium and failed for the missing trace as recorded above. Workspace type checking, lint and the source privacy gate passed.
+
+Before switching the contract consumers, `pnpm exec vitest run scripts/tests/v1-contract.test.ts -t 'validates the strong ETag on an owner FAQ response' --reporter=dot` passed. The helper accepted the strong header and rejected both the missing and weak header.
+
+### T010 contract consumers
+
+The Worker test adapter, declaration tests, response tests and browser performance sampler now use 0.3.0. The GET profile still derives its 13 inherited templates from the historical document. The foundation, US1 and release sets contain 17, 18 and 21 templates respectively. Every set exercises four copy page keys. A new check for successful requests first demonstrated that malformed code-request JSON and a missing conditional header passed the old validator. The same checks now reject both inputs.
+
+`pnpm exec vitest run scripts/tests/contracts.test.ts scripts/tests/contract-declarations.test.ts --reporter=dot` passed all 51 tests. The focused run including the strong owner FAQ header passed all 46 selected cases. `pnpm exec playwright test e2e/performance.spec.ts --list --project chromium-desktop` discovered the sampler. Its latency measurements on migrated fixtures are scheduled for T019. Workspace type checking and lint passed.
+
+### T011 shared category and editor readers
+
+The shared bootstrap and client readers initially failed eleven candidate-contract cases. The shared owner/public category-list test also rejected valid input, and the original inquiry validator rejected offered type IDs. After the reader changes, `pnpm exec vitest run scripts/tests/v1-contract.test.ts packages/shared/tests/categories.test.ts -t '^(?!.*template uses)' --reporter=dot` passed 134 cases. The separate template substitution case belongs to T014. The historical six-field reader remains in the predecessor path. The API and editors still running on the 001 schema explicitly use its client reader until T014.
+
+### T012 populated D1 migration
+
+All four cases in `pnpm exec vitest run apps/api/tests/migration.test.ts --reporter=dot` failed on the three-migration baseline and passed with 0004. The local D1 trial preserved four ordered photos, three clients, related email, answers, invitations, checklist state and R2 keys. General became null. The three fixed service IDs matched the shared mapping. The singleton had eleven distinct fresh revision values. Both unmapped-value fixtures and the injected late failure rolled back, and the clean retry applied the journal entry once.
+
+An independent in-memory SQLite application of 0001–0004 matched the Drizzle snapshot’s 31 tables, their columns and declared indexes. Foreign-key inspection returned no violations. These results cover local data only.
+
+### T013 seed and reset checkpoint — open
+
+Ran `pnpm exec vitest run apps/api/tests/e2e-adapter.test.ts -t 'browser reset seeds|reset removes custom|performance content uses' --reporter=dot` on migrated local D1/R2. Before the fixture update, reset retained the fourth category and a client insert referenced the removed column. After the update, both reset cases passed, including removal of custom publication data and fresh edit tags. The performance case now reaches questionnaire invitation creation, where the application’s existing client reader still requests `clients.shoot_type`. D1 returned `no such column: shoot_type`. T014 owns conversion of that reader to `session_type_id` and the current category name. The non-parallel T013 checkpoint remains open.
+
+At this checkpoint the three contract suites and the populated D1 migration suite passed all 188 tests together. Formatting, lint, workspace type checking, the source privacy scan and the local production build also passed. These checks do not close the T013 integration failure.

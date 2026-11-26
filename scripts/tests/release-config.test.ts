@@ -5,6 +5,33 @@ import { tmpdir } from 'node:os';
 import { join, resolve, dirname, basename } from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { marketingPaths, documentAliases } from '../../e2e/marketing-routes';
+
+function checkWorkerRoutes(rules: string[]) {
+  const routed = (path: string) =>
+    rules.some((rule) => (rule.endsWith('*') ? path.startsWith(rule.slice(0, -1)) : path === rule));
+  for (const path of marketingPaths) {
+    for (const address of [path, ...documentAliases(path)])
+      expect.soft(routed(address), address).toBe(true);
+  }
+  for (const path of ['/s/fixture', '/q/fixture', '/admin', '/admin/pricing'])
+    expect.soft(routed(path), path).toBe(true);
+  for (const path of [
+    '/assets/example.js',
+    '/photos/preview.webp',
+    '/robots.txt',
+    '/sitemap.xml',
+    '/family/gallery.webp',
+  ])
+    expect.soft(routed(path), path).toBe(false);
+}
+
+test('local Worker-first routes cover all document aliases and private paths while serving media statically', () => {
+  const source = readFileSync('apps/web/wrangler.toml', 'utf8');
+  const rules = source.match(/run_worker_first\s*=\s*(\[[^\]]*\])/s)?.[1];
+  expect(rules).toBeDefined();
+  checkWorkerRoutes([...rules!.matchAll(/"([^"]+)"/g)].map((match) => match[1]!));
+});
 
 test('prepared deployment config keeps owner allowlist and Google credentials in Worker secrets', () => {
   const parent = realpathSync(tmpdir());
@@ -66,6 +93,31 @@ test('prepared deployment config keeps owner allowlist and Google credentials in
       tag: 'bulk-reads-v1',
       new_sqlite_classes: ['BulkReads'],
     });
+    expect(config.main).toBe(resolve(directory, 'apps/api/src/index.ts'));
+    expect(JSON.stringify(config)).not.toMatch(/rehearsal-api|REHEARSAL_MAILBOX|REHEARSAL_CLOCK/i);
+    execFileSync(
+      process.execPath,
+      [
+        '--import',
+        pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href,
+        resolve('scripts/prepare-release.ts'),
+        'web',
+      ],
+      {
+        cwd: directory,
+        stdio: 'pipe',
+        env: {
+          ...process.env,
+          WEB_WORKER_NAME: 'fixture-web',
+          WEB_ORIGIN: 'https://web.release-fixture.dev',
+          API_ORIGIN: 'https://api.release-fixture.dev',
+          PUBLIC_CONTACT_EMAIL: 'hello@release-fixture.dev',
+          TURNSTILE_SITE_KEY: 'fixture-approved-site-key',
+        },
+      },
+    );
+    const web = JSON.parse(readFileSync(join(directory, '.wrangler/release-web.jsonc'), 'utf8'));
+    checkWorkerRoutes(web.assets.run_worker_first);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

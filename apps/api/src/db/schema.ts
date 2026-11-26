@@ -15,6 +15,10 @@ const at = (name: string) =>
     .notNull()
     .default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`);
 const timestamps = () => ({ createdAt: at('created_at'), updatedAt: at('updated_at') });
+const revision = (name: string) =>
+  text(name)
+    .notNull()
+    .default(sql`(lower(hex(randomblob(16))))`);
 // The independent recovery ledger is never implicitly recreated after initialization.
 export const lifecycleState = sqliteTable(
   'lifecycle_state',
@@ -32,11 +36,35 @@ export const lifecycleState = sqliteTable(
     check('lifecycle_restore_status', sql`${t.restoreStatus} IN (0,1,2)`),
   ],
 );
+export const categories = sqliteTable(
+  'categories',
+  {
+    id: id(),
+    name: text('name').notNull(),
+    normalizedName: text('normalized_name').notNull().unique(),
+    serviceKey: text('service_key').unique(),
+    sortOrder: integer('sort_order').notNull().unique(),
+    showInPortfolio: integer('show_in_portfolio', { mode: 'boolean' }).notNull(),
+    offerForInquiries: integer('offer_for_inquiries', { mode: 'boolean' }).notNull(),
+  },
+  (t) => [
+    check(
+      'category_name',
+      sql`length(trim(${t.name})) BETWEEN 1 AND 40 AND ${t.name}=trim(${t.name}) AND ${t.normalizedName}<>'general'`,
+    ),
+    check('category_position', sql`${t.sortOrder}>=0`),
+    check('category_flags', sql`${t.showInPortfolio} IN (0,1) AND ${t.offerForInquiries} IN (0,1)`),
+    check(
+      'category_service',
+      sql`${t.serviceKey} IS (CASE ${t.id} WHEN '01K00000000000000000000001' THEN 'maternity' WHEN '01K00000000000000000000002' THEN 'newborn' WHEN '01K00000000000000000000003' THEN 'family' END) AND (${t.serviceKey} IS NULL OR (${t.showInPortfolio}=1 AND ${t.offerForInquiries}=1))`,
+    ),
+  ],
+);
 export const galleryImages = sqliteTable(
   'gallery_images',
   {
     id: id(),
-    tag: text('tag').notNull(),
+    categoryId: text('category_id').references(() => categories.id, { onDelete: 'restrict' }),
     altText: text('alt_text').notNull(),
     sortOrder: integer('sort_order').notNull().unique(),
     width: integer('width').notNull(),
@@ -48,7 +76,7 @@ export const galleryImages = sqliteTable(
     ...timestamps(),
   },
   (t) => [
-    check('gallery_tag', sql`${t.tag} IN ('maternity','newborn','family','general')`),
+    index('gallery_category').on(t.categoryId),
     check('gallery_alt', sql`length(trim(${t.altText})) BETWEEN 1 AND 200`),
     check(
       'gallery_pixels',
@@ -255,13 +283,20 @@ export const clients = sqliteTable(
     lastName: text('last_name').notNull(),
     email: text('email').notNull(),
     phone: text('phone'),
-    shootType: text('shoot_type').notNull(),
+    sessionTypeId: text('session_type_id')
+      .notNull()
+      .references(() => categories.id, { onDelete: 'restrict' }),
+    sharingRevision: revision('sharing_revision'),
     sessionDate: text('session_date'),
     notes: text('notes').notNull().default(''),
     ...timestamps(),
   },
   (t) => [
-    check('client_shoot', sql`${t.shootType} IN ('maternity','newborn','family')`),
+    index('clients_session_type').on(t.sessionTypeId),
+    check(
+      'client_revision',
+      sql`length(${t.sharingRevision})=32 AND ${t.sharingRevision} NOT GLOB '*[^a-f0-9]*'`,
+    ),
     check(
       'client_lengths',
       sql`length(trim(${t.firstName})) BETWEEN 1 AND 80 AND length(trim(${t.lastName})) BETWEEN 1 AND 80 AND length(${t.notes})<=4000`,
@@ -380,5 +415,153 @@ export const clientEmails = sqliteTable(
       foreignColumns: [questionnaireInvites.id, questionnaireInvites.clientId],
     }),
     index('emails_by_client').on(t.clientId, t.sentAt),
+  ],
+);
+
+export const testimonials = sqliteTable(
+  'testimonials',
+  {
+    id: id(),
+    quote: text('quote').notNull(),
+    attribution: text('attribution').notNull(),
+    sortOrder: integer('sort_order').notNull().unique(),
+    permissionConfirmedAt: text('permission_confirmed_at').notNull(),
+  },
+  (t) => [
+    check(
+      'testimonial_text',
+      sql`length(trim(${t.quote}))>=1 AND length(${t.quote})<=600 AND length(trim(${t.attribution}))>=1 AND length(${t.attribution})<=80`,
+    ),
+    check('testimonial_order', sql`${t.sortOrder}>=0`),
+  ],
+);
+
+export const siteContent = sqliteTable(
+  'site_content',
+  {
+    id: integer('id').primaryKey(),
+    heroImageId: text('hero_image_id').references(() => galleryImages.id, { onDelete: 'restrict' }),
+    homeIntroMd: text('home_intro_md').notNull(),
+    serviceArea: text('service_area').notNull(),
+    socialLinks: text('social_links').notNull().default('[]'),
+    descriptionOverrides: text('description_overrides').notNull().default('{}'),
+    updatedAt: at('updated_at'),
+    categoriesRevision: revision('categories_revision'),
+    testimonialsRevision: revision('testimonials_revision'),
+    homeRevision: revision('home_revision'),
+    descriptionsRevision: revision('descriptions_revision'),
+    socialRevision: revision('social_revision'),
+    pricingRevision: revision('pricing_revision'),
+    faqRevision: revision('faq_revision'),
+    aboutRevision: revision('about_revision'),
+    maternityRevision: revision('maternity_revision'),
+    newbornRevision: revision('newborn_revision'),
+    familyRevision: revision('family_revision'),
+  },
+  (t) => [
+    check('content_singleton', sql`${t.id}=1`),
+    check(
+      'home_text',
+      sql`length(trim(${t.homeIntroMd}))>=1 AND length(${t.homeIntroMd})<=1200 AND length(trim(${t.serviceArea}))>=1 AND length(${t.serviceArea})<=200`,
+    ),
+    check(
+      'content_json',
+      sql`json_type(${t.socialLinks})='array' AND json_array_length(${t.socialLinks})<=8 AND json_type(${t.descriptionOverrides})='object'`,
+    ),
+  ],
+);
+
+export const clientSessionDetails = sqliteTable(
+  'client_session_details',
+  {
+    clientId: text('client_id')
+      .primaryKey()
+      .references(() => clients.id, { onDelete: 'cascade' }),
+    clientMessage: text('client_message').notNull().default(''),
+    recipientEmail: text('recipient_email'),
+    updatedAt: at('updated_at'),
+  },
+  (t) => [
+    check(
+      'detail_lengths',
+      sql`length(${t.clientMessage})<=2000 AND (${t.recipientEmail} IS NULL OR length(${t.recipientEmail}) BETWEEN 1 AND 254)`,
+    ),
+  ],
+);
+export const clientSessionLinks = sqliteTable(
+  'client_session_links',
+  {
+    id: id(),
+    clientId: text('client_id')
+      .notNull()
+      .unique()
+      .references(() => clients.id, { onDelete: 'cascade' }),
+    generationId: text('generation_id').notNull(),
+    tokenHash: text('token_hash').unique(),
+    recipientHash: text('recipient_hash'),
+    createdAt: at('created_at'),
+    retiredAt: text('retired_at'),
+    sendTimes: text('send_times').notNull().default('[]'),
+    wrongTimes: text('wrong_times').notNull().default('[]'),
+  },
+  (t) => [
+    check(
+      'session_link_state',
+      sql`(${t.retiredAt} IS NULL AND ${t.tokenHash} IS NOT NULL AND length(${t.tokenHash})=64 AND ${t.recipientHash} IS NOT NULL AND length(${t.recipientHash})=64) OR (${t.retiredAt} IS NOT NULL AND ${t.tokenHash} IS NULL AND ${t.recipientHash} IS NULL)`,
+    ),
+    check(
+      'session_link_times',
+      sql`json_type(${t.sendTimes})='array' AND json_array_length(${t.sendTimes})<=5 AND json_type(${t.wrongTimes})='array' AND json_array_length(${t.wrongTimes})<=10`,
+    ),
+  ],
+);
+export const clientSessionCodes = sqliteTable(
+  'client_session_codes',
+  {
+    linkId: text('link_id')
+      .primaryKey()
+      .references(() => clientSessionLinks.id, { onDelete: 'cascade' }),
+    issuanceId: text('issuance_id').notNull().unique(),
+    codeHash: text('code_hash').notNull(),
+    requestedAt: text('requested_at').notNull(),
+    expiresAt: text('expires_at').notNull(),
+    usedAt: text('used_at'),
+  },
+  (t) => [
+    check('session_code_hash', sql`length(${t.codeHash})=64`),
+    index('session_code_expiry').on(t.expiresAt),
+  ],
+);
+export const clientSessionGrants = sqliteTable(
+  'client_session_grants',
+  {
+    grantHash: text('grant_hash').primaryKey(),
+    linkId: text('link_id')
+      .notNull()
+      .references(() => clientSessionLinks.id, { onDelete: 'cascade' }),
+    createdAt: at('created_at'),
+    expiresAt: text('expires_at').notNull(),
+  },
+  (t) => [
+    check('session_grant_hash', sql`length(${t.grantHash})=64`),
+    index('session_grants_by_link').on(t.linkId),
+    index('session_grant_expiry').on(t.expiresAt),
+  ],
+);
+export const verificationHistoryReceipts = sqliteTable(
+  'verification_history_receipts',
+  {
+    issuanceId: text('issuance_id').primaryKey(),
+    clientId: text('client_id')
+      .notNull()
+      .references(() => clients.id, { onDelete: 'cascade' }),
+    reservedAt: text('reserved_at').notNull(),
+    gmailMessageId: text('gmail_message_id'),
+    acceptedAt: text('accepted_at'),
+  },
+  (t) => [
+    check('verification_accepted', sql`(${t.gmailMessageId} IS NULL)=(${t.acceptedAt} IS NULL)`),
+    index('verification_receipts_client').on(t.clientId),
+    index('verification_receipts_reserved').on(t.reservedAt),
   ],
 );

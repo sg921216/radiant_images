@@ -3,6 +3,7 @@ import { assertLocalTarget } from '../scripts/local-target';
 import { randomToken, sha256 } from '../apps/api/src/services/crypto';
 import { redeemGrant } from '../apps/api/src/services/session';
 import { createInvitation } from '../apps/api/src/services/questionnaire';
+import { SERVICE_CATEGORY_IDS, SHOOT_TYPES } from '../packages/shared/src';
 const fixtureId = (prefix: string, n: number) =>
   `${prefix}${String(n).padStart(26 - prefix.length, '0')}`;
 export async function seedPerformanceData(
@@ -15,12 +16,12 @@ export async function seedPerformanceData(
   for (let index = 0; index < 200; index++)
     statements.push(
       env.DB.prepare(
-        "INSERT INTO clients(id,first_name,last_name,email,shoot_type,notes) VALUES (?,'Synthetic',?,?,?,'Performance fixture only')",
+        "INSERT INTO clients(id,first_name,last_name,email,session_type_id,notes) VALUES (?,'Synthetic',?,?,?,'Performance fixture only')",
       ).bind(
         fixtureId('01C', index),
         `Client ${index}`,
         `fixture-${index}@example.invalid`,
-        ['maternity', 'newborn', 'family'][index % 3],
+        SERVICE_CATEGORY_IDS[SHOOT_TYPES[index % SHOOT_TYPES.length]!],
       ),
     );
   for (let index = 0; index < 10; index++)

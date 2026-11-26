@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, expect, test } from 'vitest';
 import { createApp } from './helpers/app';
+import { createApp as createApi } from '../src';
 import { ownerHeaders } from './helpers/owner';
 import { seedLocalDatabase } from '../src/db/seedData';
 import type { Env } from '../src/env';
@@ -30,6 +31,170 @@ const ids = [
   '01K00000000000000000000002',
   '01K00000000000000000000003',
 ];
+const familyType = '01K00000000000000000000003';
+const currentInput = {
+  firstName: 'Studio',
+  lastName: 'Fixture',
+  email: 'studio@example.invalid',
+  phone: null,
+  sessionDate: null,
+  notes: 'Initial studio notes',
+  sessionTypeId: familyType,
+};
+const clientEdits = () =>
+  env.DB.prepare(
+    "SELECT count(*) AS n FROM audit_events WHERE action='client.edited' AND outcome='ok'",
+  ).first<number>('n');
+test('a withdrawn client type keeps its assignment and sent mail retains the label used at dispatch', async () => {
+  let sent = 0;
+  const instance = createApi({
+    now,
+    fetch: async (url) => {
+      if (String(url).endsWith('/token')) return Response.json({ access_token: 'synthetic' });
+      if (String(url).endsWith('/messages/send')) return Response.json({ id: 'fixture-' + ++sent });
+      throw new Error('Unexpected provider request');
+    },
+  });
+  expect((await instance.request('/public/v1/bootstrap', {}, env)).status).toBe(200);
+  const type = '01K00000000000000000000072';
+  await env.DB.prepare(
+    "INSERT INTO categories (id,name,normalized_name,service_key,sort_order,show_in_portfolio,offer_for_inquiries) VALUES (?,'Studio','studio',NULL,3,1,1)",
+  )
+    .bind(type)
+    .run();
+  const input = { ...currentInput, sessionTypeId: type };
+  const created = await call('/admin/clients', 'POST', input);
+  expect(created.status).toBe(201);
+  const path = '/admin/clients/' + (await created.json<{ id: string }>()).id;
+  const send = () =>
+    instance.request(
+      path + '/emails',
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          subject: 'Your {{shootType}} session',
+          body: 'Preparing for {{shootType}}',
+        }),
+      },
+      env,
+    );
+  expect((await send()).status).toBe(201);
+  await env.DB.prepare(
+    "UPDATE categories SET name='Extended Family',normalized_name='extended family',offer_for_inquiries=0 WHERE id=?",
+  )
+    .bind(type)
+    .run();
+  const detail = await (
+    await call(path)
+  ).json<{ sessionTypeName: string; sharingRevision: string }>();
+  expect(detail.sessionTypeName).toBe('Extended Family');
+  expect(
+    (
+      await call(path, 'PUT', {
+        ...input,
+        notes: 'Changed unrelated field',
+        expectedRevision: detail.sharingRevision,
+      })
+    ).status,
+  ).toBe(200);
+  expect((await call('/admin/clients', 'POST', input)).status).toBe(400);
+  expect((await send()).status).toBe(201);
+  const history = (
+    await env.DB.prepare('SELECT subject,body FROM client_emails ORDER BY gmail_message_id').all()
+  ).results;
+  expect(history).toEqual(
+    ['Studio', 'Extended Family'].map((label) => ({
+      subject: 'Your ' + label + ' session',
+      body: 'Preparing for ' + label,
+    })),
+  );
+  expect(sent).toBe(2);
+});
+test.each([
+  ['firstName', 'Changed'],
+  ['lastName', 'Changed'],
+  ['email', 'changed@example.invalid'],
+  ['phone', '555-0100'],
+  ['sessionDate', '2027-03-01'],
+  ['notes', 'Reviewed change'],
+  ['sessionTypeId', '01K00000000000000000000002'],
+])(
+  'only a current material %s edit advances the ordinary client revision',
+  async (field, value) => {
+    const created = await call('/admin/clients', 'POST', currentInput);
+    expect(created.status).toBe(201);
+    const path = '/admin/clients/' + (await created.json<{ id: string }>()).id;
+    const read = async () =>
+      (await call(path)).json<{ sharingRevision: string; [key: string]: unknown }>();
+    const before = await read();
+    expect(/^[0-9a-f]{32}$/.test(before.sharingRevision)).toBe(true);
+    const draft = { ...currentInput, expectedRevision: before.sharingRevision };
+    expect((await call(path, 'PUT', draft)).status).toBe(200);
+    expect((await read()).sharingRevision === before.sharingRevision).toBe(true);
+    expect(await clientEdits()).toBe(0);
+    expect((await call(path, 'PUT', { ...draft, [field!]: value })).status).toBe(200);
+    const updated = await read();
+    expect(
+      /^[0-9a-f]{32}$/.test(updated.sharingRevision) &&
+        updated.sharingRevision !== before.sharingRevision,
+    ).toBe(true);
+    expect(updated[field!]).toBe(value);
+    const refused = await call(path, 'PUT', { ...draft, notes: 'Outdated draft' });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ error: { code: 'session_share_changed' } });
+    expect(JSON.stringify(await read()) === JSON.stringify(updated)).toBe(true);
+    expect(await clientEdits()).toBe(1);
+  },
+);
+
+test('older client editor retains its instructions after a newer full edit', async () => {
+  const instance = createApi({ now, fetch });
+  const legacy = { ...client, phone: null, sessionDate: null };
+  // Use the deployed create shape on either schema to reach the old-tab scenario.
+  const cols = (await env.DB.prepare('PRAGMA table_info(clients)').all<{ name: string }>()).results;
+  const isLegacy = cols.some((c) => c.name === 'shoot_type');
+  const { shootType: _type, ...ordinary } = legacy;
+  const input = isLegacy ? legacy : { ...ordinary, sessionTypeId: familyType };
+  const created = await call('/admin/clients', 'POST', input);
+  expect(created.status).toBe(201);
+  const path = '/admin/clients/' + (await created.json<{ id: string }>()).id;
+  const read = async () =>
+    (await instance.request(path, { headers }, env)).json<{
+      sharingRevision?: string;
+      lastName: string;
+    }>();
+  const initial = await read();
+  const put = (data: unknown, auth: HeadersInit = {}, bindings: Env = env) =>
+    instance.request(path, { method: 'PUT', headers: auth, body: JSON.stringify(data) }, bindings);
+  const winning = {
+    ...input,
+    lastName: 'Current family name',
+    ...(initial.sharingRevision ? { expectedRevision: initial.sharingRevision } : {}),
+  };
+  expect((await put(winning, headers)).status).toBe(200);
+  const prior = await read();
+  const successes = await clientEdits();
+  expect((await put(legacy)).status).toBe(401);
+  expect(
+    (await put(legacy, headers, { ...env, OWNER_ALLOWLIST: 'other@example.invalid' })).status,
+  ).toBe(403);
+  headers = await ownerHeaders(env);
+  const old = await put({ ...legacy, notes: 'Previous tab notes' }, headers);
+  expect(old.status).toBe(400);
+  expect(await old.json()).toMatchObject({
+    error: {
+      code: 'client_form_updated',
+      message:
+        'Your changes were not saved. Keep this tab open. Open the current client record in a new tab, review its details and copy only the edits you want to save.',
+    },
+  });
+  const missing = await put({ ...ordinary, sessionTypeId: familyType }, headers);
+  expect(missing.status).toBe(400);
+  expect(await missing.json()).toMatchObject({ error: { code: 'validation_failed' } });
+  expect(JSON.stringify(await read()) === JSON.stringify(prior)).toBe(true);
+  expect(await clientEdits()).toBe(successes);
+});
 async function existing() {
   await env.DB.batch(
     ids

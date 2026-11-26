@@ -6,7 +6,12 @@ import { assertLocalTarget } from '../scripts/local-target';
 import { sha256 } from '../apps/api/src/services/crypto';
 import { InvalidImage, type VerifiedImages } from '../apps/api/src/services/imageProvider';
 import { seedPerformanceData } from './performance-data';
-import { galleryUploadSchema, idSchema, imageHeader } from '../packages/shared/src';
+import {
+  galleryUploadSchema,
+  idSchema,
+  imageHeader,
+  SERVICE_CATEGORY_IDS,
+} from '../packages/shared/src';
 type Mode = 'accepted' | 'rejected' | 'lost' | 'captcha_failed' | 'captcha_outage';
 let mode: Mode = 'accepted';
 let now = new Date('2026-11-13T12:00:00.000Z');
@@ -165,11 +170,11 @@ export default {
             });
         }
         await env.DB.prepare(
-          'INSERT INTO gallery_images(id,tag,alt_text,sort_order,width,height,original_mime,original_bytes,original_width,original_height) VALUES (?,?,?,(SELECT COUNT(*) FROM gallery_images),?,?,?,?,?,?)',
+          'INSERT INTO gallery_images(id,category_id,alt_text,sort_order,width,height,original_mime,original_bytes,original_width,original_height) VALUES (?,?,?,(SELECT COUNT(*) FROM gallery_images),?,?,?,?,?,?)',
         )
           .bind(
             id,
-            metadata.tag,
+            metadata.tag === 'general' ? null : SERVICE_CATEGORY_IDS[metadata.tag],
             metadata.altText,
             metadata.width,
             metadata.height,
