@@ -96,7 +96,7 @@ export function createContractValidator() {
     'serialized-https-profile-url',
     (value: string) => publishedSocialProfileSchema.shape.url.safeParse(value).success,
   );
-  // JSON Schema's uniqueItems compares whole objects. Pricing uses a composite key.
+  // JSON Schema's uniqueItems compares whole objects, including non-key fields.
   ajv.addKeyword({
     keyword: 'x-uniqueBy',
     type: 'array',
@@ -105,6 +105,22 @@ export function createContractValidator() {
     validate(fields: string[], rows: Record<string, unknown>[]) {
       const keys = rows.map((row) => JSON.stringify(fields.map((field) => row?.[field])));
       return new Set(keys).size === rows.length;
+    },
+  });
+  ajv.addKeyword({
+    keyword: 'x-uniqueTrimmedTextBy',
+    type: 'array',
+    schemaType: 'string',
+    validate(field: string, rows: Record<string, unknown>[]) {
+      const keys = new Set<string>();
+      for (const row of rows) {
+        const value = row?.[field];
+        if (typeof value !== 'string') continue; // The item schema checks the field type.
+        const key = value.trim().toLowerCase();
+        if (keys.has(key)) return false;
+        keys.add(key);
+      }
+      return true;
     },
   });
   return ajv;

@@ -398,6 +398,23 @@ const wire =
 const normalized = '#/components/schemas/NormalizedInquiry';
 
 const inheritedInquiry = inquirySchema(publicSettings, new Date('2026-11-20T12:00:00Z'));
+test.each(['preferredTimeframe', 'childrenDetails'])(
+  '%s uses the same optional text boundary before and after normalization',
+  (field) => {
+    const limit = 'x'.repeat(2000);
+    for (const raw of ['', ' \t ', '  mid-March  ', ' ' + limit + ' ']) {
+      expect(accepts(wire, { ...inquiry, [field]: raw })).toBe(true);
+      expect(accepts(normalized, { ...inquiry, [field]: raw })).toBe(false);
+    }
+    expect(accepts(normalized, inquiry)).toBe(true);
+    expect(accepts(normalized, { ...inquiry, [field]: limit })).toBe(true);
+    const overlong = { ...inquiry, [field]: limit + 'x' };
+    // Child details can be hidden. Only the service knows whether to retain them.
+    expect(accepts(wire, overlong)).toBe(field === 'childrenDetails');
+    expect(accepts(normalized, overlong)).toBe(false);
+  },
+);
+
 test.each([
   { label: 'blank first name', fields: { firstName: '   ' }, valid: false },
   { label: 'padded email', fields: { email: ' client@example.invalid ' }, valid: true },
@@ -515,6 +532,49 @@ test('the public category list exposes offered choices and the owner can still e
     expect(accepts(schema, [fixed[0], fixed[1], custom])).toBe(false);
     expect(accepts(schema, [...fixed, { ...custom, serviceKey: 'family' }])).toBe(false);
   }
+});
+
+test.each(['CategoryListInput', 'CategoryList', 'PublicCategoryList'])(
+  '%s requires distinct IDs, positions and case-insensitive trimmed names',
+  (schema) => {
+    const ref = '#/components/schemas/' + schema;
+    const rows = ['maternity', 'newborn', 'family'].map((name, sortOrder) => ({
+      id: String(sortOrder).padStart(26, '0'),
+      name,
+      sortOrder,
+      showInPortfolio: true,
+      offerForInquiries: true,
+      ...(schema === 'CategoryListInput' ? {} : { serviceKey: name }),
+    }));
+    expect(accepts(ref, rows)).toBe(true);
+    for (const collision of [
+      { id: rows[0]!.id },
+      { sortOrder: 0 },
+      { name: schema === 'CategoryListInput' ? ' MATERNITY ' : 'MATERNITY' },
+    ]) {
+      expect(accepts(ref, [rows[0], rows[1], { ...rows[2], ...collision }])).toBe(false);
+    }
+  },
+);
+
+test.each(['TestimonialListInput', 'TestimonialList'])(
+  '%s rejects repeated IDs or positions even when the wording differs',
+  (schema) => {
+    const ref = '#/components/schemas/' + schema;
+    const first = { id: '0'.repeat(26), quote: 'First quote', attribution: 'A', sortOrder: 0 };
+    const second = { ...first, id: '1'.repeat(26), quote: 'Second quote', sortOrder: 1 };
+    expect(accepts(ref, [first, second])).toBe(true);
+    expect(accepts(ref, [first, { ...second, id: first.id }])).toBe(false);
+    expect(accepts(ref, [first, { ...second, sortOrder: first.sortOrder }])).toBe(false);
+  },
+);
+
+test.each(['SocialLinksInput', 'SocialLinks'])('%s requires distinct profile IDs', (schema) => {
+  const ref = '#/components/schemas/' + schema;
+  const first = { id: '0'.repeat(26), label: 'Photo feed', url: 'https://example.org/photos' };
+  const second = { id: '1'.repeat(26), label: 'Studio', url: 'https://example.org/studio' };
+  expect(accepts(ref, [first, second])).toBe(true);
+  expect(accepts(ref, [first, { ...second, id: first.id }])).toBe(false);
 });
 
 test('owner verification addresses use the client email rule and return the trimmed address', () => {

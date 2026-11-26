@@ -737,7 +737,7 @@ components:
         turnstileToken: {type: string, minLength: 1, maxLength: 2048}
         dueDate:
           description: Raw conditional input. Resolve the offered service key before applying the normalized date rule.
-        preferredTimeframe: {type: string, minLength: 0, maxLength: 2000}
+        preferredTimeframe: {$ref: '#/components/schemas/InquiryTextInput'}
         childrenParticipating: {type: boolean}
         childrenDetails:
           description: Raw conditional input. Drop it when hidden before applying the normalized text rule.
@@ -756,7 +756,7 @@ components:
         free-text timeframe are independently optional.
 
     NormalizedInquiry:
-      description: Validate the server projection after removing inapplicable fields. A retained due date must also meet the owner-timezone 18-month bound. A retained child detail must be text of at most 2,000 characters.
+      description: Remove hidden fields and omit blank optional answers. Trim applicable timeframe and child details before checking their 2,000-character limits. A retained due date must also meet the owner-timezone 18-month bound.
       allOf:
         - {$ref: '#/components/schemas/InquirySubmission'}
         - type: object
@@ -778,7 +778,8 @@ components:
               maxLength: 20
               pattern: '^[+0-9().-][+0-9 ().-]*[+0-9().-]$'
             dueDate: {type: string, format: date}
-            childrenDetails: {type: string, maxLength: 2000}
+            preferredTimeframe: {$ref: '#/components/schemas/NormalizedInquiryText'}
+            childrenDetails: {$ref: '#/components/schemas/NormalizedInquiryText'}
 
     Session:
       type: object
@@ -1048,8 +1049,19 @@ components:
       description: Replace an existing entry by its stable ID. Assign a fresh browser-generated ID to
         a new entry. The server resolves the saved service key by ID. Maternity, Newborn and Family remain present and offered for both uses.
 
-    CategoryList:
+    OrderedEditorList:
       type: array
+      x-uniqueBy: [id]
+      allOf:
+        - x-uniqueBy: [sortOrder]
+      description: Each ID and each sort position is independently unique within the list.
+
+    CategoryListKeys:
+      $ref: '#/components/schemas/OrderedEditorList'
+      x-uniqueTrimmedTextBy: name
+
+    CategoryList:
+      $ref: '#/components/schemas/CategoryListKeys'
       maxItems: 20
       items: {$ref: '#/components/schemas/Category'}
       minItems: 3
@@ -1069,7 +1081,7 @@ components:
           - properties: {offerForInquiries: {const: true}}
 
     CategoryListInput:
-      type: array
+      $ref: '#/components/schemas/CategoryListKeys'
       maxItems: 20
       items: {$ref: '#/components/schemas/CategoryInput'}
       minItems: 3
@@ -1088,7 +1100,7 @@ components:
         sortOrder: {type: integer, minimum: 0}
 
     TestimonialList:
-      type: array
+      $ref: '#/components/schemas/OrderedEditorList'
       maxItems: 12
       items: {$ref: '#/components/schemas/Testimonial'}
 
@@ -1106,11 +1118,11 @@ components:
         identical text preserves the existing confirmation.
 
     TestimonialListInput:
-      type: array
+      $ref: '#/components/schemas/OrderedEditorList'
       maxItems: 12
       items: {$ref: '#/components/schemas/TestimonialInput'}
       description: Complete list with distinct IDs and sort positions. Store consent time on the server.
-        Publish only quotation and display attribution in the supplied order.
+        Publish the approved entries by ascending sortOrder.
 
     SocialProfile:
       type: object
@@ -1129,6 +1141,7 @@ components:
 
     SocialLinksInput:
       type: array
+      x-uniqueBy: [id]
       maxItems: 8
       items: {$ref: '#/components/schemas/SocialProfile'}
       description: Complete ordered list. IDs are stable and unique.
