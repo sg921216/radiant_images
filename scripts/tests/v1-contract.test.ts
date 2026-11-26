@@ -242,6 +242,21 @@ test('legacy and V1 bootstrap routes accept their respective gallery shapes', ()
     expect(accepts(path, response)).toBe(true);
     expect(accepts(path, { ...response, gallery: [] })).toBe(true);
   }
+  for (const [path, response, sample] of [
+    [legacy, legacySnapshot, legacyPhoto],
+    [current, currentSnapshot, currentSnapshot.gallery[0]!],
+  ] as const) {
+    const photos = Array.from({ length: 61 }, (_, i) => ({
+      ...sample,
+      id: String(i).padStart(26, '0'),
+      sortOrder: i,
+    }));
+    for (const count of [60, 61]) {
+      const snapshot = { ...response, gallery: photos.slice(0, count) };
+      expect(accepts(path, snapshot)).toBe(count === 60);
+      if (path === legacy) expect(bootstrapSchema.safeParse(snapshot).success).toBe(count === 60);
+    }
+  }
   expect(accepts(current, legacySnapshot)).toBe(false);
   expect(accepts(legacy, currentSnapshot)).toBe(false);
   expect(
@@ -468,6 +483,60 @@ test('only the three fixed services must stay offered for both uses', () => {
       }
     }
   }
+});
+
+test('the public category list exposes offered choices and the owner can still edit withdrawn ones', () => {
+  const admin = '#/paths/~1admin~1categories/get/responses/200/content/application~1json/schema';
+  const published =
+    '#/paths/~1public~1v1~1bootstrap/get/responses/200/content/application~1json/schema/properties/categories';
+  const fixed = ['maternity', 'newborn', 'family'].map((serviceKey, sortOrder) => ({
+    id: String(sortOrder).padStart(26, '0'),
+    name: serviceKey,
+    serviceKey,
+    sortOrder,
+    offerForInquiries: true,
+    showInPortfolio: true,
+  }));
+  const custom = {
+    ...fixed[0]!,
+    id: '4'.repeat(26),
+    name: 'Studio',
+    serviceKey: null,
+    sortOrder: 3,
+  };
+  for (const showInPortfolio of [false, true]) {
+    for (const offerForInquiries of [false, true]) {
+      const list = [...fixed, { ...custom, showInPortfolio, offerForInquiries }];
+      expect(accepts(admin, list)).toBe(true);
+      expect(accepts(published, list)).toBe(showInPortfolio || offerForInquiries);
+    }
+  }
+  for (const schema of [admin, published]) {
+    expect(accepts(schema, [fixed[0], fixed[1], custom])).toBe(false);
+    expect(accepts(schema, [...fixed, { ...custom, serviceKey: 'family' }])).toBe(false);
+  }
+});
+
+test('owner verification addresses use the client email rule and return the trimmed address', () => {
+  const override = '#/components/schemas/SessionDetailsInput/properties/recipientEmail';
+  const confirmation = '#/components/schemas/SessionShareInput/oneOf/0/properties/confirmedAddress';
+  const saved = '#/components/schemas/OwnerSessionShare/properties/verificationAddress';
+  const client = { firstName: 'Studio', lastName: 'Client', shootType: 'family' };
+  for (const email of [
+    ' studio+family@example.invalid ',
+    'studio+family@example.invalid',
+    'studio@localhost',
+    'a..b@example.invalid',
+    'a'.repeat(245) + '@example.invalid',
+    '',
+  ]) {
+    const result = clientInputSchema.safeParse({ ...client, email });
+    for (const schema of [override, confirmation])
+      expect(accepts(schema, email)).toBe(result.success);
+    expect(accepts(saved, email)).toBe(result.success && email === email.trim());
+  }
+  expect(accepts(override, null)).toBe(true);
+  expect(accepts(confirmation, null)).toBe(false);
 });
 
 test('the legacy client-editor refusal tells the owner how to recover the draft', async () => {
@@ -741,3 +810,17 @@ test.each(['pricing', 'faq', 'pages/{page}'])(
     });
   },
 );
+
+test('the contract validates the strong ETag on an owner FAQ response', async () => {
+  const check = (tag?: string) =>
+    assertContract(
+      contract,
+      '/admin/faq',
+      'get',
+      Response.json([], { headers: tag ? { ETag: tag } : {} }),
+    );
+  const tag = '"' + 'a'.repeat(32) + '"';
+  await check(tag);
+  await expect(check()).rejects.toThrow(/Missing contract header: ETag/);
+  await expect(check('W/' + tag)).rejects.toThrow(/Invalid contract header: ETag/);
+});

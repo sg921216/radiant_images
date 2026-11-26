@@ -813,7 +813,7 @@ components:
       properties:
         banner: {oneOf: [{$ref: '#/components/schemas/Banner'}, {type: 'null'}]}
         config: {$ref: '#/components/schemas/PublicConfig'}
-        gallery: {type: array, items: {$ref: '#/components/schemas/LegacyGalleryImage'}}
+        gallery: {type: array, maxItems: 60, items: {$ref: '#/components/schemas/LegacyGalleryImage'}}
         pages: {type: array, items: {$ref: '#/components/schemas/PageContent'}}
         faq: {type: array, items: {$ref: '#/components/schemas/FaqEntry'}}
         pricing: {$ref: '#/components/schemas/PricingRevision'}
@@ -1053,6 +1053,20 @@ components:
       maxItems: 20
       items: {$ref: '#/components/schemas/Category'}
       minItems: 3
+      allOf:
+        - contains: {properties: {serviceKey: {const: maternity}}}
+          maxContains: 1
+        - contains: {properties: {serviceKey: {const: newborn}}}
+          maxContains: 1
+        - contains: {properties: {serviceKey: {const: family}}}
+          maxContains: 1
+
+    PublicCategoryList:
+      $ref: '#/components/schemas/CategoryList'
+      items:
+        anyOf:
+          - properties: {showInPortfolio: {const: true}}
+          - properties: {offerForInquiries: {const: true}}
 
     CategoryListInput:
       type: array
@@ -1320,7 +1334,7 @@ components:
         message: {type: string, minLength: 0, maxLength: 2000}
         recipientEmail:
           oneOf:
-            - {type: string, minLength: 1, maxLength: 254, format: email}
+            - {$ref: '#/components/schemas/TrimmedEmailInput'}
             - {type: 'null'}
       description: Full details save. null selects the email on the client record. Entering, changing
         or clearing a separate address atomically revokes any active link, even when the resulting address
@@ -1335,7 +1349,7 @@ components:
             expectedRevision: {$ref: '#/components/schemas/SharingRevision'}
             shared: {const: true}
             addressConfirmed: {const: true}
-            confirmedAddress: {type: string, minLength: 1, maxLength: 254, format: email}
+            confirmedAddress: {$ref: '#/components/schemas/TrimmedEmailInput'}
             reviewedOtherClientCount:
               type: integer
               minimum: 0
@@ -1355,7 +1369,7 @@ components:
       properties:
         sharingRevision: {$ref: '#/components/schemas/SharingRevision'}
         message: {type: string, minLength: 0, maxLength: 2000}
-        verificationAddress: {type: string, minLength: 1, maxLength: 254, format: email}
+        verificationAddress: {$ref: '#/components/schemas/TrimmedEmailInput', pattern: '^\S+$'}
         usesSeparateAddress: {type: boolean}
         otherClientCount:
           type: integer
@@ -1451,6 +1465,7 @@ paths:
                   config: {$ref: '#/components/schemas/PublicConfig'}
                   gallery:
                     type: array
+                    maxItems: 60
                     items: {$ref: '#/components/schemas/GalleryImage'}
                   pages:
                     type: array
@@ -1459,7 +1474,7 @@ paths:
                     type: array
                     items: {$ref: '#/components/schemas/FaqEntry'}
                   pricing: {$ref: '#/components/schemas/PricingRevision'}
-                  categories: {$ref: '#/components/schemas/CategoryList'}
+                  categories: {$ref: '#/components/schemas/PublicCategoryList'}
                   home: {$ref: '#/components/schemas/HomeContent'}
                   testimonials: {$ref: '#/components/schemas/TestimonialList'}
                   socialLinks: {$ref: '#/components/schemas/SocialLinks'}

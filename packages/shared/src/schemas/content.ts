@@ -1,3 +1,4 @@
+import { LIMITS } from '../constants';
 import { z } from '../validation';
 import {
   emailSchema,
@@ -65,7 +66,7 @@ export const faqSchema = z.strictObject({
 export const bootstrapSchema = z.strictObject({
   banner: bannerSchema.nullable(),
   config: publicConfigSchema,
-  gallery: z.array(galleryImageSchema),
+  gallery: z.array(galleryImageSchema).max(LIMITS.galleryImages),
   pages: z.array(pageSchema),
   faq: z.array(faqSchema),
   pricing: pricingRevisionSchema,

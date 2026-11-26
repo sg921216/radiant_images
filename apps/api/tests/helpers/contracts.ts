@@ -80,6 +80,7 @@ function resolve(document: ContractDocument, value: Reply): Reply {
   return result as Reply;
 }
 function schemaWithDefinitions(document: ContractDocument, schema: object): object {
+  if (!JSON.stringify(schema).includes('#/components/schemas/')) return schema;
   return JSON.parse(
     JSON.stringify({ ...schema, $defs: document.components.schemas }).replaceAll(
       '#/components/schemas/',
@@ -125,7 +126,8 @@ export async function assertContract(
     if (header.required && raw === null) throw new Error(`Missing contract header: ${name}`);
     if (raw !== null) {
       const value = header.schema.type === 'integer' && /^\d+$/.test(raw) ? Number(raw) : raw;
-      if (!ajv.validate(header.schema, value)) throw new Error(`Invalid contract header: ${name}`);
+      if (!ajv.validate(schemaWithDefinitions(document, header.schema), value))
+        throw new Error(`Invalid contract header: ${name}`);
     }
   }
   const schema = reply.content?.['application/json']?.schema;
