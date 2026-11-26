@@ -2,6 +2,89 @@
 
 **Radiant Images V1 · 2026-11-26 · `speckit-fix-findings`**
 
+## Recovered browser and verification coverage · 2026-11-26
+
+| Stage | Resolved | Deferred | Status |
+| --- | ---: | ---: | --- |
+| Fix and reanalysis | 1 | 1 | DEFERRED_REMAINING |
+| After approved documentation edits | 2 | 0 | CLEAN |
+
+**Iteration 1 · G-T024.** The original journey closed the verified browser before rollback. It now confirms that the untouched client can reload successfully in the remembered browser before rotation, reopens the share in the same browser after approved recovery, and checks that the ordinary view request included remembered access. It requires neutral refusal on the wire and no visible summary. The fresh-browser and replacement controls follow.
+
+For the local approved configuration, the acceptance owner approved a verification request with a public, well-formed test value combined with a new D1 read after the response. Both API replies must match the contract’s neutral status and body. D1 must still contain both markers and zero active outgoing links, codes and grants. The isolated T076i criteria retain their separate release obligations. [Browser journey](../../e2e/client-session.spec.ts#L748) · [Storage and response controls](../../apps/api/tests/session-generation.test.ts#L137)
+
+Before changing the checker, the focused regression failed because it accepted a verification response with HTTP 400 after storage retirement. The same command then passed. The controls also exercise a generic missing-route 404, an extra response field and a code row introduced after an earlier passing check.
+
+```text
+pnpm exec vitest run apps/api/tests/session-generation.test.ts -t 'recovered access evidence' --reporter=dot
+pnpm exec vitest run apps/api/tests/session-generation.test.ts apps/api/tests/e2e-adapter.test.ts scripts/tests/private-browser.test.ts scripts/tests/privacy-gates.test.ts --reporter=dot
+pnpm exec playwright test e2e/client-session.spec.ts --grep 'two-generation signing-key rollback' --project=chromium-desktop --project=chromium-mobile --workers=1
+```
+
+**Iteration 2 · Verification.** The four focused suites passed all 44 cases. Type checking, lint and formatting passed for the changed code. Playwright discovered the journey in five projects. Desktop and mobile Chromium both stopped during setup at the T027 owner sharing read with HTTP 404. The recovered-pair assertions await T033. The artifact scanner checked five files and blocked zero.
+
+**Approved documentation follow-up.** The fix-findings run deferred I-TDD because the skill excludes `plan.md`. The user then authorized both core-document edits. The Constitution III row now links the foundation evidence and the scoped C1 decision, and T024 records the local pending-code criterion. Both findings are closed. T024, T033 and T076i retain their execution gates. [Plan](./plan.md#constitution-check) · [T024](./tasks.md#L71) · [Current analysis](./analysis.md#recovered-browser-and-verification-coverage--2026-11-26)
+
+## Retirement evidence review · 2026-11-26
+
+| Stage | Findings resolved | Findings deferred | Status |
+| --- | ---: | ---: | --- |
+| Fix-findings iteration 1 | 0 | 4 | DEFERRED_REMAINING |
+| After approved task edits | 2 | 2 | DEFERRED_REMAINING |
+| After maintainer and acceptance decisions | 4 | 0 | CLEAN |
+
+### Iteration 1 · Evidence and disposition
+
+- **C1 · Critical · Original retirement test evidence.** The original run added the two D1 tests at 17:14:39 UTC, added the retirement service at 17:15:05, then invoked the command below at 17:15:37. The first result at 17:15:54 was two passing tests. The project evidence contains no earlier behavioral failure for retiring both outgoing shares. The current suite includes a third test and passed all three on recheck. This supports set-wide cleanup, isolation of the unaffected generation, atomicity and retry. Retirement sign-off needs either independently retained same-case red evidence or an exception recording the scope, rationale, approving maintainer, risk, compensating verification and expiry. [Tests](../../apps/api/tests/session-generation.test.ts#L70) · [Governance](../../.specify/memory/constitution.md#L228)
+- **A1 · Warning · Retired-binding HTTP evidence.** The recorded gate refusal and durable retirement checks stand. The application-level responses are unobserved for this configuration. Keep the literal outcome assigned to the isolated release rehearsal unless the acceptance owner approves a substitute. The local browser run also depends on T027 for its first owner read. [Previous result](#t024-signing-key-rollback--2026-11-26) · [Rehearsal criteria](./quickstart.md#signing-key-rotation-and-rollback)
+- **I1 · Warning · T024 status.** The discovery command below listed 100 project/test combinations, 20 in each project. The rollback journey appears once per project. Suggested replacement for the task note is “The suite defines 20 client-session journeys. The two-generation rollback case is discoverable in all five projects. Desktop and mobile Chromium last stopped at the T027 owner read (HTTP 404). T033 owns the end-to-end rerun.” The task note remains open for an edit outside this command. [Task note](./tasks.md#L72)
+- **A2 · Warning · Rehearsal mail counts.** Suggested T076i evidence wording is “Record the send-count delta for each control against the same deployed web and API versions and approved generation. Expect zero sends for open/revoke and one synthetic delivery for completed verification. Use the mail-free control in production.” The test checks the counter after open/revoke and again after verification. The release task wording remains outstanding and the deployed controls await rehearsal. [Walkthrough](./quickstart.md#signing-key-rotation-and-rollback) · [Counter assertions](../../e2e/client-session.spec.ts#L844)
+
+```text
+pnpm exec vitest run apps/api/tests/session-generation.test.ts --reporter=dot
+pnpm exec playwright test --list --reporter=list e2e/client-session.spec.ts
+```
+
+### Approved task edits
+
+I1 closed when the T024 note and acceptance record documented 20 journeys per project, the T027 setup failure and the T033 rerun. A2 closed when T076i and its evidence record specified separate send counts for the mail-free and synthetic verification controls on the same recovered deployment. T024 and T076i remain open for execution. At this stage C1 and A1 awaited a decision. [T024](./tasks.md#L72) · [T076i](./tasks.md#L222) · [Current analysis](./analysis.md#t024-retirement-evidence-review--2026-11-26)
+
+### Maintainer and acceptance decisions
+
+On 2026-11-26 the project maintainer approved the one-time C1 exception. The focused command above passed 43 of 43 tests. The acceptance owner approved the separate local T024 evidence for A1. A fresh run verified refusal on both listeners, two durable markers and zero outgoing proof rows. Both findings are closed. T033 and the isolated T076i release controls remain open. [C1 scope and expiry](./acceptance.md#c1-retirement-test-exception) · [A1 observations and release obligations](./acceptance.md#a1-local-rollback-evidence)
+
+## T024 signing-key rollback · 2026-11-26
+
+| Iterations | Findings resolved | Findings deferred | Final status |
+| ---: | ---: | ---: | --- |
+| 2 | 2 | 1 | DEFERRED_REMAINING |
+
+### Iteration 1
+
+- **R1 · Proof clock.** A local API restart lost the nondefault fixture instant. After persisting clock changes in the worker-specific Durable Object, the same restart probe retained it. The adapter regression also reconstructs the harness and reads back that instant. [Fixture](../../e2e/worker.ts) · [Regression](../../apps/api/tests/e2e-adapter.test.ts#L61)
+- **R2 · Retirement.** Added an operator-side D1 batch and a two-generation browser journey. The D1 cases cover set-wide retirement, an unaffected generation, retention of the owner's message, revision stability on retry and all-or-nothing recovery after an interrupted batch. The evidence check requires two distinct live shares with unexpired codes and grants and detects a missing retirement marker. [Transaction](../../apps/api/src/services/sessionShare.ts) · [Tests](../../apps/api/tests/session-generation.test.ts)
+
+### Iteration 2
+
+The first archived API failed to start because Wrangler's dry-run output file includes a multipart upload envelope. The fixture now extracts the executable module, hashes it and serves those bytes directly. It records the retired and approved configuration fingerprints before changing D1. A local smoke test repeated retirement, confirmed both loopback hosts stayed closed on a retired binding request, then reopened the archived code with the approved binding. The proof clock still preceded the recorded deadlines, with two permanent markers and zero outgoing proof rows. The versioned bootstrap returned 200.
+
+The four focused Vitest suites passed all 43 cases, as did the separate worker-isolation browser regression. Workspace lint, type checking and formatting of the changed TypeScript passed. The browser journey is discoverable in all five configured projects. Both desktop and mobile Chromium stopped at the T027 owner sharing read with HTTP 404. The artifact scanner checked five files for that pair and two for worker isolation, with zero blocked. The owner and visitor replacement assertions still await the US1 API and UI.
+
+```powershell
+pnpm exec vitest run apps/api/tests/session-generation.test.ts apps/api/tests/e2e-adapter.test.ts scripts/tests/private-browser.test.ts scripts/tests/privacy-gates.test.ts --reporter=dot
+pnpm exec playwright test e2e/client-session.spec.ts --grep 'two-generation signing-key rollback' --project=chromium-desktop --project=chromium-mobile --workers=1
+```
+
+**R3 · Originally deferred, subsequently closed locally under A1.** The acceptance owner approved closed-listener and D1 evidence for T024. T076i retains the private HTTP criteria for the isolated release target. [Acceptance decision](./acceptance.md#a1-local-rollback-evidence)
+
+## T013 questionnaire fixture · 2026-11-26
+
+One verification iteration, zero outstanding or deferred findings. **CLEAN**. The original D1 failure was real. The existing T014 reader now selects `c.session_type_id`, joins `categories` and supplies the current name when the fixture creates the questionnaire. The original three-case filter passed again on the current checkout (two resets and one performance fixture). No further reader change was needed.
+
+```powershell
+pnpm exec vitest run apps/api/tests/e2e-adapter.test.ts -t 'browser reset seeds|reset removes custom|performance content uses' --reporter=dot
+```
+
 ## T017 verification-code retention · 2026-11-26
 
 | Iterations | Findings resolved | Findings deferred | Final status |

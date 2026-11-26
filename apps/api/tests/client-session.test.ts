@@ -10,6 +10,7 @@ import {
   needsVerification,
 } from './helpers/client-session';
 import { disable } from './helpers/session-sharing';
+import { afterAuthorizedSnapshot } from './helpers/authorized-snapshot';
 
 test('an unknown link returns the neutral private reply for every operation', async () => {
   const f = await clientSessionFixture();
@@ -28,7 +29,7 @@ test('an unknown link returns the neutral private reply for every operation', as
     expect(res.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
     expect((await res.json<{ error: { code: string } }>()).error.code).toBe('not_available');
   }
-  expect(f.mail).toHaveLength(0);
+  expect(f.mail.length).toBe(0);
 });
 
 test('retained code and refused resend over HTTP', async () => {
@@ -48,7 +49,7 @@ test('concurrent requests reserve one send and concurrent redemptions consume it
     f.call('request-code', { token }),
   ]);
   expect(requests.map((r) => r.status).sort()).toEqual([202, 429]);
-  expect(f.mail).toHaveLength(1);
+  expect(f.mail.length).toBe(1);
   const code = f.lastCode();
   const attempts = await Promise.all([
     f.call('verify', { token, code }),
@@ -85,7 +86,7 @@ test.each([-1, 0])(
     f.owner.bindings.SESSION_SHARING_ENABLED = 'true';
     if (offset === 0) expect((await f.call('verify', { token, code })).status).toBe(400);
     else await f.redeem(token, code);
-    expect(f.mail).toHaveLength(1);
+    expect(f.mail.length).toBe(1);
   },
 );
 
@@ -117,7 +118,7 @@ test.each([-1, 0])(
           data.serverNow === new Date(start + 30 * day - 1).toISOString(),
       ).toBe(true);
     }
-    expect(f.mail).toHaveLength(1);
+    expect(f.mail.length).toBe(1);
   },
 );
 
@@ -155,7 +156,7 @@ test('an explicit forget during suspension removes only the selected browser gra
     expect((await f.call('forget', { token, rememberedAccess })).status).toBe(204);
     await needsVerification(await f.call('view', { token, rememberedAccess }));
   }
-  expect(f.mail).toHaveLength(3);
+  expect(f.mail.length).toBe(3);
 });
 
 test('a replacement issuance accepts only its own latest code', async () => {
@@ -186,7 +187,7 @@ test('a locked link preserves the proof and its oldest counted attempt sets the 
   expect(JSON.stringify(await f.proof(id)) === JSON.stringify(before)).toBe(true);
   f.advanceTo(10 * minute);
   await f.redeem(token, code, (op, body) => f.call(op, body, '192.0.2.12'));
-  expect(f.mail).toHaveLength(1);
+  expect(f.mail.length).toBe(1);
 });
 
 test.each(['link', 'network'] as const)(
@@ -219,7 +220,7 @@ test.each(['link', 'network'] as const)(
     await retryAfter(await send(token, current), Math.ceil((latest - at - 1) / 1000));
     expect(JSON.stringify(await f.proof(id)) === JSON.stringify(before)).toBe(true);
     await f.redeem(token, code);
-    expect(f.mail).toHaveLength(9);
+    expect(f.mail.length).toBe(9);
   },
 );
 
@@ -229,7 +230,7 @@ test('view capacity is scoped to the network and an ordinary view sends nothing'
   for (let n = 0; n < 30; n++) await needsVerification(await f.call('view', { token }));
   await retryAfter(await f.call('view', { token }), 600);
   await needsVerification(await f.call('view', { token }, '192.0.2.13'));
-  expect(f.mail).toHaveLength(0);
+  expect(f.mail.length).toBe(0);
 });
 
 test('after revocation a new private draft is visible only after a fresh owner share and verification', async () => {
@@ -266,5 +267,44 @@ test('a changed signing generation refuses the old proofs before any delivery', 
   ] as const) {
     expect((await f.call(action, input)).status).toBe(404);
   }
-  expect(f.mail).toHaveLength(2);
+  expect(f.mail.length).toBe(2);
 });
+
+test.each(['view', 'verify'] as const)(
+  'the %s response uses the complete authorized snapshot across a private edit',
+  async (operation) => {
+    const f = await clientSessionFixture();
+    const { id, token, shared, message } = await f.open();
+    const code = await f.issue(token);
+    const body: Record<string, string> =
+      operation === 'verify'
+        ? { token, code }
+        : { token, rememberedAccess: (await f.redeem(token, code)).rememberedAccess };
+    const updatedMessage = 'Reviewed second fixture summary';
+    const held = afterAuthorizedSnapshot(f.owner.bindings.DB, message, async () => {
+      expect((await f.owner.set(id, disable(shared))).status).toBe(200);
+      expect((await f.owner.details(id, await f.owner.read(id), updatedMessage, null)).status).toBe(
+        200,
+      );
+    });
+    const res = await f.owner.request(
+      '/client-session/' + operation,
+      'POST',
+      body,
+      { 'Content-Type': 'application/json' },
+      held.db,
+    );
+    expect(held.observed()).toBe(true);
+    expect(res.status).toBe(200);
+    const earlier = await res.json<{ summary: { message: string }; rememberedAccess?: string }>();
+    expect(earlier.summary.message === message).toBe(true);
+    expect((await f.call(operation, body)).status).toBe(404);
+    const priorGrant = earlier.rememberedAccess ?? body.rememberedAccess;
+    expect(typeof priorGrant).toBe('string');
+    expect((await f.call('view', { token, rememberedAccess: priorGrant! })).status).toBe(404);
+    const current = await f.owner.share(id, await f.owner.read(id));
+    const freshToken = new URL(current.shareUrl!).pathname.slice(3);
+    const fresh = await f.redeem(freshToken, await f.issue(freshToken));
+    expect(fresh.summary.message === updatedMessage).toBe(true);
+  },
+);

@@ -15,9 +15,18 @@ import {
 } from '../packages/shared/src';
 type Mode = 'accepted' | 'rejected' | 'lost' | 'captcha_failed' | 'captcha_outage';
 type HarnessEnv = Env & { DECODER_ORIGIN?: string };
-export function createSyntheticHarness() {
+const initialClock = '2026-11-13T12:00:00.000Z';
+export function createSyntheticHarness(
+  initial = initialClock,
+  persistClock?: (instant: string) => Promise<void>,
+) {
   let mode: Mode = 'accepted';
-  let now = new Date('2026-11-13T12:00:00.000Z');
+  let now = new Date(initial);
+  async function setClock(value: string) {
+    const next = new Date(value);
+    await persistClock?.(next.toISOString());
+    now = next;
+  }
   let sent: string[] = [];
   let providerDelay = 0;
   let sharingEnabled: boolean | undefined;
@@ -25,6 +34,7 @@ export function createSyntheticHarness() {
   function testApp(decoderOrigin: string | undefined) {
     const app = createApp({
       now: () => new Date(now),
+      proofTime: async () => new Date(now),
       validateImages: async (input) => {
         const body = new FormData();
         for (const name of ['original', 'full', 'card', 'thumb'] as const)
@@ -108,7 +118,7 @@ export function createSyntheticHarness() {
           providerDelay = 0;
           sharingEnabled = undefined;
           sent = [];
-          now = new Date('2026-11-13T12:00:00.000Z');
+          await setClock(initialClock);
           return Response.json({ ok: true });
         }
         if (url.pathname === '/__test/control' && request.method === 'POST') {
@@ -122,7 +132,7 @@ export function createSyntheticHarness() {
             qualifyPortraitSender?: boolean;
           };
           if (value.mode) mode = value.mode;
-          if (value.now) now = new Date(value.now);
+          if (value.now) await setClock(value.now);
           if (value.sharingEnabled !== undefined) sharingEnabled = value.sharingEnabled;
           if (value.qualifyPortraitSender) {
             const senderProfileId = await sha256(
@@ -234,9 +244,17 @@ export function createSyntheticHarness() {
 
 // Keep a worker's controls, mail and application together across requests from separate browser contexts.
 export class SyntheticCoordinator extends DurableObject<HarnessEnv> {
-  private harness = createSyntheticHarness();
-  fetch(request: Request) {
-    return this.harness.fetch(request, this.env);
+  private readonly harness: Promise<ReturnType<typeof createSyntheticHarness>>;
+  constructor(ctx: DurableObjectState, env: HarnessEnv) {
+    super(ctx, env);
+    this.harness = ctx.blockConcurrencyWhile(async () =>
+      createSyntheticHarness(await ctx.storage.get<string>('fixture-clock'), (instant) =>
+        ctx.storage.put('fixture-clock', instant),
+      ),
+    );
+  }
+  async fetch(request: Request) {
+    return (await this.harness).fetch(request, this.env);
   }
 }
 export default {

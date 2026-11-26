@@ -1,13 +1,26 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { dirname, basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { localImageServer } from './local-image-server';
 import { migrateSynthetic } from './test-setup';
+import type { Env } from '../apps/api/src/env';
+import type { RecoveredSessionResponses } from './session-rotation-fixture';
 
 const require = createRequire(import.meta.url);
 async function listen(server: Server) {
@@ -139,7 +152,7 @@ export async function launchStack() {
       const code = await new Promise<number | null>((ok, fail) =>
         child.once('error', fail).once('exit', ok),
       );
-      if (code !== 0) throw new Error('Synthetic web build failed during ' + stage + '.');
+      if (code !== 0) throw new Error('Synthetic build failed during ' + stage + '.');
     }
     const webRequire = createRequire(join(root, 'apps/web/package.json'));
     const router = join(dirname(webRequire.resolve('@react-router/dev/package.json')), 'bin.js');
@@ -154,12 +167,14 @@ export async function launchStack() {
       origin: string,
       configFile: string,
       persistence: string,
+      prebuilt = false,
     ) {
       await close(reservation);
       return run(
         [
           wrangler,
           'dev',
+          ...(prebuilt ? ['--no-bundle'] : []),
           '--config',
           configFile,
           '--persist-to',
@@ -200,7 +215,157 @@ export async function launchStack() {
       }
       throw new Error('Isolated Worker startup timed out.');
     }
-    return { web, api, ready, stop };
+    async function openFixtureBindings() {
+      const { getPlatformProxy } = await import('wrangler');
+      return getPlatformProxy<Env>({
+        configPath: config,
+        envFiles: [],
+        remoteBindings: false,
+        persist: { path: join(apiState, 'v3') },
+      });
+    }
+    async function recoverFixture(now: Date) {
+      await stopProcess(workers[0]!);
+      const { createBackup, restoreBackup, reopenAfterRestore } =
+        await import('../apps/api/src/services/backup');
+      const proxy = await openFixtureBindings();
+      try {
+        const copy = await createBackup(proxy.env, now);
+        await restoreBackup(proxy.env, copy, now);
+        await reopenAfterRestore(proxy.env);
+      } finally {
+        await proxy.dispose();
+      }
+      workers[0] = await serve(apiPort, api, config, apiState);
+      await ready();
+    }
+    async function captureSessionApi() {
+      const { archiveFixtureModule, inspectFixtureShares, checkFixtureRetirement } =
+        await import('./session-rotation-fixture');
+      const { retireSessionGeneration } = await import('../apps/api/src/services/sessionShare');
+      const rotationDir = await mkdtemp(join(directory, 'rotation-'));
+      const archive = join(rotationDir, 'session-api.mjs');
+      const upload = join(rotationDir, 'session-upload.multipart');
+      const archivedConfig = join(rotationDir, 'archived-api.toml');
+      const manifest = join(rotationDir, 'session-rotation.json');
+      const originalConfig = await readFile(config, 'utf8');
+      await build(
+        [wrangler, 'deploy', '--dry-run', '--config', config, '--outfile', upload],
+        'capture of the local API',
+      );
+      await archiveFixtureModule(upload, archive);
+      const digest = async () =>
+        createHash('sha256')
+          .update(await readFile(archive))
+          .digest('hex');
+      const captured = await digest();
+      const selectArchive = (contents: string) =>
+        contents.replace(/^main = .+$/m, 'main = ' + literal(archive));
+      await writeFile(archivedConfig, selectArchive(originalConfig));
+      await stopProcess(workers[0]!);
+      workers[0] = await serve(apiPort, api, archivedConfig, apiState, true);
+      await ready();
+
+      async function closePair() {
+        await Promise.all(workers.map(stopProcess));
+      }
+      async function startPair(apiConfig: string) {
+        workers[0] = await serve(apiPort, api, apiConfig, apiState, apiConfig === archivedConfig);
+        workers[1] = await serve(webPort, web, webConfig, join(directory, 'web-state'));
+        await ready();
+      }
+      const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+      const originalBinding = hash(selectArchive(originalConfig));
+      type RotationRecord = {
+        generation: string;
+        captured: string;
+        at: string;
+        earliestDeadline: number;
+        retiredConfigDigest: string;
+        approvedConfigDigest: string;
+      };
+      const readRecord = async (): Promise<RotationRecord> =>
+        JSON.parse(await readFile(manifest, 'utf8'));
+      async function rotate(clients: readonly [string, string], now: Date) {
+        await closePair();
+        const proxy = await openFixtureBindings();
+        try {
+          let record = await readRecord().catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== 'ENOENT') throw error;
+            return undefined;
+          });
+          if (!record) {
+            const evidence = await inspectFixtureShares(proxy.env.DB, clients, now);
+            const approvedConfig = originalConfig.replace(
+              /^AUTH_KEY = .+$/m,
+              'AUTH_KEY = ' + JSON.stringify(randomBytes(32).toString('hex')),
+            );
+            if (approvedConfig === originalConfig) throw new Error('Missing local signing binding');
+            record = {
+              ...evidence,
+              captured,
+              at: now.toISOString(),
+              retiredConfigDigest: originalBinding,
+              approvedConfigDigest: hash(selectArchive(approvedConfig)),
+            };
+            await writeFile(archivedConfig, selectArchive(approvedConfig));
+            await writeFile(config, approvedConfig);
+            await writeFile(manifest + '.tmp', JSON.stringify(record));
+            await rename(manifest + '.tmp', manifest);
+          }
+          if (
+            hash(await readFile(archivedConfig)) !== record.approvedConfigDigest ||
+            hash(selectArchive(await readFile(config, 'utf8'))) !== record.approvedConfigDigest
+          )
+            throw new Error('Unexpected rotation configuration');
+          await retireSessionGeneration(proxy.env.DB, record.generation, new Date(record.at));
+          await checkFixtureRetirement(proxy.env.DB, record.generation, 2);
+        } finally {
+          await proxy.dispose();
+        }
+        await startPair(config);
+      }
+      async function checkRetirement(generation: string, responses?: RecoveredSessionResponses) {
+        const proxy = await openFixtureBindings();
+        try {
+          await checkFixtureRetirement(proxy.env.DB, generation, 2, responses);
+        } finally {
+          await proxy.dispose();
+        }
+      }
+      async function rollback(binding: 'captured' | 'approved') {
+        await closePair();
+        const record = await readRecord();
+        await checkRetirement(record.generation);
+        const archivedBinding = hash(await readFile(archivedConfig));
+        const requested = binding === 'captured' ? originalBinding : archivedBinding;
+        if (requested === record.retiredConfigDigest) throw new Error('Retired signing generation');
+        if ((await digest()) !== record.captured || requested !== record.approvedConfigDigest)
+          throw new Error('Captured API or approved configuration changed');
+        try {
+          await startPair(archivedConfig);
+          const response = await fetch(api + '/__test/clock', {
+            headers: { 'X-Synthetic-Test': 'local-only' },
+          });
+          const clock = (await response.json()) as { now: string };
+          if (
+            !response.ok ||
+            clock.now !== record.at ||
+            !(Date.parse(clock.now) < record.earliestDeadline)
+          )
+            throw new Error('Recovered clock cannot establish unexpired fixture proofs');
+        } catch (error) {
+          await closePair();
+          throw error;
+        }
+      }
+      async function checkRecoveredAccess(responses: RecoveredSessionResponses) {
+        const { generation } = await readRecord();
+        await checkRetirement(generation, responses);
+      }
+      return { rotate, rollback, checkRecoveredAccess };
+    }
+    return { web, api, ready, stop, recoverFixture, captureSessionApi };
   } catch (error) {
     await stop();
     throw error;

@@ -59,7 +59,12 @@ test('reset removes custom publications and repopulates the same three fixed ser
 });
 
 test('only the local harness exposes the synthetic mailbox and clock', async () => {
-  const harness = createSyntheticHarness();
+  let persisted: string | undefined;
+  const restart = () =>
+    createSyntheticHarness(persisted, async (instant) => {
+      persisted = instant;
+    });
+  const harness = restart();
   const local = {
     ...env,
     WEB_ORIGIN: 'http://127.0.0.1:4173',
@@ -92,6 +97,9 @@ test('only the local harness exposes the synthetic mailbox and clock', async () 
   const observed = await harness.fetch(probe('clock', true), local);
   expect(observed.status).toBe(200);
   expect(await observed.json()).toMatchObject({ now: instant });
+  expect(await (await restart().fetch(probe('clock', true), local)).json()).toMatchObject({
+    now: instant,
+  });
 });
 
 test('a private link introduced during expansion never reaches the mailbox or sent history', async () => {

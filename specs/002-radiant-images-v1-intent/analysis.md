@@ -1,5 +1,43 @@
 # Specification analysis report
 
+## Recovered browser and verification coverage · 2026-11-26
+
+| Finding | Review result |
+| --- | --- |
+| G-T024 · Recovered access checks | Closed for test authoring. The same verified browser reopens the untouched share on the approved recovered pair. The test requires a remembered view request, a neutral response and no visible summary. For pending verification, the acceptance owner approved a public test value at the local verification endpoint combined with a fresh D1 read proving erasure of all outgoing codes. The browser and endpoint responses must both match the exact neutral 404. [Browser journey](../../e2e/client-session.spec.ts#L748) · [Evidence checks](../../apps/api/tests/session-generation.test.ts#L137) |
+| I-TDD · Plan status | Closed in the separately approved documentation follow-up. The Constitution III row links the foundation evidence and the one-time C1 decision, including its expiry. [Plan gate](./plan.md#constitution-check) · [C1 decision](./acceptance.md#c1-retirement-test-exception) |
+
+The 44 focused tests passed. Desktop and mobile Chromium both stopped at the T027 owner sharing read with HTTP 404 during setup. The end-to-end outcomes remain pending at T033. The separate isolated release evidence remains due at T076i. [Verification log](./findings.fixed.md#recovered-browser-and-verification-coverage--2026-11-26)
+
+## T024 retirement evidence review · 2026-11-26
+
+**CLEAN for this four-finding review.** The maintainer’s scoped C1 exception and the acceptance owner’s local T024 decision close the two remaining findings. The last desktop and mobile runs stopped during setup at the T027 owner read. T033 owns the end-to-end result and T076i owns the isolated release rehearsal. [Acceptance decisions](./acceptance.md#c1-retirement-test-exception)
+
+| ID | Severity | Verified result | Disposition |
+| --- | --- | --- | --- |
+| C1 | Critical | The first recorded run of the two retirement tests was green. All 43 focused cases passed on recheck. | Closed by a one-time maintainer exception for the recorded retirement revision. It expires at T033 sign-off or the next change to retirement logic, whichever comes first. [Exception and compensating checks](./acceptance.md#c1-retirement-test-exception) |
+| A1 (earlier R3) | High | Both local listeners refused connections. D1 retained two retirement markers and zero active outgoing links, codes or grants. | Closed for T024 by the acceptance owner. Private HTTP evidence and both recovered-pair controls remain mandatory for the isolated release rehearsal. [Approved local evidence](./acceptance.md#a1-local-rollback-evidence) |
+| I1 | Medium | Playwright lists 20 client-session journeys in each of five projects, including the rollback case in all five. | Closed. The task note and acceptance record distinguish discovery, the T027 setup dependency and the T033 rerun. [T024 note](./tasks.md#L72) · [Browser baseline](./acceptance.md#t024-desktop-and-mobile-browser-baseline) |
+| A2 | Medium | T076i and its evidence record now require separate counts for open/revoke and synthetic verification on the same recovered deployment. | Closed. The expected counts are zero and one respectively. Release measurements remain pending at T076i. [Task](./tasks.md#L222) · [Evidence record](./acceptance.md#L138) |
+
+The coverage review still maps all 26 top-level requirements to tasks. Of 114 task checkboxes, 24 are checked. [Requirement coverage](#coverage)
+
+## T024 signing-key rollback · 2026-11-26
+
+The original review fixed R1 and R2 and deferred R3. The acceptance owner subsequently approved the local evidence for R3 under A1. The browser suite includes a separately selectable two-generation journey. [Decision and evidence](./acceptance.md#a1-local-rollback-evidence) · [Browser journey](../../e2e/client-session.spec.ts#L748)
+
+| Finding | Requirement | Evidence and disposition |
+| --- | --- | --- |
+| R1 · Restart lost the proof clock | T024 compares the recovered clock against the original proof deadlines. | The local API reverted to its default instant before the fix. The coordinator now persists the selected instant and supplies it to the session proof clock. The restart probe and the approved-binding rollback both preserved a nondefault instant. |
+| R2 · The ordinary restore missed generation retirement | FR-001e requires retirement of every outgoing share, including an untouched share, with recoverable owner details. | The D1 transaction retired two shares, cleared both sets of proofs and changed each affected revision once. An independent current-generation share survived. Injected interruption rolled back the entire batch. A separate local process smoke recovered the captured API module, retained both retirement markers and returned HTTP 200 from bootstrap. [D1 tests](../../apps/api/tests/session-generation.test.ts) · [Local rollback](../../scripts/e2e-server.ts#L242) |
+| R3 · Literal retired-binding probe | T076i requires private HTTP outcomes on the isolated release target. | Local finding closed under A1. The acceptance owner approved the refused connections and D1 retirement evidence for T024. The release rehearsal remains open. [Decision](./acceptance.md#a1-local-rollback-evidence) |
+
+Both Chromium projects reached the authenticated owner sharing read and received HTTP 404 during setup. T027 supplies that route. Browser verification of the owner guidance, neutral page and replacement journey also depends on the remaining US1 handlers and UI. The successful process smoke used seeded D1 records. [Verification log](./findings.fixed.md#t024-signing-key-rollback--2026-11-26)
+
+## T013 client reader and questionnaire fixture · 2026-11-26
+
+**CLEAN** on the current checkout. Migration 0004 stores the client category in `session_type_id`. The client reader joins that ID to the category and returns its current name. Both seed-reset cases and the performance fixture passed on migrated local D1/R2, including real questionnaire creation. T013 and T014 are checked in the implementation plan. [Reader](../../apps/api/src/services/clients.ts#L3) · [Original failure and closure](./acceptance.md#L243)
+
 ## T017 verification-code retention · 2026-11-26
 
 **CLEAN** for the privacy finding that halted implementation. Two fix-and-verification iterations resolved one critical finding. Zero findings were deferred.
@@ -10,7 +48,7 @@
 
 The controlled Chromium retry reached its intended failure on both attempts. The pinned Trace Viewer displayed the failed assertion, the separate screenshot had the expected mask, and the required-evidence scan checked 31 files with zero blocked. These checks satisfy the privacy and diagnostic evidence at issue under constitution principles III–V. [Controlled diagnostic](../../scripts/tests/diagnostic-trial.test.ts) · [Findings log](./findings.fixed.md)
 
-The implementation checklist still lists T017 and T019 as open. The new results support closing their reopened privacy check in the implementation workflow. T021 has its own remaining session-handler checks. [Checklist](./tasks.md#L51)
+The implementation checklist records closure of the T017 and T019 privacy checks. T021's authored cases have further service and HTTP verification scheduled at T028–T030. [Checklist](./tasks.md#L51)
 
 ## Earlier planning analysis
 

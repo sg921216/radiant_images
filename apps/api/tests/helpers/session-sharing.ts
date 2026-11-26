@@ -52,7 +52,13 @@ export async function sharingFixture(runtime: Partial<Runtime> = {}) {
     WEB_ORIGIN: 'https://web.example.invalid',
     SESSION_SHARING_ENABLED: 'true',
   };
-  const request = (path: string, method = 'GET', body?: unknown, auth: HeadersInit = headers) =>
+  const request = (
+    path: string,
+    method = 'GET',
+    body?: unknown,
+    auth: HeadersInit = headers,
+    db = bindings.DB,
+  ) =>
     app.request(
       'https://api.example.invalid' + path,
       {
@@ -60,7 +66,7 @@ export async function sharingFixture(runtime: Partial<Runtime> = {}) {
         headers: auth,
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       },
-      bindings,
+      { ...bindings, DB: db },
     );
   async function client(email = clientInput.email) {
     const res = await request('/admin/clients', 'POST', { ...clientInput, email });

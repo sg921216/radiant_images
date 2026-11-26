@@ -135,7 +135,7 @@ Every row below is planned until its referenced tests or observations are record
 | T076f | Description preflight | Rehearsal target, build IDs and observed outcome | Open |
 | T076g | Promoting with sharing off | Rehearsal target, build IDs and observed outcome | Open |
 | T076h | Activating sharing | Rehearsal target, build IDs and observed outcome | Open |
-| T076i | Signing-key retirement | Rehearsal target, build IDs and observed outcome | Open |
+| T076i | Signing-key retirement | Rehearsal target, recovered web/API digests and version IDs, approved generation and retired proofs’ refusal. Record the observed send count change for each control. Expect zero for open/revoke and one synthetic delivery with a verified summary for the separate verification control. | Open |
 | T076j | Updating an enabled release | Rehearsal target, build IDs and observed outcome | Open |
 | T076k | Predecessor web build | Rehearsal target, build IDs and observed outcome | Open |
 | T076l | Post-0004 bookmark trial | Rehearsal target, build IDs and observed outcome | Open |
@@ -306,7 +306,7 @@ Before the routing change, the web Worker, private gateway and generated release
 
 Three desktop Chromium tests passed against a fresh loopback build. Each of the eight marketing documents had a heading, canonical URL and sitemap entry. GET and HEAD redirected every known document alias to its canonical path in one hop and preserved the query. Direct and reloaded session documents returned the private fallback with no-store, no-referrer and noindex. The production configuration and local Wrangler project both reserve the exact document and private paths. Workspace type checking, lint and the source privacy scan passed.
 
-### T019 foundation verification (reopened after proof-spelling check)
+### T019 foundation verification
 
 The production build passed locally, including the Worker dry run. The first full Vitest run reported 679 passes, four failures and one opt-in skip. Two database tests inserted the former client and gallery columns. Two application tests supplied a six-field bootstrap to the current V1 consumer. Updating those fixtures to the migrated inputs made all ten tests in the affected suites pass. The full rerun passed 683 cases with one opt-in diagnostic skipped. The isolated diagnostic then passed independently, including two controlled assertion failures, the readable retry trace, the screenshot mask and the artifact scan. The populated migration and both recovery formats passed in the full run. The T012 and T016 entries above record the migration counts and recovery outcomes.
 
@@ -358,4 +358,51 @@ The client-session suite now includes controlled clock, mailbox and grant fixtur
 
 The verification input contract accepts both letter cases and permits omission of the display hyphen. While authoring those cases, we ran the artifact scanner from an isolated temporary directory against a labeled plain-text attachment for each spelling. The focused command was `pnpm exec vitest run scripts/tests/privacy-gates.test.ts -t "withholds a verification proof"`. Uppercase with a hyphen was withheld. Lowercase with a hyphen and both compact spellings produced exit 0 and left the attachment in place. The negative controls used synthetic values and cleaned their temporary directories. No proof value is recorded here.
 
-This fails the non-parallel T017 requirement to detect and discard unsafe retained output. T017 and its T019 acceptance gate are open again. The recorded migration, restore, performance, isolation and browser results still stand. Resume by correcting proof redaction in the reporter and artifact gate, verifying all four spellings, then repeating the controlled diagnostic check before continuing T021.
+This failed the non-parallel T017 requirement to detect and discard unsafe retained output. T017 and its T019 acceptance gate were reopened. The recorded migration, restore, performance, isolation and browser results still stand.
+
+### T017 and T019 closed after privacy verification
+
+All 33 focused sanitizer and artifact tests passed again on the implementation checkout. The controlled Chromium retry preserved its failed assertion in Trace Viewer and its masked screenshot. Rechecking the retained diagnostic scanned 31 files with zero blocked. The original foundation measurements, migration and recovery evidence above still apply. [Redaction fix and controlled diagnostic results](./findings.fixed.md#t017-verification-code-retention--2026-11-26)
+
+### T021 client verification tests authored
+
+The suite contains 22 HTTP cases and reusable retained-code and matching-grant checks for the service stage. The added view and verify cases hold a completed authorized D1 summary result across an owner revocation and private edit. They require the original projection for the earlier request, an unavailable response for the later request, and the updated message only after a fresh share and verification. The focused baseline still fails at the missing private-response header and the two missing owner-read preconditions. Neither 404 demonstrates the authorization behavior. The behavioral service runs are due at T028–T029, with the HTTP repeats at T030. API types and focused lint passed.
+
+### T022 verification delivery and scheduled controls authored
+
+The five inherited scheduled-dispatch cases passed. Both new controls exposed existing behavior on migrated D1. Maintenance retained rows before and exactly at their proof-clock expiry in both verification tables. The health snapshot omitted sharing, verification and delivery failure groups. The ten delivery tests cover the reviewed mailbox, ordinary mail, redacted history, supersession, deletion, persisted acceptance and restart on either side of receipt commit. Their baseline stopped at the missing owner read. Types and lint passed. The delivery and maintenance implementations are due at T028 and T030.
+
+### T023 owner and client component tests authored
+
+The two component suites ran 31 cases. All six owner cases exercised the current editor. Its history labels the verification entry as sent, and the sharing actions, rotation guidance and off-state controls are absent. The 25 visitor cases await the public route at T032. They cover per-link forgetting, history restoration, delayed reads, delayed grant storage and expiry with independent clocks. Web types and focused lint passed. Repeat the owner cases at T031 and the visitor cases at T032.
+
+### T024 desktop and mobile browser baseline
+
+At the initial baseline, the session browser suite defined 19 journeys in each of the five configured projects (95 selections). They included synthetic-mail verification, separate and shared browsers, owner conflicts, lost replies, suspension, recovery, overlapping resend limits, Back navigation and independent device clocks. The local recovery helper stops the isolated API before taking and restoring its copy. A seeded smoke run reopened that copy and received HTTP 200 from the versioned bootstrap.
+
+Desktop and mobile Chromium each ran the unknown-link and cross-origin wait-header cases. Both unknown-link pages lacked the accessible Forget action. The two header cases stopped at the missing owner sharing read (HTTP 404) before reaching a throttled reply. The retained results passed the artifact scanner (eight files, zero blocked). Repeat the same-response header comparison at T030 and the rendered countdown at T032. The restored API's two-generation signing-key rollback and replacement journey remains open under T024. The ordinary database restore smoke run provides separate evidence.
+
+
+The subsequent Playwright listing found 20 journeys per project (100 selections), including the two-generation rollback case in all five. Its desktop and mobile Chromium runs both stopped at the T027 owner sharing read with HTTP 404 during setup. T033 owns the end-to-end rerun. [Run results](./findings.fixed.md#t024-signing-key-rollback--2026-11-26)
+
+### T025 strict DTO tests and runnable US1 baseline
+
+The eight-suite run (owner and client API, delivery, scheduled dispatch, two web component suites, V1 contract and shared DTOs) had 154 passing and 106 failing tests. All 13 new strict wire-schema cases passed. The 14 shared runtime cases await T026. The owner UI, maintenance, health grouping, unknown-link header and desktop/mobile Forget observations above reached current behavior. The missing owner route and public component registration are setup dependencies. T027 owns the changed-count and equal-count controls. Exercise the retained-code pair across issuance at T028 and redemption at T029, the wrong-client grant pair at T029, then repeat both pairs over HTTP at T030. T030 also owns the same-response wire and browser header comparison, and T032 owns the page countdown. The scoped preimplementation tests and the ordinary recovery smoke used synthetic data only.
+
+### C1 retirement test exception
+
+On 2026-11-26 the requesting project maintainer explicitly approved a one-time Constitution III exception for the missing pre-change run of the two-share retirement test. It covers only `retireSessionGeneration` in `apps/api/src/services/sessionShare.ts` at Git blob `1c0d738cfd2b500deea3834edd3b14f7ef4307eb`. The tests were written before the service, and their first recorded execution came after implementation. That execution passed, leaving uncertainty about whether this test would have caught the original defect. [Original run chronology](./findings.fixed.md#retirement-evidence-review--2026-11-26) · [Constitution governance](../../.specify/memory/constitution.md#L228)
+
+Compensating verification on 2026-11-26 passed all 43 focused cases in four suites. The three retirement cases exercised two outgoing shares, preservation of an unaffected generation, rollback of an interrupted transaction, retry without a second revision change, and rejection of incomplete retirement evidence.
+
+```text
+pnpm exec vitest run apps/api/tests/session-generation.test.ts apps/api/tests/e2e-adapter.test.ts scripts/tests/private-browser.test.ts scripts/tests/privacy-gates.test.ts --reporter=dot
+```
+
+The exception expires at T033 sign-off or the next change to retirement logic, whichever comes first. Future executable changes follow the ordinary red/green requirement. [Storage tests](../../apps/api/tests/session-generation.test.ts#L70)
+
+### A1 local rollback evidence
+
+On 2026-11-26 the acceptance owner approved startup refusal and verified storage erasure for the local T024 rejected-binding check. In an isolated loopback run, two synthetic shares each had an unexpired code and grant at the fixed clock. Rotation and retry completed. The rollback gate rejected the retired configuration. New TCP connections to the web and API listeners each returned `ECONNREFUSED`. D1 contained two retirement markers, zero active outgoing links, zero outgoing codes and zero outgoing grants. The archived API subsequently started with the approved configuration, retained the pre-expiry clock and returned HTTP 200 from the versioned public bootstrap. [Local gate](../../scripts/e2e-server.ts#L336) · [Storage checks](../../scripts/session-rotation-fixture.ts#L64)
+
+T076i still requires private HTTP results from the isolated release target. The recovered pair still owes the mail-free and verified replacement results on the same deployment. The last desktop and mobile browser runs stopped at the T027 owner read during setup. T033 owns the end-to-end rerun. [Rehearsal criteria](./quickstart.md#signing-key-rotation-and-rollback) · [T076i evidence record](#L138)

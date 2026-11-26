@@ -103,11 +103,11 @@ export async function retainedCodePair(f: ClientSessionFixture, send: SessionCal
   expect(before !== null).toBe(true);
   f.advanceTo(minute - 1);
   await retryAfter(await send('request-code', { token }), 1);
-  expect(f.mail).toHaveLength(1);
+  expect(f.mail.length).toBe(1);
   expect(JSON.stringify(await f.proof(id)) === JSON.stringify(before)).toBe(true);
   f.advanceTo(15 * minute - 1);
   await f.redeem(token, code, send);
-  expect(f.mail).toHaveLength(1);
+  expect(f.mail.length).toBe(1);
 }
 export async function matchingGrantPair(f: ClientSessionFixture, send: SessionCall) {
   const a = await f.open('a@example.invalid', 'First fixture');

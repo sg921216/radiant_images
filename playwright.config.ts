@@ -1,4 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
+// Suppress the automatic page snapshot on a failed private step.
+process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
@@ -6,12 +8,15 @@ export default defineConfig({
   forbidOnly: true,
   retries: process.env.CI ? 1 : 0,
   failOnFlakyTests: true,
-  reporter: [['./scripts/private-test-reporter.ts'], ['list'], ['html', { open: 'never' }]],
+  reporter: [
+    ['./scripts/private-test-reporter.ts'],
+    ['list'],
+    ['html', { open: 'never', noSnippets: true }],
+  ],
   use: {
-    baseURL: 'http://127.0.0.1:4173',
-    // Traces retain HTTP tokens; keep them disabled until a verified sanitizer is installed.
+    // The private reporter records the runner timeline on retry. Browser traces capture request data.
     trace: 'off',
-    screenshot: 'only-on-failure',
+    screenshot: 'off',
   },
   projects: [
     {
@@ -29,21 +34,5 @@ export default defineConfig({
     },
     { name: 'webkit-mobile', use: { ...devices['iPhone 13'] } },
   ],
-  webServer: [
-    {
-      command: 'node --import tsx scripts/e2e-server.ts',
-      port: 8787,
-      reuseExistingServer: false,
-      stdout: 'pipe',
-      stderr: 'pipe',
-    },
-    {
-      command:
-        'node node_modules/wrangler/bin/wrangler.js dev --config apps/web/wrangler.toml --ip 127.0.0.1 --port 4173 --log-level error',
-      url: 'http://127.0.0.1:4173',
-      reuseExistingServer: false,
-      stdout: 'pipe',
-      stderr: 'pipe',
-    },
-  ],
+  testIgnore: '**/worker-isolation.spec.ts',
 });
