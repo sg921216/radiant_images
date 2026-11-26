@@ -2,7 +2,41 @@
 
 **Radiant Images V1 · 2026-11-26 · `speckit-fix-findings`**
 
-## Current run — expiry design verified, Pixieset task wording deferred
+## Current run — recheck of the three deferred findings
+
+| Iterations | Resolved | Deferred | Final status |
+| --- | --- | --- | --- |
+| 1 | 0 | 3 (2 warnings, 1 informational) | DEFERRED_REMAINING |
+
+### Iteration 1
+
+| ID | Level | Result |
+| --- | --- | --- |
+| A2 | Warning | The existing V1 bootstrap test passed with an empty introduction. The current Home component supplies fixed copy. Rebekah’s decision on the published result of clearing the field is still needed before the editor and visitor test can assert that result. [Test fixture](../../scripts/tests/v1-contract.test.ts#L270) · [Home copy](../../apps/web/app/components/HomeIntro.tsx#L13) |
+| U1 | Warning | The owner requires five passing Pixieset checks, including exclusion from search indexing. T070 still calls the fifth check “visibility.” The fix belongs in the protected task list. The account checks remain due at launch review. [T070](./tasks.md#L202) · [Owner’s checklist](./002-radiant-images-v1-intent.md#L449) |
+| I2 | Info | The plan review row describes the setup records in the present tense. T001 is open and the feature acceptance file is absent. The wording fix belongs in the protected plan. [Plan review](./plan.md#L311) · [T001](./tasks.md#L11) |
+
+**Verification.** Ran `pnpm exec vitest run scripts/tests/v1-contract.test.ts -t 'legacy and V1 bootstrap routes validate gallery shapes and derivative URLs'`. The selected test passed. The name filter skipped the other 128 cases. Reanalysis confirmed task coverage for all 26 top-level requirements. With no eligible implementation fix, the loop ended after this iteration. [Analysis](./analysis.md)
+
+## Earlier run — Pixieset, Home introduction and setup evidence
+
+| Iterations | Resolved | Deferred | Final status |
+| --- | --- | --- | --- |
+| 1 | 0 | 3 (2 warnings, 1 informational) | DEFERRED_REMAINING |
+
+### Iteration 1
+
+The saved report carried U1 forward. The latest analysis also identified A2 and I2. This run verified all three against the feature documents and reconciled the two reports. [Current analysis](./analysis.md)
+
+| ID | Level | Evidence checked | Reason deferred |
+| --- | --- | --- | --- |
+| U1 | Warning | Compared T070’s “visibility” with the owner’s explicit requirement for exclusion from search indexing. [T070](./tasks.md#L202) · [Owner’s checklist](./002-radiant-images-v1-intent.md#L449) | The five acceptance checks are settled. Correcting the launch instruction requires editing `tasks.md`, which this skill protects. |
+| A2 | Warning | US3 promises a visible introduction. The Home schema permits zero characters. The current Home route supplies its introduction directly. [Scenario](./spec.md#L102) · [Schema](./contracts/openapi.yaml#L1173) · [Current Home route](../../apps/web/app/routes/public/home.tsx#L10) | Deferred — requires human decision. The owner needs to define the published result of clearing the field before the editor and visitor acceptance case can encode it. |
+| I2 | Info | Confirmed the feature’s `acceptance.md` is absent, T001 is unchecked and the plan describes both records in the present tense. [Plan review entry](./plan.md#L311) · [T001](./tasks.md#L11) | The wording correction belongs in `plan.md`, which this skill protects. T001 owns collection of the actual evidence. |
+
+**Fixes and verification.** Updated the analysis and audit log. Recounted 26 top-level requirements, 80 top-level tasks and 34 lettered subtasks. The implementation test suite was not run because this iteration changed only these reports. With zero implementation fixes and all three findings accounted for, the loop stopped after one iteration.
+
+## Earlier run — expiry design verified, Pixieset task wording deferred
 
 | Iterations | Previously resolved, verified this run | New implementation fixes | Deferred | Final status |
 | --- | --- | --- | --- | --- |

@@ -2,16 +2,13 @@
 
 **Feature 002 · 2026-11-26 · 1 iteration · DEFERRED_REMAINING**
 
-U1 is the only open finding. The Pixieset launch checklist needs to name exclusion from search indexing. G1’s design question was settled in commit `40e9d05`. Browser acceptance of offline expiry remains scheduled under T032–T033. [Findings log](./findings.fixed.md)
+Foundation work can proceed. The reanalysis confirmed two warnings and one informational correction. Rebekah has already specified the five Pixieset launch checks. The remaining product decision is what visitors see after she clears the Home introduction. [Findings log](./findings.fixed.md)
 
-| ID | Category | Severity | Location | Finding and disposition |
+| ID | Category | Analysis severity | Finding | Disposition |
 | --- | --- | --- | --- | --- |
-| G4 | Coverage gap | High | FR-005 · T035–T040 · [Contact form](../../apps/web/app/components/forms/InquiryForm.tsx) · [browser tests](../../e2e/inquiry.spec.ts) | **Resolved.** Native input limits shortened valid pasted text before the shared schema could trim it. The form now validates the full draft. The browser cases check the values sent to the real API, provider acceptance, and a field error with zero sends for an overlong surname. |
-| I1 | Inconsistency | High | [Delivery contract](./contracts/README.md), line 104 · [plan](./plan.md), line 71 · T073 | **Resolved.** The corrected contract matches T073 and the Settings validator. A qualifying trial requires at least ten starts, a distinct synthetic client summary per start and a confirmed receipt within five minutes for every start. |
-| G1 | Coverage gap | High | FR-002e · [expiry design](./plan.md#private-summary-expiry) · [response schemas](./contracts/openapi.yaml#L1312) · [browser cases](./quickstart.md#private-summary-expiry-with-independent-clocks) | **Resolved in design.** Both successful verification and a verified view require the service’s authorization time and the grant’s original expiry. The browser charges time from request start and clears private fields at expiry or when its clock becomes unreliable. T024 now exercises independent service and device clocks, offline expiry and return from the background. |
-| G3 | Coverage gap | Medium | FR-007 · T035 · [inquiry API test](../../apps/api/tests/inquiries.test.ts) | **Resolved for the implemented inquiry endpoint.** After one accepted inquiry, the same business fields with a rejected challenge return 400 `captcha_invalid`. With a fresh valid challenge they return 409 `duplicate`. Each repeat calls the verifier exactly once and sends zero messages. T035 can reuse the case when the form migrates to V1 field names. |
-| A1 | Ambiguity | Medium | [External responsibilities](./spec.md#L224) · [launch gate](./plan.md#L215) | **Decision recorded.** On 2026-11-25 the owner confirmed the five Pixieset capabilities required for launch. Account verification is pending. |
-| U1 | Underspecification | Medium | [T070](./tasks.md#L202) · [owner’s five checks](./002-radiant-images-v1-intent.md#L449) | **Deferred to a task edit.** T070 calls the fifth capability “visibility.” A check of whether a gallery appears in the studio’s public listing could satisfy that wording without establishing exclusion from search indexing. Name the indexing check explicitly and record the outcome of each of the five checks. The fix-findings skill protects the task list from edits. |
+| U1 | Underspecification | Medium | T070 asks for “visibility.” A gallery hidden from the studio listing can still be eligible for search indexing. [T070](./tasks.md#L202) · [Owner’s five checks](./002-radiant-images-v1-intent.md#L449) | **Warning, deferred to a task edit.** T070 should record a result for each capability, including exclusion from search indexing. A failed or unverified capability holds launch under the recorded owner decision. |
+| A2 | Ambiguity | Medium | US3 expects a visible Home introduction. FR-013 caps its length at 1,200 characters. The V1 bootstrap contract test passes with `homeIntroMd` empty. The current Home component renders fixed introductory copy. [US3](./spec.md#L102) · [FR-013](./spec.md#L171) · [Contract fixture](../../scripts/tests/v1-contract.test.ts#L270) · [Home component](../../apps/web/app/components/HomeIntro.tsx#L13) | **Warning, deferred — requires human decision.** Specify the visitor-visible result of clearing the field, then test the owner save and subsequent Home load against that result. |
+| I2 | Inconsistency | Low | The plan says the setup baseline and build exposure inventory are in the acceptance record. The feature’s `acceptance.md` is absent, and T001 is open and explicitly creates it. [Plan review entry](./plan.md#L311) · [T001](./tasks.md#L11) | **Info, deferred to a plan edit.** Describe T001 as the future producer of both records. Evidence collection remains part of T001. |
 
 ## Coverage
 
@@ -50,11 +47,11 @@ Coverage here counts a task that specifies the work or its verification. Accepta
 
 - All 26 top-level requirements have task coverage (14 functional, six quality and six success criteria). The four compound requirements include 25 lettered clauses.
 - The task inventory contains 80 top-level tasks and 34 lettered release subtasks. Setup, evidence, migration, testing and release tasks support the relevant story or an explicit constitution gate.
-- Of the two findings previously recorded as open, one was already resolved in the design (G1) and one requires a task edit (U1). Planned coverage is 26/26 (100%). The review found zero critical issues, ambiguity findings, duplicate requirements or unmapped tasks.
+- Planned coverage is 26/26 (100%). All 80 top-level task boxes are open. The review found one ambiguity, zero duplicate requirements, zero critical issues and zero unmapped tasks.
 - The plan addresses Principles I–VII. Foundation, full-stack, privacy, accessibility and operational evidence gates remain open as recorded in the plan. No new conflict requiring a constitution amendment was identified.
 
 ## Next actions
 
-Implementation can proceed. T032–T033 verify the planned browser behavior on the real session page and API. This review passed 11 response-schema checks across view and verify. Browser acceptance remains pending.
-
-For T070, use “Verify gallery passwords, download controls, favorites, gallery expiry and exclusion from search indexing on the studio’s Pixieset plan. Record a result for each. Any failed or unverified capability holds launch.”
+1. Before T046 and T056, settle the empty-introduction behavior. Restoring the approved release copy would preserve the visible introduction. Record the owner’s decision and verify the result after saving and reloading Home.
+2. Before the launch review, update T070 to read “Verify gallery passwords, download controls, favorites, gallery expiry and exclusion from search indexing on the studio’s Pixieset plan. Record a result for each. Any failed or unverified capability holds launch.”
+3. Update the plan review entry to read “T001 will create the acceptance record and populate the setup baseline and build exposure inventory.”
