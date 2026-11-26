@@ -1,4 +1,5 @@
 installed:
+- fix-findings
 - git
 settings:
   auto_execute_hooks: true
@@ -137,6 +138,14 @@ hooks:
     priority: 10
     prompt: Commit implementation changes?
     description: Auto-commit after implementation
+    condition: null
+  - extension: fix-findings
+    command: speckit.fix-findings.run
+    enabled: true
+    optional: true
+    priority: 10
+    prompt: Run fix-findings to analyze and resolve spec findings automatically?
+    description: Post-implementation automated finding resolution
     condition: null
   after_checklist:
   - extension: git
