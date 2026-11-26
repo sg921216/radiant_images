@@ -2,7 +2,36 @@
 
 **Radiant Images V1 · 2026-11-26 · `speckit-fix-findings`**
 
-## Current run — Contact field limits and offline session expiry
+## Current run — offline session expiry and the Pixieset launch check
+
+| Iterations | Resolved | Deferred | Final status |
+| --- | --- | --- | --- |
+| 1 | 0 | 2 | DEFERRED_REMAINING |
+
+### Iteration 1
+
+The saved analysis carried G1 forward. The subsequent read-only review identified U1 in the release task. Both were checked against the current repository.
+
+| Finding | Disposition | Evidence and follow-up |
+| --- | --- | --- |
+| G1 · Warning · Offline session expiry | Deferred — requires human decision | Verification returns an absolute expiry. A remembered view returns the summary, and T024 synchronizes the service and browser clocks. Decide how the browser establishes remaining time from the service and when an uncertain clock requires fresh authorization. The React session page and Worker grant endpoints are pending. The acceptance case needs independent clocks, an offline tab and a background return. [Contract](./contracts/openapi.yaml#L1297) · [T024](./tasks.md#L71) · [Web routes](../../apps/web/app/routes.ts) · [API routes](../../apps/api/src/index.ts) |
+| U1 · Warning · Pixieset launch wording | Deferred — requires a task edit | T070 says “visibility.” The owner’s decision specifies exclusion from search indexing. Account verification belongs to the studio’s launch review. The current release script reads the 001 task list. Changing that script would leave the 002 review instruction ambiguous. The fix-findings skill excludes edits to T070. The analysis records the exact proposed wording. [T070](./tasks.md#L202) · [Five checks](./002-radiant-images-v1-intent.md#L449) · [Release entry point](../../scripts/prepare-release.ts#L4) |
+
+**Verification.** Source inspection confirmed the expiry response shapes, route registrations and release entry point. The run updated the two audit documents. Browser expiry and the studio’s Pixieset settings remain unverified.
+
+## Earlier run — offline session expiry
+
+| Iterations | Resolved | Deferred | Final status |
+| --- | --- | --- | --- |
+| 1 | 0 | 1 | DEFERRED_REMAINING |
+
+### Iteration 1
+
+**G1 · Warning · Deferred — requires human decision.** FR-002e sets the deadline for clearing a verified summary. T024 aligns the service and browser clocks. A device that starts behind or moves its clock backward while offline needs a trustworthy way to determine when the service would expire the grant. Verification returns an absolute expiry. The verified view on a later visit returns the summary. The contract leaves the time reference and the handling of uncertain elapsed time open. [Specification](./spec.md#L157) · [Plan](./plan.md#L147) · [Response schemas](./contracts/openapi.yaml#L1297)
+
+**Verification.** Inspected the registered React routes and Worker handlers. The shared-session page and grant endpoints are pending, so the browser expiry case could not run. This iteration updated the analysis and audit only. G4, I1 and G3 retain their earlier resolutions, and T070 retains the recorded Pixieset launch check. [Web routes](../../apps/web/app/routes.ts) · [API routes](../../apps/api/src/index.ts)
+
+## Earlier run — Contact field limits and offline session expiry
 
 | Iterations | Resolved | Deferred | Final status |
 | --- | --- | --- | --- |

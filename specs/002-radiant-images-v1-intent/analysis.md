@@ -1,16 +1,17 @@
 # Specification analysis report
 
-**Feature 002 · 2026-11-26 · Iteration 2 · DEFERRED_REMAINING**
+**Feature 002 · 2026-11-26 · 1 iteration · DEFERRED_REMAINING**
 
-Contact now delivers the complete trimmed value when a visitor pastes text at a field limit. G1 remains open for the private session summary. The 30-day deadline must hold on an offline device whose clock is slow or moves backward. The [findings log](./findings.fixed.md) records the browser regression and previous findings.
+Two findings remain open. G1 concerns the service deadline for displaying a private summary on an offline device. U1 concerns the wording of the Pixieset launch check. The owner has already decided which five capabilities must work. [Findings log](./findings.fixed.md)
 
 | ID | Category | Severity | Location | Finding and disposition |
 | --- | --- | --- | --- | --- |
 | G4 | Coverage gap | High | FR-005 · T035–T040 · [Contact form](../../apps/web/app/components/forms/InquiryForm.tsx) · [browser tests](../../e2e/inquiry.spec.ts) | **Resolved.** Native input limits shortened valid pasted text before the shared schema could trim it. The form now validates the full draft. The browser cases check the values sent to the real API, provider acceptance, and a field error with zero sends for an overlong surname. |
 | I1 | Inconsistency | High | [Delivery contract](./contracts/README.md), line 104 · [plan](./plan.md), line 71 · T073 | **Resolved.** The corrected contract matches T073 and the Settings validator. A qualifying trial requires at least ten starts, a distinct synthetic client summary per start and a confirmed receipt within five minutes for every start. |
-| G1 | Coverage gap | High | FR-002e · T024, T032 · [application routes](../../apps/web/app/routes.ts) | **Deferred.** The private session page and grant endpoints are pending. T024 aligns browser and service clocks. For acceptance, establish a verified view, disconnect it and check that private fields disappear by the service deadline with a slow device clock and after a backward clock adjustment. The implementation needs a trustworthy time reference for that guarantee. |
+| G1 | Coverage gap | High | FR-002e · plan, line 147 · T024, T032 · [session response schemas](./contracts/openapi.yaml#L1297) | **Deferred — requires human decision.** Verification returns an absolute expiry. A later authorized view returns the summary. The contract does not specify a service-time reference for the browser to use on either response. T024 synchronizes both clocks, so a browser that trusts a slow local clock can pass. Decide how the browser establishes the remaining lifetime and when it must clear the summary if elapsed time becomes uncertain. |
 | G3 | Coverage gap | Medium | FR-007 · T035 · [inquiry API test](../../apps/api/tests/inquiries.test.ts) | **Resolved for the implemented inquiry endpoint.** After one accepted inquiry, the same business fields with a rejected challenge return 400 `captcha_invalid`. With a fresh valid challenge they return 409 `duplicate`. Each repeat calls the verifier exactly once and sends zero messages. T035 can reuse the case when the form migrates to V1 field names. |
-| A1 | Ambiguity | Medium | [External responsibilities](./spec.md), line 224 · [launch gate](./plan.md), line 215 · T070 | **Decision recorded.** On 2026-11-25 the owner confirmed that all five Pixieset capabilities must work before launch. T070 requires evidence on the studio’s plan for gallery passwords, download controls, favorites, gallery expiry and exclusion from search indexing. A failed or unverified capability keeps launch on hold. Verification is pending. |
+| A1 | Ambiguity | Medium | [External responsibilities](./spec.md#L224) · [launch gate](./plan.md#L215) | **Decision recorded.** On 2026-11-25 the owner confirmed the five Pixieset capabilities required for launch. Account verification is pending. |
+| U1 | Underspecification | Medium | [T070](./tasks.md#L202) · [owner’s five checks](./002-radiant-images-v1-intent.md#L449) | **Deferred to a task edit.** T070 calls the fifth capability “visibility.” A check of whether a gallery appears in the studio’s public listing could satisfy that wording without establishing exclusion from search indexing. Name the indexing check explicitly and record the outcome of each of the five checks. The fix-findings skill protects the task list from edits. |
 
 ## Coverage
 
@@ -49,9 +50,11 @@ Coverage here counts a task that specifies the work or its verification. Accepta
 
 - All 26 top-level requirements have task coverage (14 functional, six quality and six success criteria). The four compound requirements include 25 lettered clauses.
 - The task inventory contains 80 top-level tasks and 34 lettered release subtasks. Setup, evidence, migration, testing and release tasks support the relevant story or an explicit constitution gate.
-- Two findings were actionable in this run. G4 is resolved and G1 is deferred. I1, G3 and the owner decision for A1 carry forward from the previous run. The review found zero unresolved requirements decisions about Pixieset, critical issues, duplicate requirements or unmapped tasks.
+- This run reviewed two open findings, resolved zero and deferred two. Requirement-to-task coverage is 26/26 (100%). There are zero critical issues, open ambiguity findings, duplicate requirements or unmapped tasks. G1 concerns verification within FR-002e. U1 concerns how the launch reviewer verifies the fifth Pixieset capability.
 - The plan addresses Principles I–VII. Foundation, full-stack, privacy, accessibility and operational evidence gates remain open as recorded in the plan. No new conflict requiring a constitution amendment was identified.
 
 ## Next actions
 
-Before implementing the session page, establish how the browser will determine the service deadline while offline. In the real T024 journey, verify a summary, disconnect and check that the private fields clear at service expiry with a slow device clock. Repeat after a backward clock adjustment and on the first visible view of a returning tab. Verify the five Pixieset capabilities under T070 before launch.
+Settle the time reference for both a newly verified session and a returning remembered browser. When T029–T032 provide the real API and page, extend T024 with independent service and device clocks. Check a device that starts behind and a clock moved backward after verification. At service expiry, an open offline tab must clear the private fields and prompt for verification. A background tab must show zero private fields on its first visible view. That browser journey remains unverified.
+
+Suggested T070 wording for a task edit: “Verify gallery passwords, download controls, favorites, gallery expiry, and exclusion from search indexing on the studio’s Pixieset plan. Record a result for each. Any failed or unverified capability holds launch.”
