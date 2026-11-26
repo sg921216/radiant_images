@@ -1,11 +1,30 @@
 import { test as base, expect } from '@playwright/test';
-import { syntheticCaptcha } from './providers';
+import { launchStack } from '../scripts/e2e-server';
+import { syntheticCaptcha, apiOrigin } from './providers';
 // Fresh Playwright contexts; only synthetic fixture identities are used in recorded artifacts.
-export const test = base.extend<{ syntheticIdentity: string; isolatedData: void }>({
+export const test = base.extend<
+  { syntheticIdentity: string; isolatedData: void },
+  { stack: Awaited<ReturnType<typeof launchStack>> }
+>({
+  stack: [
+    async ({ playwright: _playwright }, use) => {
+      const stack = await launchStack();
+      try {
+        await stack.ready();
+        process.env.VITE_API_ORIGIN = stack.api;
+        process.env.VITE_WEB_ORIGIN = stack.web;
+        await use(stack);
+      } finally {
+        await stack.stop();
+      }
+    },
+    { scope: 'worker', timeout: 120000 },
+  ],
+  baseURL: async ({ stack }, use) => use(stack.web),
   isolatedData: [
     async ({ request, page }, use, info) => {
       await syntheticCaptcha(page);
-      const reset = await request.post('http://127.0.0.1:8787/__test/reset', {
+      const reset = await request.post(apiOrigin() + '/__test/reset', {
         headers: { 'X-Synthetic-Test': 'local-only' },
       });
       expect(reset.ok()).toBe(true);
@@ -27,7 +46,7 @@ export const test = base.extend<{ syntheticIdentity: string; isolatedData: void 
         });
         await info.attach('masked-failure', { path: screenshot, contentType: 'image/png' });
       }
-      const cleanup = await request.post('http://127.0.0.1:8787/__test/reset', {
+      const cleanup = await request.post(apiOrigin() + '/__test/reset', {
         headers: { 'X-Synthetic-Test': 'local-only' },
       });
       expect(cleanup.ok()).toBe(true);

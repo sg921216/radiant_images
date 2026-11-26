@@ -1,14 +1,7 @@
-export const publicPaths = [
-  '/',
-  '/maternity',
-  '/newborn',
-  '/family',
-  '/about',
-  '/contact',
-  '/faq',
-] as const;
+export { marketingPaths as publicPaths } from './marketingPaths';
 const titles: Record<string, string> = {
   '/': 'Radiant Images | Photography by Rebekah',
+  '/portfolio': 'Portrait Portfolio | Radiant Images',
   '/maternity': 'Maternity Photography | Radiant Images',
   '/newborn': 'Newborn Photography | Radiant Images',
   '/family': 'Family Photography | Radiant Images',

@@ -1,137 +1,26 @@
 import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
-import { spawn, spawnSync } from 'node:child_process';
-import { createServer } from 'node:net';
-import { mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { createRequire } from 'node:module';
+import { launchStack as launch } from '../scripts/e2e-server';
 import fixture from './fixtures/recovered-publication.json' with { type: 'json' };
-
 const testHeader = { 'X-Synthetic-Test': 'local-only' };
-async function reservePort() {
-  const server = createServer();
-  await new Promise<void>((done, fail) => server.once('error', fail).listen(0, '127.0.0.1', done));
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Loopback port unavailable');
-  return {
-    origin: 'http://127.0.0.1:' + address.port,
-    release: () =>
-      new Promise<void>((done, fail) => server.close((error) => (error ? fail(error) : done()))),
-  };
-}
-
-async function launch() {
-  const parent = await realpath(tmpdir());
-  const directory = await mkdtemp(join(parent, 'ri-worker-test-'));
-  const root = resolve('.');
-  const ports = await Promise.all([reservePort(), reservePort(), reservePort()]);
-  const [web, api, decoder] = ports.map((port) => port.origin) as [string, string, string];
-  let child: ReturnType<typeof spawn> | undefined;
-  let stopped = false;
-  async function stop() {
-    if (stopped) return;
-    if (child?.pid && child.exitCode === null && child.signalCode === null) {
-      const exited = new Promise<void>((done) => child!.once('exit', () => done()));
-      if (process.platform === 'win32')
-        spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
-          windowsHide: true,
-          stdio: 'ignore',
-        });
-      else process.kill(-child.pid, 'SIGTERM');
-      await exited;
-    }
-    const path = await realpath(directory);
-    if (dirname(path) !== parent || !basename(path).startsWith('ri-worker-test-'))
-      throw new Error('Unexpected test directory');
-    await rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
-    stopped = true;
-  }
-  try {
-    // The inherited launcher's fixed relative persistence is confined to the disposable cwd.
-    for (const name of ['e2e', 'apps', 'node_modules'])
-      await symlink(
-        resolve(root, name),
-        join(directory, name),
-        process.platform === 'win32' ? 'junction' : 'dir',
-      );
-    await Promise.all(ports.map((port) => port.release()));
-    child = spawn(
-      process.execPath,
-      [
-        '--import',
-        pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href,
-        resolve(root, 'scripts/e2e-server.ts'),
-        '--isolated-stack',
-      ],
-      {
-        cwd: directory,
-        stdio: 'ignore',
-        windowsHide: true,
-        detached: process.platform !== 'win32',
-        env: {
-          ...process.env,
-          WRANGLER_SEND_METRICS: 'false',
-          RI_STACK_ROOT: directory,
-          RI_DECODER_ORIGIN: decoder,
-          VITE_WEB_ORIGIN: web,
-          VITE_API_ORIGIN: api,
-          RADIANT_API_ORIGIN: api,
-        },
-      },
-    );
-    return {
-      api,
-      web,
-      stop,
-      async ready() {
-        await expect
-          .poll(
-            async () => {
-              if (child?.exitCode != null) return 'launcher exited';
-              try {
-                const [ui, bootstrap] = await Promise.all([
-                  fetch(web, { signal: AbortSignal.timeout(1000) }),
-                  fetch(api + '/public/bootstrap', { signal: AbortSignal.timeout(1000) }),
-                ]);
-                return ui.ok && bootstrap.ok ? 'ready' : 'starting';
-              } catch {
-                return 'starting';
-              }
-            },
-            { timeout: 60000, message: 'Both the assigned web origin and API must become ready' },
-          )
-          .toBe('ready');
-      },
-    };
-  } catch (error) {
-    await Promise.allSettled(ports.map((port) => port.release()));
-    await stop();
-    throw error;
-  }
-}
 type Stack = Awaited<ReturnType<typeof launch>>;
 const test = base.extend<{ stacks: [Stack, Stack] }>({
-  stacks: async ({ playwright: _playwright }, use) => {
-    const first = await launch();
-    try {
-      const second = await launch();
+  stacks: [
+    async ({ playwright: _playwright }, use) => {
+      const first = await launch();
       try {
-        await use([first, second]);
+        const second = await launch();
+        try {
+          await use([first, second]);
+        } finally {
+          await second.stop();
+        }
       } finally {
-        await second.stop();
+        await first.stop();
       }
-    } finally {
-      await first.stop();
-    }
-  },
+    },
+    { timeout: 180000 },
+  ],
 });
-test.skip(
-  ({ playwright: _playwright }) =>
-    test.info().project.name !== 'worker-isolation' && process.env.RI_STACK_ISOLATION !== '1',
-  'The isolation project owns both worker stacks',
-);
-
 async function seed(stack: Stack, context: BrowserContext, index: number) {
   const send = (path: string, data?: object) =>
     context.request.post(stack.api + path, { headers: testHeader, ...(data ? { data } : {}) });
@@ -155,9 +44,7 @@ async function seed(stack: Stack, context: BrowserContext, index: number) {
       firstName: 'Studio',
       lastName: index === 0 ? 'North' : 'South',
       email: 'studio-' + index + '@example.invalid',
-      ...(inherited.sessionTypeId
-        ? { sessionTypeId: inherited.sessionTypeId }
-        : { shootType: 'family' }),
+      sessionTypeId: inherited.sessionTypeId,
     },
   });
   expect(added.status()).toBe(201);
@@ -209,7 +96,8 @@ async function observe(stack: Stack, peer: Stack, page: Page, marker: string, ot
       /^\/public\/(?:v1\/)?bootstrap$/.test(new URL(res.url()).pathname) &&
       res.status() === 200,
   );
-  const [navigation, bootstrap] = await Promise.all([page.goto(stack.web + '/family'), read]);
+  const [navigation, bootstrap] = await Promise.all([page.goto(stack.web + '/portfolio'), read]);
+  expect(navigation?.ok()).toBe(true);
   expect(bootstrap.fromServiceWorker()).toBe(false);
   const connect = (await navigation?.headerValue('Content-Security-Policy'))
     ?.split(';')
@@ -220,6 +108,7 @@ async function observe(stack: Stack, peer: Stack, page: Page, marker: string, ot
   expect(connect).not.toContain(peer.api);
   await expect(page.getByRole('img', { name: marker, exact: true })).toBeVisible();
   await expect(page.getByRole('img', { name: other, exact: true })).toHaveCount(0);
+  return { web: new URL(navigation!.url()).origin, api: new URL(bootstrap.url()).origin };
 }
 test('an application worker keeps its data and React publication after peer reset and shutdown', async ({
   browser,
@@ -235,12 +124,12 @@ test('an application worker keeps its data and React publication after peer rese
     await Promise.all([a, b].map((context) => context.route('**/*', (route) => route.continue())));
     const [one, two] = await Promise.all([seed(left, a, 0), seed(right, b, 1)]);
     const [p, q] = await Promise.all([a.newPage(), b.newPage()]);
-    await Promise.all([
+    const initial = await Promise.all([
       observe(left, right, p, one.marker, two.marker),
       observe(right, left, q, two.marker, one.marker),
     ]);
     async function checkSurvivor() {
-      await observe(right, left, q, two.marker, one.marker);
+      const origins = await observe(right, left, q, two.marker, one.marker);
       const detail = await b.request.get(right.api + '/admin/clients/' + two.clientId, {
         headers: two.headers,
       });
@@ -264,6 +153,7 @@ test('an application worker keeps its data and React publication after peer rese
       const mime = Buffer.from(JSON.parse(messages[0]!).raw, 'base64url').toString();
       const body = Buffer.from(mime.split('\r\n\r\n')[1]!, 'base64').toString();
       expect(body === two.marker && !body.includes(one.marker)).toBe(true);
+      return origins;
     }
     expect((await a.request.post(left.api + '/__test/reset', { headers: testHeader })).ok()).toBe(
       true,
@@ -272,9 +162,19 @@ test('an application worker keeps its data and React publication after peer rese
       (await (await a.request.get(left.api + '/__test/messages', { headers: testHeader })).json())
         .count,
     ).toBe(0);
-    await test.step('Surviving browser reads after peer reset', checkSurvivor);
+    const afterReset = await test.step('Surviving browser reads after peer reset', checkSurvivor);
     await left.stop();
-    await test.step('Surviving browser reads after peer shutdown', checkSurvivor);
+    const afterShutdown = await test.step(
+      'Surviving browser reads after peer shutdown',
+      checkSurvivor,
+    );
+    await test.info().attach('browser-origins.json', {
+      contentType: 'application/json',
+      body: Buffer.from(JSON.stringify({ initial, afterReset, afterShutdown })),
+    });
+    // The opt-in rehearsal checks a full retry after both stacks have been exercised.
+    if (process.env.RI_ISOLATION_RETRY === '1')
+      expect(test.info().retry, 'Controlled worker-isolation retry').toBe(1);
   } finally {
     await Promise.all([a.close(), b.close()]);
   }

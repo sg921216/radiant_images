@@ -1,3 +1,4 @@
+import { SERVICE_CATEGORY_IDS } from '@radiant/shared';
 import { env } from 'cloudflare:workers';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { createApp } from './helpers/app';
@@ -54,7 +55,11 @@ function fixture(verified = true) {
     runtime,
     sent,
     save: (body: unknown = draft) =>
-      app.request('/admin/config', { method: 'PUT', headers, body: JSON.stringify(body) }, env),
+      app.request(
+        '/admin/config',
+        { method: 'PUT', headers, body: JSON.stringify(body) },
+        { ...env, SESSION_SHARING_ENABLED: 'false' },
+      ),
   };
 }
 test('settings save atomically, keep public contact independent and direct subsequent inquiries to the new private recipient', async () => {
@@ -80,7 +85,7 @@ test('settings save atomically, keep public contact independent and direct subse
         lastName: 'Example',
         email: 'avery@example.invalid',
         contactMethod: 'email',
-        shootType: 'family',
+        sessionTypeId: SERVICE_CATEGORY_IDS.family,
         shootLocation: 'Garden',
         turnstileToken: 'synthetic',
       }),
@@ -210,7 +215,7 @@ test('provider outage and audit failure cannot partially update settings, and ol
             lastName: 'Example',
             email: 'avery@example.invalid',
             contactMethod: 'email',
-            shootType: 'family',
+            sessionTypeId: SERVICE_CATEGORY_IDS.family,
             shootLocation: 'Outdoors',
             turnstileToken: 'synthetic',
           }),

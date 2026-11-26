@@ -1,4 +1,14 @@
 import type { Page, APIRequestContext } from '@playwright/test';
+export function apiOrigin() {
+  const origin = process.env.VITE_API_ORIGIN;
+  if (!origin) throw new Error('Missing application worker API origin.');
+  return origin;
+}
+export function webOrigin() {
+  const origin = process.env.VITE_WEB_ORIGIN;
+  if (!origin) throw new Error('Missing application worker web origin.');
+  return origin;
+}
 export async function syntheticCaptcha(page: Page, readinessDelay = 0) {
   await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js*', (route) =>
     (async () => {
@@ -12,20 +22,20 @@ export async function syntheticCaptcha(page: Page, readinessDelay = 0) {
   );
 }
 export async function control(request: APIRequestContext, value: Record<string, unknown>) {
-  const response = await request.post('http://127.0.0.1:8787/__test/control', {
+  const response = await request.post(apiOrigin() + '/__test/control', {
     headers: { 'X-Synthetic-Test': 'local-only' },
     data: value,
   });
   if (!response.ok()) throw new Error('Synthetic provider control failed');
 }
 export async function sentCount(request: APIRequestContext) {
-  const response = await request.get('http://127.0.0.1:8787/__test/messages', {
+  const response = await request.get(apiOrigin() + '/__test/messages', {
     headers: { 'X-Synthetic-Test': 'local-only' },
   });
   return ((await response.json()) as { count: number }).count;
 }
 export async function signInOwner(page: Page, request: APIRequestContext) {
-  const grant = await request.post('http://127.0.0.1:8787/__test/grant', {
+  const grant = await request.post(apiOrigin() + '/__test/grant', {
     headers: { 'X-Synthetic-Test': 'local-only' },
   });
   const { code } = (await grant.json()) as { code: string };

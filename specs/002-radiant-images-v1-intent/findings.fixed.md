@@ -2,6 +2,35 @@
 
 **Radiant Images V1 · 2026-11-26 · `speckit-fix-findings`**
 
+## T017 verification-code retention · 2026-11-26
+
+| Iterations | Findings resolved | Findings deferred | Final status |
+| ---: | ---: | ---: | --- |
+| 2 | 1 | 0 | CLEAN |
+
+**P1 · Critical.** The artifact scanner reported success and left a synthetic verification code in a plain-text attachment in three of the four spellings accepted by the API. The uppercase, hyphenated control was withheld. The reporter and scanner used the same redaction rule. [Halted observation](./acceptance.md#L355) · [Verification contract](./contracts/openapi.yaml#L1262)
+
+### Iteration 1
+
+The original four-case reproduction had three failures. After adding controls for the reporter's sanitizer, letter-only and numeric codes, a standalone text value, preservation of ordinary diagnostic words and repeated redaction, the focused baseline had eight failures and three passes. The fix recognizes labeled values using the contract alphabet and treats a complete attachment value as sensitive when it matches a code. Both the reporter and the scanner use this handling. The two focused suites then passed all 31 tests. [Shared redaction](../../scripts/sanitize-test-output.ts) · [Reporter](../../scripts/private-test-reporter.ts) · [Scanner](../../scripts/privacy-gates.ts)
+
+### Iteration 2
+
+An additional check found the same exposure in a JSON string attachment and after a verification-code label on a separate line. Five focused cases failed. Extending the label match and preserving quotes around a redacted scalar fixed both forms. The scanner withheld all 12 independently written attachments across four spellings and three representations. Its output contained no fixture proof. [Scanner regressions](../../scripts/tests/privacy-gates.test.ts#L53) · [Sanitizer regressions](../../scripts/tests/sanitize-test-output.test.ts)
+
+| Final verification | Observed result |
+| --- | --- |
+| Both focused Vitest suites | 33 passed. |
+| Tooling project | 307 passed. The opt-in controlled diagnostic ran separately. |
+| Controlled Chromium diagnostic | Both expected child failures occurred. The outer test passed the pinned Trace Viewer, masked screenshot and privacy checks. A separate scan checked 31 files and blocked zero. |
+| Playwright HTML reporter | Inspected 16 retained attachments across all four spellings in an isolated run. Every value was redacted, JSON strings remained parseable and status messages remained readable. |
+| Inherited browser evidence | Rescanned copies of the functional matrix and mobile reports. Both passed, with seven and five files checked respectively. |
+| Workspace checks | Types, lint and formatting passed. The source privacy scan passed. |
+
+The checked Chromium report, retry trace and masked screenshot are available locally under `.wrangler/t017-proof-spelling-59b838cf/`.
+
+The extension-local PowerShell prerequisite script was absent. The repository's Python prerequisite checker resolved feature 002 and confirmed the required documents. [Latest scoped analysis](./analysis.md)
+
 ## Owner decision and planning closure · 2026-11-26
 
 U1, G1 and G2 are resolved at the planning level. The owner chose to use the existing cutover closure until the last 001 inquiry duplicate claim expires. T063g, T065g and T076g cover its test, implementation and rehearsal. T035 now requires two dispatches for distinct timeframes, and T079 covers pre-start and exact-start receipt times in both trial kinds. Their executable acceptance evidence is due during implementation. [Plan](./plan.md#coordinated-cutover) · [Tasks](./tasks.md) · [Analysis](./analysis.md)

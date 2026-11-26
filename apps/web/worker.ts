@@ -1,3 +1,4 @@
+import { isPrivatePath, marketingDocument } from './app/lib/marketingPaths';
 function failure(message: string, status: number, extra: Record<string, string> = {}) {
   return new Response(message, {
     status,
@@ -18,13 +19,20 @@ function failure(message: string, status: number, extra: Record<string, string> 
 export default {
   async fetch(
     request: Request,
-    env: { ASSETS: { fetch: (request: Request) => Promise<Response> } },
+    env: { API_ORIGIN?: string; ASSETS: { fetch: (request: Request) => Promise<Response> } },
   ) {
     const url = new URL(request.url);
-    const privateRoute = /^\/(?:admin(?:\/|$)|q\/)/.test(url.pathname);
     if (!['GET', 'HEAD'].includes(request.method))
       return failure('Method not allowed', 405, { Allow: 'GET, HEAD' });
-    if (privateRoute) {
+    const canonical = marketingDocument(url.pathname);
+    if (canonical) {
+      if (canonical !== url.pathname) {
+        url.pathname = canonical;
+        return Response.redirect(url.href, 308);
+      }
+      return env.ASSETS.fetch(request);
+    }
+    if (isPrivatePath(url.pathname)) {
       // Static Assets canonicalizes .html paths; the extensionless asset resolves the generated file.
       const fallback = new URL('/__spa-fallback', url.origin);
       const asset = await env.ASSETS.fetch(new Request(fallback, { method: request.method }));

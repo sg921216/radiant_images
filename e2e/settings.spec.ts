@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { control, sentCount, signInOwner, syntheticCaptcha } from './providers';
+import { control, sentCount, signInOwner, syntheticCaptcha, apiOrigin } from './providers';
 test('@smoke settings update public recovery details and inquiry delivery independently within 60 seconds', async ({
   page,
   context,
@@ -13,7 +13,7 @@ test('@smoke settings update public recovery details and inquiry delivery indepe
   await visitor.getByLabel('First name', { exact: true }).fill('Avery');
   await visitor.getByLabel('Last name', { exact: true }).fill('Example');
   await visitor.getByLabel('Email address', { exact: true }).fill('avery@example.invalid');
-  await visitor.getByLabel('Shoot type', { exact: true }).selectOption('family');
+  await visitor.getByLabel('Session type', { exact: true }).selectOption({ label: 'Family' });
   await visitor.getByLabel('Shoot location', { exact: true }).selectOption('Outdoors');
   await signInOwner(page, request);
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
@@ -42,7 +42,7 @@ test('@smoke settings update public recovery details and inquiry delivery indepe
   await visitor.getByLabel('Shoot location', { exact: true }).selectOption('Garden');
   await visitor.getByRole('button', { name: 'Send inquiry' }).click();
   await expect(visitor.getByRole('status')).toContainText('accepted for delivery');
-  const sent = await request.get('http://127.0.0.1:8787/__test/messages', {
+  const sent = await request.get(apiOrigin() + '/__test/messages', {
     headers: { 'X-Synthetic-Test': 'local-only' },
   });
   const messages = ((await sent.json()) as { messages: string[] }).messages;

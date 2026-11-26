@@ -4,6 +4,7 @@ export default [
   route('maternity', 'routes/public/maternity.tsx'),
   route('newborn', 'routes/public/newborn.tsx'),
   route('family', 'routes/public/family.tsx'),
+  route('portfolio', 'routes/public/portfolio.tsx'),
   route('about', 'routes/public/about.tsx'),
   route('faq', 'routes/public/faq.tsx'),
   route('contact', 'routes/public/contact.tsx'),

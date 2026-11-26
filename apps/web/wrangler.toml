@@ -5,6 +5,17 @@ workers_dev = true
 [assets]
 directory = "./build/client"
 binding = "ASSETS"
-run_worker_first = ["/admin", "/admin/*", "/q/*"]
+html_handling = "drop-trailing-slash"
+run_worker_first = [
+  "/admin", "/admin/*", "/q/*", "/s/*",
+  "/", "/index.html", "/index",
+  "/maternity", "/maternity/", "/maternity/index.html", "/maternity/index",
+  "/newborn", "/newborn/", "/newborn/index.html", "/newborn/index",
+  "/family", "/family/", "/family/index.html", "/family/index",
+  "/about", "/about/", "/about/index.html", "/about/index",
+  "/faq", "/faq/", "/faq/index.html", "/faq/index",
+  "/contact", "/contact/", "/contact/index.html", "/contact/index",
+  "/portfolio", "/portfolio/", "/portfolio/index.html", "/portfolio/index"
+]
 [observability]
 enabled = false

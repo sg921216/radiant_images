@@ -68,12 +68,16 @@ async function inspectTimeline(archive: string) {
     try {
       const page = await browser.newPage();
       await page.goto(origin + '/index.html?trace=' + encodeURIComponent(origin + '/trial.zip'));
-      const step = page.getByText('Review questionnaire delivery status', { exact: true }).first();
+      const step = page.getByRole('treeitem', { name: /Review questionnaire delivery status/ });
       await step.waitFor({ state: 'visible', timeout: 15000 });
       await step.click();
+      if ((await step.getAttribute('aria-expanded')) === 'false') await step.press('ArrowRight');
+      const assertion = 'Controlled questionnaire submission check';
+      await page.getByRole('treeitem', { name: assertion }).click();
+      await page.getByRole('tab', { name: /Errors/ }).click();
       await page
-        .getByText(/Controlled questionnaire submission check/)
-        .first()
+        .getByRole('tabpanel', { name: /Errors/ })
+        .getByText(assertion, { exact: true })
         .waitFor({ state: 'visible', timeout: 10000 });
     } finally {
       await browser.close();
@@ -111,12 +115,6 @@ test.runIf(process.env.RI_VERIFY_DIAGNOSTIC === '1')(
         maxBuffer: 4 * 1024 * 1024,
       },
     );
-    if (trial.error) throw trial.error;
-    expect(trial.status).toBe(1);
-    const output = trial.stdout + trial.stderr;
-    expect(output.match(/Error: Controlled questionnaire submission check/g)?.length).toBe(2);
-    const marker = ['private-diagnostic', 'answer-fixture'].join('-');
-    expect(output.includes(marker)).toBe(false);
     const gate = spawnSync(
       process.execPath,
       [
@@ -130,6 +128,13 @@ test.runIf(process.env.RI_VERIFY_DIAGNOSTIC === '1')(
     );
     if (gate.error) throw gate.error;
     expect(gate.status).toBe(0);
+    if (trial.error) throw trial.error;
+    expect(trial.status).toBe(1);
+    const output = trial.stdout + trial.stderr;
+    expect(output.match(/Error: Controlled questionnaire submission check/g)?.length).toBe(2);
+    const marker = ['private-diagnostic', 'answer-fixture'].join('-');
+    expect(output.includes(marker)).toBe(false);
+    expect(output.includes(['trace-source', 'example.invalid'].join('@'))).toBe(false);
     const artifacts = await files('test-results');
     const retry = artifacts.filter((path) => path.includes('retry1'));
     const trace = retry.find((path) => basename(path) === 'trace.zip'),

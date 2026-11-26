@@ -1,5 +1,19 @@
 # Specification analysis report
 
+## T017 verification-code retention · 2026-11-26
+
+**CLEAN** for the privacy finding that halted implementation. Two fix-and-verification iterations resolved one critical finding. Zero findings were deferred.
+
+| Finding | Requirement and task coverage | Result |
+| --- | --- | --- |
+| P1 · Verification codes in retained test evidence | QR-003 excludes verification secrets from test evidence. The verification contract permits either letter case and an optional hyphen. T007 supplies the controls, T017 owns capture and scanning, and T019 checks the readable retry evidence. [Requirement](./spec.md#L190) · [Wire format](./contracts/openapi.yaml#L1262) · [Retry criteria](./plan.md#L187) | All four spellings were withheld in labeled text, standalone text and JSON string attachments. The Playwright reporter retained redacted values and readable assertion context. [Sanitizer](../../scripts/sanitize-test-output.ts) · [Artifact controls](../../scripts/tests/privacy-gates.test.ts#L53) |
+
+The controlled Chromium retry reached its intended failure on both attempts. The pinned Trace Viewer displayed the failed assertion, the separate screenshot had the expected mask, and the required-evidence scan checked 31 files with zero blocked. These checks satisfy the privacy and diagnostic evidence at issue under constitution principles III–V. [Controlled diagnostic](../../scripts/tests/diagnostic-trial.test.ts) · [Findings log](./findings.fixed.md)
+
+The implementation checklist still lists T017 and T019 as open. The new results support closing their reopened privacy check in the implementation workflow. T021 has its own remaining session-handler checks. [Checklist](./tasks.md#L51)
+
+## Earlier planning analysis
+
 **Feature 002 · 2026-11-26 · Planning findings resolved**
 
 All 26 top-level requirements have planned task coverage. The owner selected the existing cutover closure for U1 and approved both missing test cases. Runtime evidence will be recorded as the owning tasks run. [Acceptance record](./acceptance.md)

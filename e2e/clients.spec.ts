@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 import type { Page, APIRequestContext } from '@playwright/test';
-import { signInOwner, control, sentCount } from './providers';
+import { signInOwner, control, sentCount, apiOrigin } from './providers';
 import { recordClientInput, attachClientInput } from './client-input-diagnostics';
 // Tokenized journeys disable binary artifacts. The first reporter redacts URL-bearing diagnostics.
 test.use({ screenshot: 'off', trace: 'off' });
@@ -50,7 +50,7 @@ for (const entry of ['fill', 'pressSequentially'] as const)
     }
   });
 async function deliveredPath(request: APIRequestContext) {
-  const response = await request.get('http://127.0.0.1:8787/__test/messages', {
+  const response = await request.get(apiOrigin() + '/__test/messages', {
     headers: { 'X-Synthetic-Test': 'local-only' },
   });
   const data = (await response.json()) as { messages: string[] };
@@ -244,7 +244,7 @@ test('a lost questionnaire response keeps answers and checks recorded status bef
   page,
   request,
 }) => {
-  const fixture = await request.post('http://127.0.0.1:8787/__test/performance', {
+  const fixture = await request.post(apiOrigin() + '/__test/performance', {
     headers: { 'X-Synthetic-Test': 'local-only' },
   });
   expect(fixture.ok()).toBe(true);
@@ -256,7 +256,7 @@ test('a lost questionnaire response keeps answers and checks recorded status bef
   for (let n = 8; n <= 10; n++)
     await page.getByLabel(`Session preference ${n}`, { exact: true }).selectOption('Garden');
   let submissions = 0;
-  await page.route('http://127.0.0.1:8787/questionnaire/**', async (route) => {
+  await page.route(apiOrigin() + '/questionnaire/**', async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
     submissions++;
     await route.fetch();

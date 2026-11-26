@@ -1,5 +1,6 @@
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { workerFirstPaths } from '../apps/web/app/lib/marketingPaths';
 import { releaseGate } from './release-gate';
 releaseGate(readFileSync('specs/001-radiant-images-website/tasks.md', 'utf-8'), process.env);
 const kind = process.argv[2];
@@ -58,10 +59,12 @@ const config =
     : {
         ...base,
         main: resolve('apps/web/worker.ts'),
+        vars: { API_ORIGIN: required('API_ORIGIN') },
         assets: {
           directory: resolve('apps/web/build/client'),
           binding: 'ASSETS',
-          run_worker_first: ['/admin', '/admin/*', '/q/*'],
+          html_handling: 'drop-trailing-slash',
+          run_worker_first: workerFirstPaths,
         },
       };
 mkdirSync('.wrangler', { recursive: true });

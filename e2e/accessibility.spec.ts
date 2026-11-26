@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from './fixtures';
-import { signInOwner } from './providers';
+import { signInOwner, apiOrigin } from './providers';
 const publicRoutes = ['/', '/maternity', '/newborn', '/family', '/about', '/faq', '/contact'];
 test.use({ screenshot: 'off', trace: 'off' });
 test('public and owner routes pass automated WCAG checks and keyboard navigation', async ({
@@ -59,7 +59,7 @@ test('pending questionnaire and client detail pass automated accessibility with 
   page,
   request,
 }) => {
-  const profile = await request.post('http://127.0.0.1:8787/__test/performance', {
+  const profile = await request.post(apiOrigin() + '/__test/performance', {
     headers: { 'X-Synthetic-Test': 'local-only' },
   });
   expect(profile.ok()).toBe(true);

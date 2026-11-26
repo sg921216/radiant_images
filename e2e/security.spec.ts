@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { signInOwner, syntheticCaptcha } from './providers';
+import { signInOwner, syntheticCaptcha, apiOrigin } from './providers';
 import { sanitizeTestOutput } from '../scripts/sanitize-test-output';
 test('@smoke public, private and API responses enforce security headers while the application hydrates', async ({
   page,
@@ -21,7 +21,7 @@ test('@smoke public, private and API responses enforce security headers while th
     if (path.startsWith('/admin') || path.startsWith('/q/'))
       expect(response.headers()['x-robots-tag']).toBe('noindex, nofollow');
   }
-  const api = await request.get('http://127.0.0.1:8787/public/bootstrap');
+  const api = await request.get(apiOrigin() + '/public/bootstrap');
   expect(api.headers()['content-security-policy']).toContain("default-src 'none'");
   await syntheticCaptcha(page);
   await page.goto('/contact');

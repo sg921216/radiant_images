@@ -34,8 +34,8 @@ jobs:
       - run: pnpm security:secrets
       - run: pnpm test
       - run: pnpm build
-      - run: pnpm test:setup
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - run: pnpm e2e:isolation
       - name: Main branch Chromium smoke
         if: github.event_name == 'push'
         run: pnpm e2e:smoke

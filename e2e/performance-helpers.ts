@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
-import { control } from './providers';
+import { control, apiOrigin } from './providers';
 type Image = {
   id: string;
   tag: string;
@@ -14,11 +14,11 @@ type Image = {
 };
 export async function preparePerformance(request: APIRequestContext) {
   const headers = { 'X-Synthetic-Test': 'local-only' };
-  const reset = await request.post('http://127.0.0.1:8787/__test/reset', { headers });
+  const reset = await request.post(apiOrigin() + '/__test/reset', { headers });
   if (!reset.ok()) throw new Error('Performance reset failed');
   const fixtureAt = new Date().toISOString();
   await control(request, { now: fixtureAt });
-  const profile = await request.post('http://127.0.0.1:8787/__test/performance', { headers });
+  const profile = await request.post(apiOrigin() + '/__test/performance', { headers });
   if (!profile.ok()) throw new Error('Performance content setup failed');
   const credentials = (await profile.json()) as {
     ownerToken: string;
@@ -51,7 +51,7 @@ export async function preparePerformance(request: APIRequestContext) {
         throw new Error('Performance fixture integrity failed');
       multipart[name] = { name: variant.file, mimeType: 'image/webp', buffer };
     }
-    const result = await request.post('http://127.0.0.1:8787/__test/fixture-image', {
+    const result = await request.post(apiOrigin() + '/__test/fixture-image', {
       headers,
       multipart,
     });

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { signInOwner, syntheticCaptcha } from './providers';
+import { signInOwner, syntheticCaptcha, apiOrigin } from './providers';
 import { readFile, writeFile } from 'node:fs/promises';
 import type { PricingRevision } from '../packages/shared/src';
 
@@ -236,7 +236,7 @@ test('owner publication reaches an already-open service page within the freshnes
   await expect(pricing.getByText('$350.50')).toBeVisible({ timeout: 60000 });
   await expect(pricing.getByText(name, { exact: true })).toBeVisible();
   expect(Date.now() - start).toBeLessThan(60000);
-  const published = await (await request.get('http://127.0.0.1:8787/pricing')).json();
+  const published = await (await request.get(apiOrigin() + '/pricing')).json();
   const download = publicPage.waitForEvent('download');
   await publicPage.getByRole('button', { name: 'Download all pricing (PDF)' }).click();
   const file = await download;

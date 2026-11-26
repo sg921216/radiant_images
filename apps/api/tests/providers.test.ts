@@ -61,6 +61,15 @@ test('explicit Gmail rejection is definite non-delivery', async () => {
   expect(await sendEmail(env, r, message)).toEqual({ kind: 'not_sent' });
   expect(r.fetch).toHaveBeenCalledTimes(2);
 });
+test('a lost rehearsal transport reply stays uncertain and never falls back to Gmail', async () => {
+  const external = runtime(async () => new Response(null, { status: 503 }));
+  const deliverEmail = vi.fn(async () => {
+    throw new Error('Reply lost after dispatch');
+  });
+  expect(await sendEmail(env, { ...external, deliverEmail }, message)).toEqual({ kind: 'unknown' });
+  expect(deliverEmail).toHaveBeenCalledOnce();
+  expect(external.fetch).not.toHaveBeenCalled();
+});
 test('each provider call is aborted within two seconds after dispatch', async () => {
   let aborted = false;
   const r: Runtime = {

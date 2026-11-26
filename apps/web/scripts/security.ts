@@ -1,6 +1,7 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { securityHeaders } from '../../../scripts/security-headers';
+import { marketingPaths } from '../app/lib/marketingPaths';
 const documents: string[] = [];
 async function walk(path: string) {
   for (const entry of await readdir(path, { withFileTypes: true })) {
@@ -10,7 +11,8 @@ async function walk(path: string) {
   }
 }
 await walk('build/client');
-if (documents.length < 8) throw new Error('Missing public prerenders or SPA fallback');
+if (documents.length < marketingPaths.length + 1)
+  throw new Error('Missing public prerenders or SPA fallback');
 const headers = securityHeaders(documents, process.env.VITE_API_ORIGIN || 'http://127.0.0.1:8787');
 const template = await readFile('public/_headers', 'utf-8');
 await writeFile(

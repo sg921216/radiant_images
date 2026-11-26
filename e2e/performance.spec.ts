@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { cpus, totalmem, platform, release } from 'node:os';
 import { parse } from 'yaml';
 import { preparePerformance, mobileProfile, publicUsable } from './performance-helpers';
-import { syntheticCaptcha } from './providers';
+import { syntheticCaptcha, apiOrigin, webOrigin } from './providers';
 import { selectPerformanceReads } from './performance-inventory';
 import { assertContract, type ContractDocument } from '../apps/api/tests/helpers/contracts';
 test.use({ screenshot: 'off', trace: 'off' });
@@ -44,10 +44,9 @@ test('all JSON GETs meet nearest-rank p95 with full synthetic content and 200 cl
       .replace('{token}', fixture.questionnaireToken);
     const sample = async () => {
       const start = performance.now();
-      const response = await request.get(
-        `http://127.0.0.1:8787${path}?_performance=${Date.now()}`,
-        { headers: { Authorization: `Bearer ${fixture.ownerToken}`, 'Cache-Control': 'no-cache' } },
-      );
+      const response = await request.get(`${apiOrigin()}${path}?_performance=${Date.now()}`, {
+        headers: { Authorization: `Bearer ${fixture.ownerToken}`, 'Cache-Control': 'no-cache' },
+      });
       const bytes = await response.body();
       const elapsed = performance.now() - start;
       if (response.status() !== 200)
@@ -112,7 +111,7 @@ test('five cold mobile runs per public route record visible usable, LCP, CLS and
       const context = await browser.newContext({
           viewport: { width: 375, height: 812 },
           deviceScaleFactor: 1,
-          baseURL: 'http://127.0.0.1:4173',
+          baseURL: webOrigin(),
           serviceWorkers: 'block',
         }),
         page = await context.newPage();
@@ -225,7 +224,7 @@ test('twenty independent mobile inquiries each reach acceptance within five seco
     const context = await browser.newContext({
         viewport: { width: 375, height: 812 },
         deviceScaleFactor: 1,
-        baseURL: 'http://127.0.0.1:4173',
+        baseURL: webOrigin(),
         serviceWorkers: 'block',
       }),
       page = await context.newPage();
@@ -235,7 +234,7 @@ test('twenty independent mobile inquiries each reach acceptance within five seco
     await page.getByLabel('First name', { exact: true }).fill('Synthetic');
     await page.getByLabel('Last name', { exact: true }).fill(`Inquiry ${run}`);
     await page.getByLabel('Email address', { exact: true }).fill(`perf-${run}@example.invalid`);
-    await page.getByLabel('Shoot type', { exact: true }).selectOption('family');
+    await page.getByLabel('Session type', { exact: true }).selectOption({ label: 'Family' });
     await page
       .getByLabel('Message', { exact: true })
       .fill(`Synthetic unique performance inquiry ${run}`);

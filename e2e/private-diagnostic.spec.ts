@@ -1,3 +1,4 @@
+import { apiOrigin } from './providers';
 import { expect, test } from './fixtures';
 import { writeFile } from 'node:fs/promises';
 
@@ -8,7 +9,7 @@ test('controlled questionnaire diagnostic', async ({ page, request }) => {
     process.env.RI_DIAGNOSTIC_TRIAL !== '1',
     'Runs only in the controlled diagnostic trial',
   );
-  const api = process.env.VITE_API_ORIGIN ?? 'http://127.0.0.1:8787';
+  const api = apiOrigin();
   const response = await request.post(api + '/__test/performance', {
     headers: { 'X-Synthetic-Test': 'local-only' },
   });
@@ -30,6 +31,7 @@ test('controlled questionnaire diagnostic', async ({ page, request }) => {
     const submitted = await page
       .getByText('Your answers have been submitted.', { exact: true })
       .count();
+    // Synthetic source-only marker for the HTML report check: trace-source@example.invalid
     expect(submitted, 'Controlled questionnaire submission check').toBe(1);
   });
 });

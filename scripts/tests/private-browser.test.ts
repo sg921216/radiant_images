@@ -3,8 +3,8 @@ import { apiOrigin, gateway, webOrigin } from '../private-browser/gateway';
 import webGateway from '../private-browser/web';
 import webWorker from '../../apps/web/worker';
 import { marketingPaths, documentAliases } from '../../e2e/marketing-routes';
-import { sendEmail, type EmailMessage, type EmailOutcome } from '../../apps/api/src/services/email';
-import type { Env } from '../../apps/api/src/env';
+import type { EmailMessage } from '../../apps/api/src/services/email';
+import type { ClockStore } from '../private-browser/rehearsal-state';
 
 test.each([
   new Request('http://rebound.example.test:8793/admin/config'),
@@ -47,40 +47,9 @@ test('passes an authorized-origin request once without manufacturing an owner se
   expect(upstream).toHaveBeenCalledTimes(1);
 });
 
-type Scope = { target: string; run: string };
-type ClockStore = {
-  get(key: string): Promise<string | null>;
-  put(key: string, value: string): Promise<void>;
-};
-type Receiver = (message: EmailMessage) => void;
-type Rehearsal = {
-  setClock(scope: Scope, store: ClockStore, instant: string): Promise<void>;
-  proofTime(scope: Scope, store: Pick<ClockStore, 'get'>): Promise<Date>;
-  subscribe(scope: Scope, recipient: string, receiver: Receiver): () => void;
-  send(scope: Scope, recipient: string, message: EmailMessage): Promise<EmailOutcome>;
-};
-
-async function rehearsalBoundary(): Promise<Rehearsal> {
-  const modules = import.meta.glob<Rehearsal>('../private-browser/rehearsal-api.ts');
-  const candidate = modules['../private-browser/rehearsal-api.ts'];
-  if (candidate) return candidate();
-  // Exercise 001's real time and delivery dependencies until the private entry point exists.
-  const { productionRuntime } = await import('../../apps/api/src/services/runtime');
-  return {
-    setClock: async () => {},
-    proofTime: async () => productionRuntime.now(),
-    subscribe: () => () => {},
-    send: (_scope, _recipient, message) =>
-      sendEmail(
-        {
-          GOOGLE_CLIENT_ID: 'synthetic',
-          GOOGLE_CLIENT_SECRET: 'synthetic',
-          GMAIL_REFRESH_TOKEN: 'synthetic',
-        } as Env,
-        productionRuntime,
-        message,
-      ),
-  };
+async function rehearsalBoundary() {
+  const { createMailbox, setClock, proofTime } = await import('../private-browser/rehearsal-state');
+  return { ...createMailbox(), setClock, proofTime };
 }
 function clockStorage(): ClockStore {
   const values = new Map<string, string>();
@@ -100,7 +69,7 @@ test('a fixed proof clock survives API replacement and runner restart at code an
   const store = clockStorage();
   const clockReader = { get: store.get };
   const start = Date.UTC(2031, 4, 2, 8);
-  const codeDeadline = start + 600000,
+  const codeDeadline = start + 15 * 60_000,
     grantDeadline = start + 30 * 86400000;
   let runner = await rehearsalBoundary();
   await runner.setClock(runA, store, new Date(start).toISOString());

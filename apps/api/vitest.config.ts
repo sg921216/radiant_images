@@ -9,6 +9,7 @@ export default defineConfig({
       remoteBindings: false,
       miniflare: {
         bindings: {
+          SESSION_SHARING_ENABLED: 'true',
           TEST_MIGRATIONS: await readD1Migrations('apps/api/src/db/migrations'),
           OWNER_ALLOWLIST: 'owner@example.invalid',
           GOOGLE_CLIENT_ID: 'test-client',

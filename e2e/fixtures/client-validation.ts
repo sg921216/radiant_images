@@ -21,3 +21,12 @@ export const clientValidationCases = [
   ['impossible date', { sessionDate: '2026-02-30' }, false],
   ['padded notes at the limit', { notes: ' ' + 'a'.repeat(4000) + ' ' }, true],
 ] as const;
+
+export const verificationEmailCases = [
+  ' studio+family@example.invalid ',
+  'studio+family@example.invalid',
+  'studio@localhost',
+  'a..b@example.invalid',
+  'a'.repeat(245) + '@example.invalid',
+  '',
+] as const;

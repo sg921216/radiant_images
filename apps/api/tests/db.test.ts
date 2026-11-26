@@ -1,3 +1,4 @@
+import { SERVICE_CATEGORY_IDS } from '@radiant/shared';
 import { env } from 'cloudflare:workers';
 import { expect, test } from 'vitest';
 import { seedLocalDatabase } from '../src/db/seedData';
@@ -86,9 +87,9 @@ test('pricing singleton foreign keys and transaction rollback preserve the publi
 });
 async function client(n: number) {
   await env.DB.prepare(
-    'INSERT INTO clients(id,first_name,last_name,email,shoot_type) VALUES(?,?,?,?,?)',
+    'INSERT INTO clients(id,first_name,last_name,email,session_type_id) VALUES(?,?,?,?,?)',
   )
-    .bind(id(n), 'Synthetic', 'Client', `fixture${n}@example.invalid`, 'family')
+    .bind(id(n), 'Synthetic', 'Client', `fixture${n}@example.invalid`, SERVICE_CATEGORY_IDS.family)
     .run();
 }
 test('client cascade removes answers/history/progress and associations cannot cross clients', async () => {
@@ -144,10 +145,10 @@ test('hash constraints reject raw grants and grants have no session reference', 
 test('gallery enforces pixel limits and capacity in database writes', async () => {
   const image = (n: number, width = 2000) =>
     env.DB.prepare(
-      'INSERT INTO gallery_images(id,tag,alt_text,sort_order,width,height,original_mime,original_bytes,original_width,original_height) VALUES(?,?,?,?,?,?,?,?,?,?)',
+      'INSERT INTO gallery_images(id,category_id,alt_text,sort_order,width,height,original_mime,original_bytes,original_width,original_height) VALUES(?,?,?,?,?,?,?,?,?,?)',
     ).bind(
       id(n),
-      'family',
+      SERVICE_CATEGORY_IDS.family,
       'Synthetic test pattern',
       n,
       width,

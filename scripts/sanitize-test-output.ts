@@ -1,3 +1,10 @@
+const verificationCode = '[A-HJ-NP-Z2-9]{4}-?[A-HJ-NP-Z2-9]{4}';
+const labeledCode = new RegExp(
+  String.raw`(\b(?:code(?:\s*[:=]\s*|\s+is\s+)|(?:verification|access)\s+code\s+)["']?)${verificationCode}\b`,
+  'gi',
+);
+const codeOnly = new RegExp(String.raw`^(\s*)(["']?)${verificationCode}\2(\s*)$`, 'i');
+
 // Preserve the request status and failing step while stripping private values from diagnostics.
 export function sanitizeTestOutput(value: string) {
   return value
@@ -9,5 +16,12 @@ export function sanitizeTestOutput(value: string) {
       '$1"[redacted]"',
     )
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[redacted]')
+    .replace(labeledCode, '$1[redacted]')
     .replace(/\b[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}\b/g, '[redacted]');
+}
+
+export function sanitizeAttachmentText(text: string) {
+  // A compact letter-only proof can also be a word in an ordinary assertion.
+  // Treat the entire attachment as a field value when it consists solely of a proof.
+  return sanitizeTestOutput(text.replace(codeOnly, '$1$2[redacted]$2$3'));
 }

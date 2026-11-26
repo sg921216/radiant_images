@@ -4,7 +4,7 @@ import { resetSynthetic } from '../../../e2e/adapter';
 import { SERVICE_CATEGORY_IDS } from '@radiant/shared';
 import { seedPerformanceData } from '../../../e2e/performance-data';
 import { createApp } from './helpers/app';
-import harness from '../../../e2e/worker';
+import { createSyntheticHarness } from '../../../e2e/worker';
 import { createApp as productionApp } from '../src';
 import { createBackup, restoreBackup } from '../src/services/backup';
 import {
@@ -59,6 +59,7 @@ test('reset removes custom publications and repopulates the same three fixed ser
 });
 
 test('only the local harness exposes the synthetic mailbox and clock', async () => {
+  const harness = createSyntheticHarness();
   const local = {
     ...env,
     WEB_ORIGIN: 'http://127.0.0.1:4173',

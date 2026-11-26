@@ -1,0 +1,71 @@
+import { createApp } from '../../apps/api/src';
+import type { Env } from '../../apps/api/src/env';
+import { productionRuntime, type Runtime } from '../../apps/api/src/services/runtime';
+import type { EmailOutcome } from '../../apps/api/src/services/email';
+import { scopeKey, type Scope } from './rehearsal-state';
+export { JpegValidator, GalleryMutations, BulkReads } from '../../apps/api/src';
+
+import { ScheduledOperations as BaseScheduledOperations } from '../../apps/api/src/services/scheduledOperations';
+import { scheduled, runScheduled } from '../../apps/api/src/scheduled';
+export class ScheduledOperations extends BaseScheduledOperations {
+  protected override async execute(cron: string) {
+    await runScheduled(cron, this.env, rehearsalRuntime(this.env as Bindings));
+  }
+}
+type Bindings = Env & {
+  REHEARSAL_TARGET: string;
+  REHEARSAL_RUN: string;
+  REHEARSAL_MAILBOX: Fetcher;
+};
+function rehearsalRuntime(bindings: Bindings): Runtime {
+  const scope: Scope = { target: bindings.REHEARSAL_TARGET, run: bindings.REHEARSAL_RUN };
+  scopeKey(scope);
+  if (typeof bindings.REHEARSAL_MAILBOX?.fetch !== 'function')
+    throw new Error('Missing rehearsal mailbox.');
+  function call(path: string, body?: unknown) {
+    return bindings.REHEARSAL_MAILBOX.fetch('https://fixture.invalid/' + path, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Rehearsal-Run': scope.run,
+        'X-Rehearsal-Target': scope.target,
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  }
+  return {
+    ...productionRuntime,
+    async proofTime() {
+      const response = await call('clock');
+      if (!response.ok) throw new Error('Missing rehearsal clock.');
+      const value = await response.json<{ at: string }>();
+      const at = new Date(value.at);
+      if (!Number.isFinite(at.getTime()) || at.toISOString() !== value.at)
+        throw new Error('Invalid rehearsal clock.');
+      return at;
+    },
+    async deliverEmail(mail) {
+      try {
+        const response = await call('deliver', mail);
+        if (!response.ok) return { kind: response.status === 403 ? 'not_sent' : 'unknown' };
+        const result = await response.json<EmailOutcome>();
+        if (result.kind === 'accepted' && typeof result.providerId === 'string') return result;
+        return { kind: result.kind === 'not_sent' ? 'not_sent' : 'unknown' };
+      } catch {
+        return { kind: 'unknown' };
+      }
+    },
+  };
+}
+export default {
+  scheduled,
+  async fetch(request: Request, env: Bindings) {
+    let runtime: Runtime;
+    try {
+      runtime = rehearsalRuntime(env);
+    } catch {
+      return new Response(null, { status: 503 });
+    }
+    return createApp(runtime, true).fetch(request, env);
+  },
+};

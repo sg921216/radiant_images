@@ -1,4 +1,7 @@
-import { clientValidationCases } from '../../e2e/fixtures/client-validation';
+import {
+  clientValidationCases,
+  verificationEmailCases,
+} from '../../e2e/fixtures/client-validation';
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { parse } from 'yaml';
@@ -682,14 +685,7 @@ test('owner verification addresses use the client email rule and return the trim
   const confirmation = '#/components/schemas/SessionShareInput/oneOf/0/properties/confirmedAddress';
   const saved = '#/components/schemas/OwnerSessionShare/properties/verificationAddress';
   const client = { firstName: 'Studio', lastName: 'Client', sessionTypeId: inquiry.sessionTypeId };
-  for (const email of [
-    ' studio+family@example.invalid ',
-    'studio+family@example.invalid',
-    'studio@localhost',
-    'a..b@example.invalid',
-    'a'.repeat(245) + '@example.invalid',
-    '',
-  ]) {
+  for (const email of verificationEmailCases) {
     const result = clientInputSchema.safeParse({ ...client, email });
     for (const schema of [override, confirmation])
       expect(accepts(schema, email)).toBe(result.success);

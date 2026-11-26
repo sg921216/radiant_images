@@ -1,5 +1,6 @@
+import { SERVICE_CATEGORY_IDS } from '../packages/shared/src';
 import { test, expect } from './fixtures';
-import { signInOwner, syntheticCaptcha } from './providers';
+import { signInOwner, syntheticCaptcha, apiOrigin } from './providers';
 import fixtures from './fixtures/images/fixtures.json' with { type: 'json' };
 test('@smoke owner uploads oriented images, edits descriptions, reorders and removes public photos', async ({
   page,
@@ -15,7 +16,7 @@ test('@smoke owner uploads oriented images, edits descriptions, reorders and rem
   await expect(page.getByText('0 of 60 images')).toBeVisible();
   await page.getByLabel('Photo', { exact: true }).setInputFiles('e2e/fixtures/images/oriented.jpg');
   await page.getByLabel('Photo description (alt text)').fill('A vertical synthetic color study');
-  await page.getByLabel('Gallery category').selectOption('family');
+  await page.getByLabel('Gallery category').selectOption({ label: 'Family' });
   const start = Date.now();
   await page.getByRole('button', { name: 'Upload photo' }).click();
   await expect(page.getByRole('status')).toContainText('Photo published');
@@ -59,10 +60,10 @@ test('sixty images keep ordering, tag filtering and 320/768/1280 layouts usable'
   for (let index = 0; index < 60; index++) {
     const original = Buffer.from(fixtures.original, 'base64'),
       variant = Buffer.from(fixtures.webp, 'base64');
-    const response = await request.post('http://127.0.0.1:8787/admin/gallery', {
+    const response = await request.post(apiOrigin() + '/admin/gallery', {
       headers,
       multipart: {
-        tag: index % 2 ? 'newborn' : 'family',
+        categoryId: index % 2 ? SERVICE_CATEGORY_IDS.newborn : SERVICE_CATEGORY_IDS.family,
         altText: `Synthetic color study ${index + 1}`,
         width: '60',
         height: '40',

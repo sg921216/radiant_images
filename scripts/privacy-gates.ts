@@ -1,5 +1,5 @@
 import { inflateRawSync } from 'node:zlib';
-import { sanitizeTestOutput } from './sanitize-test-output';
+import { sanitizeAttachmentText } from './sanitize-test-output';
 
 export function privateText(value: string): boolean {
   return containsPrivateData(value, true);
@@ -39,7 +39,7 @@ export function containsPrivateData(value: string, diagnostic: boolean): boolean
       return true;
     }
   }
-  if (diagnostic && sanitizeTestOutput(value) !== value) return true;
+  if (diagnostic && sanitizeAttachmentText(value) !== value) return true;
   if (
     /\/(?:s|q|questionnaire)\/[A-Za-z0-9_.~-]{16,}|(?:#|[?&])code=[A-Za-z0-9_.~-]{16,}|Bearer\s+[A-Za-z0-9_.~-]{20,}/i.test(
       value,

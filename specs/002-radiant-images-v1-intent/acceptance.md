@@ -289,3 +289,73 @@ The expanded-link test initially returned 201 and added one synthetic delivery a
 Ran the controlled Chromium retry with `RI_VERIFY_DIAGNOSTIC=1`. Both attempts reached the named questionnaire assertion. The first report retained the synthetic answer in a browser action title. Suppressing runtime browser action titles removed it. The final trial passed the artifact scan, found the separate screenshot and verified the field mask pixel. The pinned Trace Viewer opened the trace and selected “Review questionnaire delivery status”. It timed out waiting for the named assertion detail after selection. A separate read of the opened viewer found zero matches for that detail. T017 stays open at this non-parallel checkpoint. The two-stack isolation and private rehearsal mail/clock work also remain open.
 
 The final trial ran in a disposable directory with local D1 and R2. One earlier rerun used the repository’s default local synthetic bindings and regenerated its ignored Playwright outputs.
+
+### T017 completed on local Workers and desktop Chromium
+
+The three T013 reset and performance cases passed again on migration 0004, including creation of the questionnaire. The client reader joins the stored session type to its category.
+
+The diagnostic retry reached the named questionnaire assertion on both attempts. Expanding its parent in the pinned Trace Viewer exposed the assertion in the Errors panel. The artifact scan passed, and the screenshot’s mask covered the actual field. A subsequent retry stopped during Worker startup with SQLite reporting a locked database. After giving the API and web processes separate persistence directories and each stack a private Wrangler registry, two independent controlled Chromium runs passed the complete evidence check.
+
+The dedicated isolation test passed with two real application stacks. After the peer reset and again after its shutdown, the surviving browser read its own API, displayed its own portrait and retained its client, image bytes, clock and single message. Each browser received a CSP permitting only its own API of the two. The synthetic sharing-off fixture and the two migrated Settings inquiry inputs passed. Six focused suites covering private links, artifacts, fixtures, settings and the service binding passed 39 tests. The four T008 rehearsal boundary checks also passed. Type checking, lint and the source privacy scan passed.
+
+The local rehearsal API sent through its private mailbox with no Gmail credentials. The unsubscribed send failed, a subscribed send reached the tester once, and a subsequent send failed. An unbound API refused requests. Only the tester could set the run’s proof clock. R2 preserved the instant after mailbox eviction. Separate target and run values stayed isolated. For both the fifteen-minute code and thirty-day grant, the last millisecond before expiry remained valid and equality was expired. Generated production API configuration selected the normal entry point and excluded rehearsal bindings. The deployed bookmark and deadline trials remain scheduled under their release tasks.
+
+### T018 marketing documents and private fallback
+
+Before the routing change, the web Worker, private gateway and generated release configuration suites reported 15 failures and 19 passes. All 34 cases then passed. The private gateway enforces its origin checks before forwarding canonical documents and aliases to the same Worker as the production configuration. Static media remains on the asset path.
+
+Three desktop Chromium tests passed against a fresh loopback build. Each of the eight marketing documents had a heading, canonical URL and sitemap entry. GET and HEAD redirected every known document alias to its canonical path in one hop and preserved the query. Direct and reloaded session documents returned the private fallback with no-store, no-referrer and noindex. The production configuration and local Wrangler project both reserve the exact document and private paths. Workspace type checking, lint and the source privacy scan passed.
+
+### T019 foundation verification (reopened after proof-spelling check)
+
+The production build passed locally, including the Worker dry run. The first full Vitest run reported 679 passes, four failures and one opt-in skip. Two database tests inserted the former client and gallery columns. Two application tests supplied a six-field bootstrap to the current V1 consumer. Updating those fixtures to the migrated inputs made all ten tests in the affected suites pass. The full rerun passed 683 cases with one opt-in diagnostic skipped. The isolated diagnostic then passed independently, including two controlled assertion failures, the readable retry trace, the screenshot mask and the artifact scan. The populated migration and both recovery formats passed in the full run. The T012 and T016 entries above record the migration counts and recovery outcomes.
+
+**Browser isolation.** Each observed port below was on HTTP loopback at 127.0.0.1. The pairs are web → API. On both independent runs Chromium observed each stack’s own publication and CSP. After the first stack reset, the second fetched and rendered its own Portfolio. After shutting down the first stack, the second repeated that read and still had the original client, portrait bytes, one mail and fixed clock.
+
+| Run | First browser | Second browser | After peer reset | After peer shutdown |
+| --- | --- | --- | --- | --- |
+| 1 | 51224 → 51223 | 51260 → 51259 | 51260 → 51259 | 51260 → 51259 |
+| 2 | 56523 → 56522 | 52145 → 52144 | 52145 → 52144 | 52145 → 52144 |
+| Controlled first attempt | 52333 → 52332 | 49555 → 49554 | 49555 → 49554 | 49555 → 49554 |
+| Controlled retry | 49735 → 49734 | 49770 → 49769 | 49770 → 49769 | 49770 → 49769 |
+
+The first two `pnpm e2e:isolation` runs each passed independently. With `RI_ISOLATION_RETRY=1` and `--retries=1`, the controlled first attempt failed after both survivor observations. Its retry completed the entire scenario with fresh stacks. The normal failure-on-flakiness setting returned a failing process status for that controlled run.
+
+**Foundation GET performance.** `RI_GET_PROFILE=foundation`, desktop Chromium, local migrated API, 200 synthetic clients and 60 checked image fixtures. Every route passed its declared response contract through 10 warm-ups and 100 measured requests at concurrency five. Nearest-rank p95 was below 500 ms on all 20 routes.
+
+| GET | p95 (ms) | GET | p95 (ms) |
+| --- | ---: | --- | ---: |
+| /public/bootstrap | 29.6 | /admin/checklist | 39.4 |
+| /pricing | 29.8 | /admin/questionnaire | 43.3 |
+| /auth/session | 32.2 | /questionnaire/{token} | 38.3 |
+| /admin/gallery | 37.5 | /public/001/bootstrap | 53.1 |
+| /admin/banners | 47.3 | /public/v1/bootstrap | 44.0 |
+| /admin/pricing | 39.3 | /admin/faq | 45.5 |
+| /admin/config | 42.7 | /admin/pages/about | 54.0 |
+| /admin/clients | 58.9 | /admin/pages/maternity | 57.7 |
+| /admin/clients/{id} | 43.5 | /admin/pages/newborn | 70.0 |
+| /admin/templates | 48.0 | /admin/pages/family | 51.1 |
+
+**001-schema restore artifact for T066.** Source revision `e8d1feb685a41e0c0313a7f691b73354088b0f03`. Built from an export of that revision with the workspace’s pinned dependencies and Wrangler 4.162.0. In the export, prepare a local fixture configuration with `pnpm exec tsx scripts/cloudflare-recovery-rehearsal/prepare.ts 20261126-000019 00000000-0000-4000-8000-000000000019 00000000000000000000000000000000`, then run `pnpm exec wrangler deploy --dry-run --config .wrangler/recovery-rehearsal/wrangler.jsonc --outdir <absolute-bundle-directory>`. The retained module for T066 is `.wrangler/t019-restore/e8d1feb685a4/bundle/worker.js`, SHA-256 `8bd86115d9b7e4d57087afb4294deb9d0d8f0e0a66289cf07a256eee7ed7a6d6`. The recovery suite used this built module as the rehearsal entry point. All eleven portrait-permission cases passed on local D1/R2, including 001 withdrawal on both R2 and simulated bookmark restore, an empty approved set and unavailable permission data after interruption.
+
+**Browser regressions and diagnostics.** The first gallery run timed out selecting a legacy option value. Both desktop gallery cases passed after choosing the displayed category and sending category IDs in the bulk fixture. The Contact outage test then failed on both attempts because it intercepted the archived bootstrap. Its interception and the banner outage control now address the V1 bootstrap used by the browser.
+
+The artifact gate discarded four files from that failed matrix. A separate synthetic failure reproduced two sources of retained text. The reporter assumed the default output directory when scrubbing attachments, and the HTML reporter reread the test source for its step snippet and error code frame. The custom-output reproduction passed the gate after both fixes. A fresh controlled Chromium diagnostic also passed with a synthetic source marker adjacent to the failed assertion, including trace readability, screenshot masking and the scan of the HTML report.
+
+A WebKit desktop run and its retry timed out waiting for the first scheduled banner. An independent run reproduced it. The local API returned the active banner, but the visitor’s early synthetic focus event left its initial pre-activation response on screen. Switching back to the hydrated visitor tab fetched the active publication. The regression now waits for the first gallery publication and foregrounds the visitor before checking the banner. The targeted Chromium and WebKit desktop tests both passed.
+
+The complete functional browser matrix then passed all 205 cases in 6.2 minutes across the five configured Chromium, Firefox and WebKit projects. Its artifact scan reported zero blocked files. The inherited GET sampler, diagnostic retry and worker isolation ran separately as recorded above. An additional provider control found that an injected transport exception was classified as definite non-delivery. After separating pre-dispatch validation from the rehearsal send, a lost reply remains uncertain and the application makes no fallback Gmail call. Both provider and service-binding suites passed all eleven cases. The dependency audit, source privacy scan, formatting, lint, types and production build passed.
+
+**Mobile performance on migrated fixtures.** Both inherited mobile checks passed in desktop Chromium using the specified CDP profile. All 40 cold loads met the JS, image, LCP and CLS budgets. Maternity had the slowest median time to usable at 2,412.4 ms (limit 3,000 ms). The highest LCP was 2,376 ms on Family (limit 2,500 ms). The 20 independent inquiries reached visible provider acceptance in 891.2–925.4 ms, each below five seconds. The artifact gate checked five files and blocked zero. The final workspace Vitest run passed 684 tests with the opt-in diagnostic run separately as recorded above.
+
+### T020 owner sharing contract tests authored
+
+The focused run of the owner sharing and V1 contract suites passed 136 cases, including all three authorization cases across the owner read, share and details operations. The remaining 27 owner cases stopped at the unimplemented authorized read (404). This identifies the T027 dependency. The changed-count, equal-count and rollback cases await a successful owner share before their behavioral results can be recorded. The retired-row fixture exercises replacement after retirement. T027 separately owns the transaction that retires existing rows. Workspace type checking passed.
+
+### T021 baseline and reopened foundation privacy gate
+
+The client-session suite now includes controlled clock, mailbox and grant fixtures, contract response checks, expiry boundaries and refused-resend controls. Its independently selected unknown-link check reached the current API 404 and failed on the missing X-Robots-Tag required by the private response contract. T030 owns the HTTP handler. T021 remains in progress.
+
+The verification input contract accepts both letter cases and permits omission of the display hyphen. While authoring those cases, we ran the artifact scanner from an isolated temporary directory against a labeled plain-text attachment for each spelling. The focused command was `pnpm exec vitest run scripts/tests/privacy-gates.test.ts -t "withholds a verification proof"`. Uppercase with a hyphen was withheld. Lowercase with a hyphen and both compact spellings produced exit 0 and left the attachment in place. The negative controls used synthetic values and cleaned their temporary directories. No proof value is recorded here.
+
+This fails the non-parallel T017 requirement to detect and discard unsafe retained output. T017 and its T019 acceptance gate are open again. The recorded migration, restore, performance, isolation and browser results still stand. Resume by correcting proof redaction in the reporter and artifact gate, verifying all four spellings, then repeating the controlled diagnostic check before continuing T021.

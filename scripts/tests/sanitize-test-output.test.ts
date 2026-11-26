@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { sanitizeTestOutput } from '../sanitize-test-output';
+import { sanitizeAttachmentText, sanitizeTestOutput } from '../sanitize-test-output';
 test('test diagnostics remove token paths, exchange fragments and bearer values while retaining useful route context', () => {
   const secret = 'a'.repeat(43);
   const source = `Failed GET https://example.invalid/q/${secret}\nPOST /questionnaire/${secret}\n/admin/callback#code=${secret}\nAuthorization: Bearer ${secret}\nExpected 201, received 500`;
@@ -35,4 +35,31 @@ test('redacts a session navigation from a failed assertion while retaining its s
   );
   expect(output.includes(privateFields.token)).toBe(false);
   expect(output).toContain('Open private summary');
+});
+
+test.each([
+  ['Verification code: ', ['Q8XR', 'B7PJ'].join('-')],
+  ['Verification code: ', ['q8xr', 'b7pj'].join('-')],
+  ['Verification code: ', ['Q8XR', 'B7PJ'].join('')],
+  ['Verification code: ', ['q8xr', 'b7pj'].join('')],
+  ['Your access code is ', ['aBcD', 'eFgH'].join('')],
+  ['Verification code\n', ['aBcD', 'eFgH'].join('')],
+  ['Code = ', ['2345', '6789'].join('')],
+])('removes a labeled proof and preserves its diagnostic context, case %#', (label, proof) => {
+  const safe = label + '[redacted]. Expected 201, received 500.';
+  const result = sanitizeTestOutput(label + proof + '. Expected 201, received 500.');
+  expect(result === safe).toBe(true);
+  expect(sanitizeTestOutput(result) === safe).toBe(true);
+});
+
+test('retains ordinary eight-letter words, report identifiers and numeric statuses', () => {
+  const context = 'Expected response. Snapshot captured for test-case. Status code: 429.';
+  expect(sanitizeTestOutput(context)).toBe(context);
+});
+
+test('a JSON string attachment containing only a proof remains readable JSON after redaction', () => {
+  const input = JSON.stringify(['aBcD', 'eFgH'].join(''));
+  const sanitized = sanitizeAttachmentText(input);
+  expect(JSON.parse(sanitized) === '[redacted]').toBe(true);
+  expect(sanitizeAttachmentText(sanitized) === sanitized).toBe(true);
 });

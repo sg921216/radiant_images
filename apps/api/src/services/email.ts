@@ -71,10 +71,23 @@ export async function sendEmail(
   message: EmailMessage,
 ): Promise<EmailOutcome> {
   const deadline = performance.now() + 4000;
+  let mime: string;
+  try {
+    mime = buildMime(message);
+  } catch {
+    return { kind: 'not_sent' };
+  }
+  if (runtime.deliverEmail) {
+    try {
+      return await runtime.deliverEmail(message);
+    } catch {
+      return { kind: 'unknown' };
+    }
+  }
   let token: string;
   let raw: string;
   try {
-    raw = base64(buildMime(message)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    raw = base64(mime).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     token = await accessToken(env, runtime, deadline);
   } catch {
     return { kind: 'not_sent' };

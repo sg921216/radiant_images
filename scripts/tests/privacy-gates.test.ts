@@ -50,6 +50,47 @@ test.each([
   expect(privateText(entry)).toBe(true);
 });
 
+test.each(['display', 'lowercase display', 'compact', 'lowercase compact'])(
+  'withholds a verification proof in a text attachment, spelling %s',
+  (spelling) => {
+    const groups = ['Q8XR', 'B7PJ'];
+    const formatted = groups.join(spelling.includes('display') ? '-' : '');
+    const proof = spelling.includes('lowercase') ? formatted.toLowerCase() : formatted;
+    const parent = realpathSync(tmpdir());
+    const directory = realpathSync(mkdtempSync(join(parent, 'ri-proof-gate-')));
+    if (dirname(directory) !== parent || !basename(directory).startsWith('ri-proof-gate-'))
+      throw new Error('Unexpected proof test directory');
+    try {
+      const resultDir = join(directory, 'test-results');
+      mkdirSync(resultDir);
+      const attachment = join(resultDir, 'verification-status.txt');
+      writeFileSync(attachment, 'Verification code: ' + proof);
+      const valueOnly = join(resultDir, 'field-value.txt');
+      writeFileSync(valueOnly, proof + '\n');
+      const jsonValue = join(resultDir, 'field-value.json');
+      writeFileSync(jsonValue, JSON.stringify(proof));
+      const result = spawnSync(
+        process.execPath,
+        [
+          '--import',
+          pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href,
+          resolve('scripts/check-privacy.ts'),
+          '--artifacts',
+        ],
+        { cwd: directory, encoding: 'utf8' },
+      );
+      if (result.error) throw result.error;
+      expect.soft(result.status).toBe(1);
+      expect.soft(existsSync(attachment)).toBe(false);
+      expect.soft(existsSync(valueOnly)).toBe(false);
+      expect.soft(existsSync(jsonValue)).toBe(false);
+      expect((result.stdout + result.stderr).includes(proof)).toBe(false);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);
+
 test('inspects an extensionless attached resource for private text', () => {
   const bytes = Buffer.from('/q/' + 'c'.repeat(43));
   const name = Buffer.from('resources/' + '0'.repeat(40));

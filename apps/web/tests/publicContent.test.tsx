@@ -1,3 +1,9 @@
+import {
+  marketingPageSchema,
+  SERVICE_CATEGORY_IDS,
+  SHOOT_TYPES,
+  v1BootstrapSchema,
+} from '@radiant/shared';
 import { afterEach, expect, test, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
@@ -6,7 +12,19 @@ import { PublicContentProvider, usePublicContent } from '../app/lib/publicConten
 import { routeMetadata } from '../app/lib/metadata';
 import rows from '../../api/src/db/local-seed.json';
 const pricing = rows.find((r) => r.sql.includes('pricing_revisions'))!;
-const data = {
+const data = v1BootstrapSchema.parse({
+  categories: SHOOT_TYPES.map((serviceKey, sortOrder) => ({
+    id: SERVICE_CATEGORY_IDS[serviceKey],
+    name: serviceKey[0]!.toUpperCase() + serviceKey.slice(1),
+    serviceKey,
+    sortOrder,
+    showInPortfolio: true,
+    offerForInquiries: true,
+  })),
+  home: { heroImageId: null, homeIntroMd: 'Welcome to the studio.', serviceArea: 'Connecticut' },
+  testimonials: [],
+  socialLinks: [],
+  pageDescriptions: Object.fromEntries(marketingPageSchema.options.map((page) => [page, ''])),
   banner: null,
   config: {
     shootLocations: ['Studio'],
@@ -18,7 +36,7 @@ const data = {
   pages: [],
   faq: [],
   pricing: { revisionId: pricing.values[0], publishedAt: pricing.values[1], packages: [] },
-};
+});
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();

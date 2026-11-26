@@ -1,22 +1,14 @@
 import { test, expect } from './fixtures';
-import { syntheticCaptcha, control, sentCount } from './providers';
+import { syntheticCaptcha, control, sentCount, apiOrigin } from './providers';
 import type { Page } from '@playwright/test';
 test.use({ screenshot: 'off' });
-test.afterEach(async ({ page }, info) => {
-  if (info.status === info.expectedStatus || page.isClosed()) return;
-  const form = page.getByRole('form', { name: 'Photography inquiry' });
-  await info.attach('Failure screenshot', {
-    body: await page.screenshot({ mask: [form.locator('input, textarea, select')] }),
-    contentType: 'image/png',
-  });
-});
 async function fill(page: Page) {
   await syntheticCaptcha(page);
   await page.goto('/contact');
   await page.getByLabel('First name', { exact: true }).fill('Avery');
   await page.getByLabel('Last name', { exact: true }).fill('Example');
   await page.getByLabel('Email address', { exact: true }).fill('avery@example.invalid');
-  await page.getByLabel('Shoot type', { exact: true }).selectOption('family');
+  await page.getByLabel('Session type', { exact: true }).selectOption({ label: 'Family' });
   await page.getByLabel('Message', { exact: true }).fill('A synthetic family inquiry.');
   await page.getByRole('button', { name: 'Complete test verification' }).click();
 }
@@ -177,7 +169,7 @@ test('browser response loss stays uncertain and receipt confirmation sends nothi
   request,
 }) => {
   await fill(page);
-  await page.route('http://127.0.0.1:8787/inquiries', async (route) => {
+  await page.route(apiOrigin() + '/inquiries', async (route) => {
     await route.fetch();
     await route.abort('failed');
   });
@@ -225,7 +217,7 @@ test('all contact fields survive an in-flight send and unavailable API keeps the
   await expect(page.getByRole('button', { name: 'Sending…' })).toBeDisabled();
   await expect(page.getByRole('status')).toContainText('accepted for delivery');
   expect(await sentCount(request)).toBe(1);
-  await page.route('http://127.0.0.1:8787/public/bootstrap', (route) => route.abort());
+  await page.route(apiOrigin() + '/public/v1/bootstrap', (route) => route.abort());
   await page.reload();
   const email = page.getByRole('link', { name: 'hello@example.invalid', exact: true });
   await expect(email).toHaveAttribute('href', 'mailto:hello@example.invalid');
