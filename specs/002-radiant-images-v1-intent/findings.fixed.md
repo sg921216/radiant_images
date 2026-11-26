@@ -2,6 +2,26 @@
 
 **Radiant Images V1 · 2026-11-26 · `speckit-fix-findings`**
 
+## Current run · Inquiry cutover and live-mail receipt checks
+
+| Iterations | Findings resolved | Findings deferred | Final status |
+| --- | --- | --- | --- |
+| 1 | 0 | 3 | DEFERRED_REMAINING |
+
+### Iteration 1
+
+The saved report described the earlier Pixieset and setup-record review as clean. The subsequent review identified U1, G1 and G2 below. IDs in older log sections belong to those earlier reviews. The current analysis records the acceptance cases and the decision still needed. [Current analysis](./analysis.md)
+
+| ID | Fix-findings level | Disposition and evidence |
+| --- | --- | --- |
+| U1 | Warning (high review priority) | Deferred for a cutover decision. The current service stores a keyed fingerprint of email and message for 120 seconds. The release plan must choose whether V1 checks live 001 claims or waits for them to expire before admitting inquiries. The first choice temporarily retains 001's broader matching rule. The second can prolong the write closure. [Current service](../../apps/api/src/services/inquiry.ts#L15) · [Cutover](./plan.md#L222) |
+| G1 | Warning | Deferred to T035. A probe confirmed that both proposed timeframe inputs pass the V1 request contract and both are rejected by the current 001 handler schema before duplicate checking. The two-dispatch assertion needs the V1 form of the endpoint. The current analysis specifies both the distinct-timeframe case and its one-dispatch control. [T035](./tasks.md#L92) · [T038–T039](./tasks.md#L98) |
+| G2 | Warning | Deferred to T079. The protected trial runner, its workflow and controlled-provider suite are planned in T079–T080. This checkout has no `finish` operation against which to observe the export count. The current analysis specifies pre-start rejection and exact-start acceptance for each trial kind. [Receipt contract](./contracts/README.md#L98) · [T079–T080](./tasks.md#L203) |
+
+**Verification.** `pnpm exec vitest run apps/api/tests/inquiries.test.ts scripts/tests/v1-contract.test.ts --reporter=dot` passed 152 tests across two files. A separate inventory check counted 26 requirements, 80 top-level tasks and 34 lettered subtasks. The extension's PowerShell prerequisite script was absent. The repository's Python prerequisite checker selected feature 002 and confirmed its task list.
+
+**Changes applied.** Updated the analysis and this log. No implementation fix was applied. The fix-findings skill reserves design decisions for human review and excludes edits to the spec, plan and task list. The loop stopped after the first recheck with all three findings still open.
+
 ## Approved documentation edits · U1 and I2 resolved
 
 T070 now names all five Pixieset capabilities, including exclusion from search indexing. It requires an individual result for each and holds launch if any capability fails or remains unverified. The plan now states that T001 will create `acceptance.md` and populate the Setup baseline and Build exposure inventory. Both tasks remain open for evidence collection. The two wording corrections close the remaining findings. [T070](./tasks.md#L202) · [T001](./tasks.md#L11) · [Plan review entry](./plan.md#L311)

@@ -1,8 +1,20 @@
 # Specification analysis report
 
-**Feature 002 · 2026-11-26 · CLEAN**
+**Feature 002 · 2026-11-26 · DEFERRED_REMAINING**
 
-The two remaining documentation findings are closed. T070 names all five Pixieset checks and requires a result for each before launch. The plan identifies T001 as the task that will create the acceptance record. Both tasks are open. [T070](./tasks.md#L202) · [Plan review entry](./plan.md#L311) · [Findings log](./findings.fixed.md)
+All 26 top-level requirements have planned task coverage. Three findings from the current review remain open. The earlier Pixieset and setup-record corrections are closed. The findings log distinguishes those earlier IDs from the IDs below. [Findings log](./findings.fixed.md)
+
+## Open findings
+
+| ID | Category | Severity | Finding | Recommended change |
+| --- | --- | --- | --- | --- |
+| U1 | Underspecification | High | The 001 duplicate key uses normalized email and message. V1 includes applicable session answers. The cutover procedure handles an old form posting to V1 but leaves open how an accepted 001 inquiry remains protected when its equivalent is submitted from the new form within 120 seconds. [001 key](../../apps/api/src/services/inquiry.ts#L15) · [FR-006–007](./spec.md#L162) · [Cutover](./plan.md#L222) | Choose a transition before T039. V1 can check the old key until its original expiry, which retains the broader 001 matching rule for those claims. Alternatively, the operator can keep inquiry admission closed until the last 001 claim expires. Rehearse the selected behavior with an accepted 001 send and an equivalent V1 form submission on opposite sides of cutover. |
+| G1 | Test coverage | Medium | T034–T035 compare equivalent normalized answers. Their specified duplicate checks can pass when the fingerprint ignores a meaningful change to a visible timeframe. [T034–T035](./tasks.md#L91) | Within 120 seconds, submit two valid V1 requests with the same email and message and fresh challenges. Change only the business field `preferredTimeframe` from “early March” to “late March”. Require two 202 responses and two controlled-mail dispatches carrying the respective answers. On an independent fixture, retain the blank-versus-omitted control with one dispatch and a duplicate refusal. |
+| G2 | Test coverage | Medium | The receipt contract requires elapsed time in the inclusive interval from zero to 300 seconds. T079 names the upper boundary and a late arrival. It leaves a pre-submission arrival untested. [Observation contract](./contracts/README.md#L98) · [T079](./tasks.md#L203) | For each trial kind, finish a valid ten-case controlled cohort with one matching receipt dated one millisecond before its request started. Require zero qualifying exports. Repeat on a fresh cohort with arrival exactly at request start and require one qualifying export. All other observations meet the contract in both runs. |
+
+## Verification
+
+The existing API inquiry and V1 contract suites passed all 152 tests. A separate read-only probe submitted G1's two input shapes to the V1 wire validator and the current handler's input schema. The wire validator accepted both. The current 001 schema rejected both before duplicate processing. The planned T080 runner, workflow and T079 tests are absent from this checkout, so the G2 cohort outcomes remain unverified. [Handler schema](../../packages/shared/src/schemas/inquiry.ts#L27) · [Validation order](../../apps/api/src/services/inquiry.ts#L13) · [Trial handoff](./tasks.md#L236)
 
 ## Coverage
 
@@ -41,10 +53,10 @@ Coverage here counts a task that specifies the work or its verification. Accepta
 
 - All 26 top-level requirements have task coverage (14 functional, six quality and six success criteria). The four compound requirements include 25 lettered clauses.
 - The task inventory contains 80 top-level tasks and 34 lettered release subtasks. Setup, evidence, migration, testing and release tasks support the relevant story or an explicit constitution gate.
-- Planned coverage is 26/26 (100%). All 80 top-level task boxes are open. The owner decision closes the remaining ambiguity. The review found zero duplicate requirements, zero critical issues and zero unmapped tasks.
+- Planned coverage is 26/26 (100%). All 80 top-level tasks and 34 lettered subtasks are open. The review identified one underspecified cutover rule and two test coverage gaps, with zero ambiguous requirements, duplicate requirements, critical issues or unmapped tasks.
 - The plan addresses Principles I–VII. Foundation, full-stack, privacy, accessibility and operational evidence gates remain open as recorded in the plan. No new conflict requiring a constitution amendment was identified.
 
 ## Next actions
 
-1. At T052 and T054, exercise the rejected Home save through the owner endpoint and editor. Verify the warning, retained draft, previous public copy and successful retry with valid text.
-2. At T070, verify all five Pixieset capabilities and record each outcome in the acceptance record created by T001.
+1. Record the U1 transition decision in the cutover plan before implementing T039. Exercise an active legacy claim with a controlled clock and check behavior at its original expiry.
+2. Add the G1 pair to T035 at the V1 inquiry handler and the G2 pair to T079 at the protected trial runner. Record the observed outcomes when those paths are available.
