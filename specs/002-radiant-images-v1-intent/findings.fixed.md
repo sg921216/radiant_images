@@ -2,7 +2,20 @@
 
 **Radiant Images V1 · 2026-11-26 · `speckit-fix-findings`**
 
-## Current run — offline session expiry and the Pixieset launch check
+## Current run — expiry design verified, Pixieset task wording deferred
+
+| Iterations | Previously resolved, verified this run | New implementation fixes | Deferred | Final status |
+| --- | --- | --- | --- | --- |
+| 1 | 1 | 0 | 1 | DEFERRED_REMAINING |
+
+### Iteration 1
+
+- **G1 · Warning · Resolved in design.** Commit `40e9d05` supplied the missing service clock and original grant expiry on both verification and remembered views. T024 now specifies independent clocks and an offline boundary case. The saved analysis reflected the older contract. This run corrected the report and verified the new response shapes. Runtime acceptance remains open under T032–T033. [Plan](./plan.md#private-summary-expiry) · [Browser cases](./quickstart.md#private-summary-expiry-with-independent-clocks)
+- **U1 · Warning · Deferred to a task edit.** T070 asks for “visibility.” The studio requires exclusion from search indexing, which needs its own result alongside passwords, download controls, favorites and expiry. The `speckit-fix-findings` skill excludes edits to `tasks.md`. The wording for the launch reviewer is recorded in the analysis. [T070](./tasks.md#L202) · [Owner’s five checks](./002-radiant-images-v1-intent.md#L449) · [Suggested wording](./analysis.md#next-actions)
+
+**Verification.** All 11 checks passed using the repository’s contract validator against the declared HTTP 200 responses for view and verify. Each accepted a valid synthetic verified response and rejected each timestamp when omitted or supplied without milliseconds. View also accepted the minimal verification-required response. Browser behavior and the studio’s Pixieset settings still need their respective acceptance checks. [Response schemas](./contracts/openapi.yaml#L1297)
+
+## Earlier run — offline session expiry and the Pixieset launch check
 
 | Iterations | Resolved | Deferred | Final status |
 | --- | --- | --- | --- |
