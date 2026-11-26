@@ -141,6 +141,40 @@ test('the owner page read declares its invalid page key in the V1 contract', () 
 });
 
 test.each([
+  ['view', '404'],
+  ['request-code', '404'],
+  ['verify', '404'],
+  ['forget', '404'],
+  ['view', '429'],
+  ['request-code', '429'],
+  ['verify', '429'],
+  ['request-code', '502'],
+  ['request-code', '504'],
+])('client session %s must declare its %s response', (operation, status) => {
+  const path = '/client-session/' + operation;
+  const altered = structuredClone(contract);
+  delete altered.paths[path]!.post!.responses[status];
+  expect(() => checkApplicableDeclarations(altered)).toThrow(
+    `Missing applicable response: post ${path} ${status}`,
+  );
+});
+
+test.each([
+  ['📷'.repeat(40), true],
+  ['📷'.repeat(40) + 'A', false],
+  [' ', false],
+])(
+  'social profile labels follow the same character limit on input and publication',
+  (label, valid) => {
+    const profile = { id: '0'.repeat(26), label, url: 'https://studio.example.invalid/' };
+    expect(accepts('#/components/schemas/SocialLinksInput', [profile])).toBe(valid);
+    expect(accepts('#/components/schemas/SocialLinks', [profile])).toBe(valid);
+    expect(socialProfileSchema.safeParse(profile).success).toBe(valid);
+    expect(publishedSocialProfileSchema.safeParse(profile).success).toBe(valid);
+  },
+);
+
+test.each([
   ['https://social.example.invalid/@radiant', true],
   ['https://social.example.invalid/@josé', true],
   ['https://social.example.invalid/@jos%C3%A9', true],

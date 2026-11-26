@@ -32,6 +32,7 @@ export function checkApplicableDeclarations(document: ContractDocument): void {
       const operation = value as Operation;
       const required = new Set(['500', '503']);
       const mutation = !['get', 'head', 'options'].includes(method);
+      const clientSession = method === 'post' && path.startsWith('/client-session/');
       if (mutation) required.add('413');
       if (
         (mutation && path !== '/auth/logout') ||
@@ -44,12 +45,14 @@ export function checkApplicableDeclarations(document: ContractDocument): void {
         (path.startsWith('/admin/') && mutation) ||
         path.startsWith('/auth/google/') ||
         path === '/auth/exchange' ||
+        (clientSession && path !== '/client-session/forget') ||
         (mutation && (path === '/inquiries' || path.startsWith('/questionnaire/')))
       )
         required.add('429');
       if (
         (path.includes('{id}') && path !== '/admin/gallery/order') ||
-        path.startsWith('/questionnaire/')
+        path.startsWith('/questionnaire/') ||
+        clientSession
       )
         required.add('404');
       if (
@@ -61,7 +64,12 @@ export function checkApplicableDeclarations(document: ContractDocument): void {
       if (path === '/auth/exchange') required.add('403');
       if (path === '/auth/google/callback' || (path === '/admin/config' && method === 'put'))
         required.add('502');
-      if (path === '/inquiries' || path.endsWith('/emails') || path.endsWith('/questionnaires')) {
+      if (
+        path === '/inquiries' ||
+        path === '/client-session/request-code' ||
+        path.endsWith('/emails') ||
+        path.endsWith('/questionnaires')
+      ) {
         required.add('502');
         required.add('504');
       }
@@ -152,8 +160,8 @@ export async function assertContract(
   }
   const schema = reply.content?.['application/json']?.schema;
   if (schema) {
-    if (!response.headers.get('content-type')?.includes('application/json'))
-      throw new Error('Expected JSON contract response');
+    const mediaType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+    if (mediaType !== 'application/json') throw new Error('Expected JSON contract response');
     const value: unknown = await response.clone().json();
     if (!ajv.validate(schemaWithDefinitions(document, schema), value))
       throw new Error(`Contract schema mismatch: ${method} ${path} ${response.status}`);
