@@ -133,7 +133,7 @@ test('an enabled sender change uses receipt evidence for the connected account, 
     deliveryDigest: digest,
     senderProfileId: profile,
     started: 10,
-    summaryCount: 2,
+    summaryCount: 10,
     receivedWithinFiveMinutes: 10,
   };
   try {
@@ -144,9 +144,12 @@ test('an enabled sender change uses receipt evidence for the connected account, 
       { status: 'incomplete' },
       { senderProfileId: 'c'.repeat(64) },
       { deliveryDigest: 'd'.repeat(64) },
-      { started: 9, receivedWithinFiveMinutes: 9 },
+      { started: 9, summaryCount: 9, receivedWithinFiveMinutes: 9 },
       { receivedWithinFiveMinutes: 9 },
       { summaryCount: 1 },
+      { summaryCount: 2 },
+      { summaryCount: 9 },
+      { summaryCount: 11 },
     ]) {
       await env.RECOVERY.put(key, JSON.stringify({ ...passing, ...change }));
       expect((await save(input)).status).toBe(400);

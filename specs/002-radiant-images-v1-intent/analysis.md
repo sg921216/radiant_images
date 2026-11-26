@@ -1,14 +1,15 @@
 # Specification analysis report
 
-**Feature 002 · 2026-11-25 · Iteration 2 · CLEAN**
+**Feature 002 · 2026-11-25 · Iteration 2 · DEFERRED_REMAINING**
 
-The review covers the four V1 stories, their requirements, the implementation plan and tasks, the version 0.3.0 API contract, and the shared validation and contract checks already present on this branch. The task list starts from the 001 application. All 80 top-level V1 tasks are open.
+The current review follows the four findings reported in the conversation. The earlier review of response declarations and JSON media types is recorded separately in the [findings log](./findings.fixed.md). Two executable checks were corrected. One finding is fully resolved, and three retain follow-up work.
 
 | ID | Category | Severity | Location | Finding and disposition |
 | --- | --- | --- | --- | --- |
-| D1 | Evidence wording | Info | `plan.md` line 301 and `tasks.md` line 11 | The plan describes the setup baseline and build exposure inventory in the present tense. T001 will create the acceptance record. The record is absent and T001 is open. Use its task status when assessing readiness. |
-
-G1 and I2 passed re-analysis. Nine omission tests verify the required session response declarations and three media-type cases verify the JSON contract check. The suspected FR-012 social label mismatch (I1) was ruled out by running the owner and published schemas against the same OpenAPI fixtures at the character limit and one beyond. The [findings log](./findings.fixed.md) records the original results and fixes.
+| I1 | Inconsistency | High | [Delivery contract](./contracts/README.md), line 104 · [plan](./plan.md), line 71 · T073 | **Partially resolved.** Settings requires at least ten starts, one distinct summary per start and a timely receipt for every start. The contract prose still permits two summaries. Update that sentence in a documentation change. The live trial runner belongs to T079–T080. |
+| G1 | Coverage gap | High | FR-002e · T024, T032 · [application routes](../../apps/web/app/routes.ts) | **Deferred.** The private session page and grant endpoints are pending. T024 aligns browser and service clocks. For acceptance, establish a verified view, disconnect it and check that private fields disappear by the service deadline with a slow device clock and after a backward clock adjustment. The implementation needs a trustworthy time reference for that guarantee. |
+| G2 | Coverage gap | Medium | FR-010 · T042 · [gallery contract cases](../../scripts/tests/v1-contract.test.ts) · [public API test](../../apps/api/tests/public.test.ts) | **Resolved.** Both versioned bootstrap contract checks reject a URL for the wrong variant or photo. The existing public API test follows each of the three returned URLs and compares its bytes with the corresponding stored derivative. The versioned V1 endpoint still has its planned story-level acceptance at T042. |
+| A1 | Ambiguity | Medium | [Spec](./spec.md), line 224 · [plan](./plan.md), line 215 · T070 | **Deferred for Rebekah.** T070 lists passwords, downloads, favorites, expiry and visibility. The launch gate needs her decision on which are required and whether an unavailable capability blocks launch. |
 
 ## Coverage
 
@@ -47,9 +48,9 @@ Coverage here counts a task that specifies the work or its verification. Accepta
 
 - All 26 top-level requirements have task coverage (14 functional, six quality and six success criteria). The four compound requirements include 25 lettered clauses.
 - The task inventory contains 80 top-level tasks and 34 lettered release subtasks. Setup, evidence, migration, testing and release tasks support the relevant story or an explicit constitution gate.
-- Open actionable findings: zero. Two confirmed warnings were resolved. Critical findings, unresolved ambiguities and duplicate requirements: zero. One informational evidence note.
+- Four findings were reviewed. Three retain open work, including one partially resolved finding. One ambiguity remains. No critical findings or duplicate requirements were identified.
 - The plan addresses Principles I–VII. Foundation, full-stack, privacy, accessibility and operational evidence gates remain open as recorded in the plan. No new conflict requiring a constitution amendment was identified.
 
 ## Next actions
 
-The V1 implementation starts with the setup and build exposure record in T001, followed by the acceptance index in T002. The 80 open tasks retain their own implementation and release criteria.
+Align the private delivery contract with T073, carry the two device-clock cases into the private session journey, and record Rebekah’s Pixieset decision before closing T070. The 80 open implementation tasks retain their own acceptance criteria.

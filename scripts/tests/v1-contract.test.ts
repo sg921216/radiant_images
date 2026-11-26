@@ -47,12 +47,16 @@ const deliverySettings = {
   senderAddress: 'sender@example.invalid',
 };
 
+function derivativeUrls(id: string) {
+  const base = `https://studio.example.invalid/images/${id}`;
+  return { full: `${base}/full`, card: `${base}/card`, thumb: `${base}/thumb` };
+}
+
 test('the predecessor publication agrees with the shipped six-field reader', async () => {
   const path =
     '#/paths/~1public~1001~1bootstrap/get/responses/200/content/application~1json/schema';
   const id = '0'.repeat(26);
   const time = '2026-11-20T12:00:00Z';
-  const url = 'https://studio.example.invalid/images/sample/card';
   const photo = {
     id,
     altText: 'Studio flowers',
@@ -60,7 +64,7 @@ test('the predecessor publication agrees with the shipped six-field reader', asy
     width: 800,
     height: 600,
     tag: 'general',
-    urls: { full: url, card: url, thumb: url },
+    urls: derivativeUrls(id),
   };
   const banner = { id, message: 'Studio hours', linkUrl: null, startsAt: time, endsAt: time };
   const step = { title: 'Prepare', body: 'Bring a change of clothes.' };
@@ -224,21 +228,20 @@ test.each([
   }
 });
 
-test('legacy and V1 bootstrap routes accept their respective gallery shapes', () => {
+test('legacy and V1 bootstrap routes validate gallery shapes and derivative URLs', async () => {
   const archived = '#/paths/~1public~1bootstrap/get/responses/200/content/application~1json/schema';
   const legacy =
     '#/paths/~1public~1001~1bootstrap/get/responses/200/content/application~1json/schema';
   const current =
     '#/paths/~1public~1v1~1bootstrap/get/responses/200/content/application~1json/schema';
   const id = '0'.repeat(26);
-  const url = 'https://studio.example.invalid/images/flower/card';
   const photo = {
     id,
     altText: 'A flower in the studio',
     sortOrder: 0,
     width: 800,
     height: 600,
-    urls: { full: url, card: url, thumb: url },
+    urls: derivativeUrls(id),
   };
   const snapshot = {
     banner: null,
@@ -283,6 +286,7 @@ test('legacy and V1 bootstrap routes accept their respective gallery shapes', ()
     const photos = Array.from({ length: 61 }, (_, i) => ({
       ...sample,
       id: String(i).padStart(26, '0'),
+      urls: derivativeUrls(String(i).padStart(26, '0')),
       sortOrder: i,
     }));
     for (const count of [60, 61]) {
@@ -290,6 +294,30 @@ test('legacy and V1 bootstrap routes accept their respective gallery shapes', ()
       expect(accepts(path, snapshot)).toBe(count === 60);
       if (path === legacy) expect(bootstrapSchema.safeParse(snapshot).success).toBe(count === 60);
     }
+  }
+  for (const [route, response, sample] of [
+    ['/public/001/bootstrap', legacySnapshot, legacyPhoto],
+    ['/public/v1/bootstrap', currentSnapshot, currentSnapshot.gallery[0]!],
+  ] as const) {
+    const checkPhoto = (urls: typeof photo.urls) =>
+      assertContract(
+        contract,
+        route,
+        'GET',
+        Response.json(
+          { ...response, gallery: [{ ...sample, urls }] },
+          {
+            headers: { 'Cache-Control': 'public, max-age=0, s-maxage=20, must-revalidate' },
+          },
+        ),
+      );
+    await checkPhoto(photo.urls);
+    await expect(checkPhoto({ ...photo.urls, full: photo.urls.card })).rejects.toThrow(
+      /derivative/i,
+    );
+    await expect(
+      checkPhoto({ ...photo.urls, thumb: derivativeUrls('1'.repeat(26)).thumb }),
+    ).rejects.toThrow(/derivative/i);
   }
   expect(accepts(current, legacySnapshot)).toBe(false);
   expect(accepts(legacy, currentSnapshot)).toBe(false);
@@ -379,13 +407,10 @@ test('the image response contract requires bounded freshness for public portrait
 });
 
 test('public gallery photographs expose only the published fields and three derivative URLs', () => {
-  const urls = {
-    full: 'https://studio.example.invalid/full',
-    card: 'https://studio.example.invalid/card',
-    thumb: 'https://studio.example.invalid/thumb',
-  };
+  const id = '0'.repeat(26);
+  const urls = derivativeUrls(id);
   const photo = {
-    id: '0'.repeat(26),
+    id,
     categoryId: null,
     altText: 'Two hands holding a flower',
     sortOrder: 0,

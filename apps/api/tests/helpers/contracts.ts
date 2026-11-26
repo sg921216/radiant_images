@@ -1,6 +1,11 @@
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { bootstrapSchema, publishedSocialProfileSchema, socialProfileUrl } from '@radiant/shared';
+import {
+  bootstrapSchema,
+  publishedSocialProfileSchema,
+  socialProfileUrl,
+  type GalleryImage,
+} from '@radiant/shared';
 export type ContractDocument = {
   paths: Record<string, Record<string, unknown>>;
   components: Record<string, unknown>;
@@ -171,5 +176,23 @@ export async function assertContract(
       !bootstrapSchema.safeParse(value).success
     )
       throw new Error('The shipped browser rejected the legacy bootstrap response');
+    if (
+      response.status === 200 &&
+      ['/public/bootstrap', '/public/001/bootstrap', '/public/v1/bootstrap'].includes(path)
+    ) {
+      // The wire schema checks the URL fields. Their paths also depend on the enclosing photo ID.
+      const { gallery } = value as { gallery: Pick<GalleryImage, 'id' | 'urls'>[] };
+      for (const photo of gallery) {
+        for (const [variant, href] of Object.entries(photo.urls)) {
+          const url = URL.parse(href);
+          if (
+            !url ||
+            !['http:', 'https:'].includes(url.protocol) ||
+            url.pathname !== `/images/${photo.id}/${variant}`
+          )
+            throw new Error(`Incorrect gallery derivative URL for ${variant}`);
+        }
+      }
+    }
   }
 }

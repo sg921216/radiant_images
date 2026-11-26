@@ -116,7 +116,7 @@ export default {
               deliveryDigest: trialDigest,
               senderProfileId,
               started: 10,
-              summaryCount: 2,
+              summaryCount: 10,
               receivedWithinFiveMinutes: 10,
             }),
           );

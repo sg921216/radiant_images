@@ -18,8 +18,12 @@ test('bootstrap projects only public settings and one current pricing revision',
   );
 });
 test('only published image variants can be read, never originals or recovery objects', async () => {
+  await seedLocalDatabase(env.DB, true);
   const id = '01K00000000000000000000001';
-  await env.MEDIA.put(`images/${id}/full.webp`, 'synthetic-public');
+  const variants = ['full', 'card', 'thumb'] as const;
+  for (const variant of variants) {
+    await env.MEDIA.put(`images/${id}/${variant}.webp`, `synthetic-${variant}`);
+  }
   await env.MEDIA.put(`originals/${id}/source`, 'synthetic-private');
   const app = createApp();
   expect((await app.request(`/images/${id}/full`, {}, env)).status).toBe(404);
@@ -28,10 +32,21 @@ test('only published image variants can be read, never originals or recovery obj
   )
     .bind(id)
     .run();
-  const image = await app.request(`/images/${id}/full`, {}, env);
-  expect(image.status).toBe(200);
-  expect(new TextDecoder().decode(await image.arrayBuffer())).toBe('synthetic-public');
-  expect(image.headers.get('Content-Type')).toBe('image/webp');
+  const bootstrap = await app.request('/public/bootstrap', {}, env);
+  expect(bootstrap.status).toBe(200);
+  const { gallery } = bootstrapSchema.parse(await bootstrap.json());
+  const photo = gallery.find((entry) => entry.id === id);
+  expect(photo).toBeDefined();
+  for (const variant of variants) {
+    const url = photo!.urls[variant];
+    expect(url).toBe(`${env.API_ORIGIN}/images/${id}/${variant}`);
+    const image = await app.request(url, {}, env);
+    expect(image.status).toBe(200);
+    expect(new Uint8Array(await image.arrayBuffer())).toEqual(
+      new TextEncoder().encode(`synthetic-${variant}`),
+    );
+    expect(image.headers.get('Content-Type')).toBe('image/webp');
+  }
   expect((await app.request(`/images/${id}/original`, {}, env)).status).toBe(400);
   await env.DB.prepare('DELETE FROM gallery_images WHERE id=?').bind(id).run();
   expect((await app.request(`/images/${id}/full`, {}, env)).status).toBe(404);

@@ -28,9 +28,7 @@ export async function hasVerificationDeliveryEvidence(
       evidence.senderProfileId === profile &&
       Number.isSafeInteger(evidence.started) &&
       evidence.started >= 10 &&
-      Number.isSafeInteger(evidence.summaryCount) &&
-      evidence.summaryCount >= 2 &&
-      evidence.summaryCount <= evidence.started &&
+      evidence.summaryCount === evidence.started &&
       evidence.receivedWithinFiveMinutes === evidence.started
     );
   } catch {
