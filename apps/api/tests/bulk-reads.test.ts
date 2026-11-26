@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { runInDurableObject } from 'cloudflare:test';
+import { v1BootstrapSchema } from '@radiant/shared';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { createApp } from '../src';
 import { seedLocalDatabase } from '../src/db/seedData';
@@ -97,6 +98,26 @@ test('the real read object rechecks auth/restore state and returns fresh contrac
   expect((await stub.fetch('https://api.rehearsal.invalid/pricing')).status).toBe(404);
   await env.DB.prepare('UPDATE lifecycle_state SET restore_status=1 WHERE id=1').run();
   expect((await read('/public/bootstrap')).status).toBe(503);
+});
+
+test('the bounded public read object observes an ordered publication and its withdrawal', async () => {
+  const id = '01K00000000000000000000077';
+  await env.DB.prepare(
+    "INSERT INTO testimonials(id,quote,attribution,sort_order,permission_confirmed_at) VALUES (?,'Synthetic review','Studio trial',0,?)",
+  )
+    .bind(id, now().toISOString())
+    .run();
+  const reader = env.BULK_READS.getByName('discovery-reads');
+  for (const published of [true, false]) {
+    if (!published) await env.DB.prepare('DELETE FROM testimonials WHERE id=?').bind(id).run();
+    const response = await reader.fetch('https://api.rehearsal.invalid/public/v1/bootstrap');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe(
+      'public, max-age=0, s-maxage=20, must-revalidate',
+    );
+    const body = v1BootstrapSchema.parse(await response.json());
+    expect(body.testimonials.map((q) => q.id)).toEqual(published ? [id] : []);
+  }
 });
 
 test('eight in-flight reads allow the five-request profile, reject excess work, and recover after failures', async () => {

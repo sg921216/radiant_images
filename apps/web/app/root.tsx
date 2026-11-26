@@ -1,14 +1,14 @@
 import { Links, Meta, Outlet, Scripts, ScrollRestoration, useLocation } from 'react-router';
-import { routeMetadata } from './lib/metadata';
-import { PublicContentProvider } from './lib/publicContent';
+import { routeMetadata, serialized } from './lib/metadata';
+import { PublicContentProvider, usePublicContent } from './lib/publicContent';
 import { PublicLayout } from './components/PublicLayout';
-import { API_ORIGIN } from './lib/api';
-import { publicBootstrapScript } from './lib/bootstrapScript';
+import { StructuredData } from './components/StructuredData';
 import './styles/theme.css';
-export default function Root() {
-  const location = useLocation();
-  const metadata = routeMetadata(location.pathname);
-  const isPublic = metadata.canonical !== null;
+import './styles/print.css';
+function Document() {
+  const { pathname } = useLocation();
+  const { data } = usePublicContent();
+  const metadata = routeMetadata(pathname, data);
   return (
     <html lang="en">
       <head>
@@ -17,28 +17,26 @@ export default function Root() {
         <title>{metadata.title}</title>
         <meta name="robots" content={metadata.robots} />
         <meta name="referrer" content="no-referrer" />
-        <meta
-          name="description"
-          content="Maternity, newborn, and family photography by Rebekah. Explore sessions and get in touch to plan yours."
-        />
-        {metadata.canonical && <link rel="canonical" href={metadata.canonical} />}
-        {isPublic && (
-          <script
-            dangerouslySetInnerHTML={{
-              __html: publicBootstrapScript(API_ORIGIN, location.pathname),
-            }}
-          />
+        {metadata.canonical && (
+          <>
+            <meta name="description" content={metadata.description} />
+            <link rel="canonical" href={metadata.canonical} />
+            <StructuredData path={pathname} data={data} origin={metadata.canonical} />
+            <script
+              id="studio-publication"
+              type="application/json"
+              dangerouslySetInnerHTML={{ __html: serialized(data) }}
+            />
+          </>
         )}
         <Meta />
         <Links />
       </head>
       <body>
-        {isPublic ? (
-          <PublicContentProvider>
-            <PublicLayout>
-              <Outlet />
-            </PublicLayout>
-          </PublicContentProvider>
+        {metadata.canonical ? (
+          <PublicLayout>
+            <Outlet />
+          </PublicLayout>
         ) : (
           <Outlet />
         )}
@@ -46,5 +44,15 @@ export default function Root() {
         <Scripts />
       </body>
     </html>
+  );
+}
+export default function Root() {
+  const { pathname } = useLocation();
+  return routeMetadata(pathname).canonical ? (
+    <PublicContentProvider>
+      <Document />
+    </PublicContentProvider>
+  ) : (
+    <Document />
   );
 }

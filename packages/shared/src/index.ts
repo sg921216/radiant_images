@@ -13,6 +13,7 @@ export * from './schemas/banner';
 export * from './schemas/config';
 export * from './templates';
 export * from './schemas/client';
+export * from './schemas/sessionShare';
 export * from './schemas/template';
 export * from './schemas/checklist';
 export * from './schemas/questionnaire';

@@ -8,6 +8,9 @@ import { galleryRoutes } from './routes/admin/gallery';
 import { bannerRoutes } from './routes/admin/banners';
 import { configRoutes } from './routes/admin/config';
 import { clientRoutes } from './routes/admin/clients';
+import { clientSessionRoutes } from './routes/clientSession';
+import { SessionLimit } from './services/clientSession';
+import { sessionShareRoutes } from './routes/admin/sessionShare';
 import { checklistRoutes } from './routes/admin/checklist';
 import { templateRoutes } from './routes/admin/templates';
 import { questionMasterRoutes } from './routes/admin/questionnaire';
@@ -48,6 +51,7 @@ export function createApp(
     c.header('X-Content-Type-Options', 'nosniff');
     c.header('Referrer-Policy', 'no-referrer');
     c.header('Cache-Control', 'no-store');
+    if (c.req.path.startsWith('/client-session/')) c.header('X-Robots-Tag', 'noindex, nofollow');
     c.header(
       'Content-Security-Policy',
       "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
@@ -133,6 +137,30 @@ export function createApp(
     c.json({ error: { code: 'not_found', message: 'This resource was not found.' } }, 404),
   );
   app.onError(async (error, c) => {
+    const group = (
+      {
+        '/client-session/request-code': 'delivery',
+        '/client-session/verify': 'verification',
+        '/client-session/view': 'sharing',
+        '/client-session/forget': 'sharing',
+      } as Record<string, string>
+    )[c.req.path];
+    if (group) {
+      const code = error instanceof ApiFault ? error.code : 'internal_error';
+      const event = {
+        actor: 'system',
+        action: group + '.failed',
+        outcome: 'error' as const,
+        requestId: c.get('requestId'),
+        detail: { code },
+      };
+      await audit(c.env.DB, event).catch(() => fallbackAudit(event, code));
+    }
+    if (error instanceof SessionLimit) {
+      c.header('Retry-After', String(error.seconds));
+      if (c.req.header('Origin') === c.env.WEB_ORIGIN)
+        c.header('Access-Control-Expose-Headers', 'ETag, Retry-After');
+    }
     if (error instanceof PublicationRefusal) {
       const action =
         error.section === 'pricing'
@@ -201,11 +229,13 @@ export function createApp(
   app.route('/admin/banners', bannerRoutes(runtime));
   app.route('/admin/config', configRoutes(runtime));
   app.route('/admin/clients', clientRoutes(runtime));
+  app.route('/admin/clients', sessionShareRoutes(runtime));
   app.route('/admin', checklistRoutes(runtime));
   app.route('/admin/templates', templateRoutes(runtime));
   app.route('/admin/questionnaire', questionMasterRoutes(runtime));
   app.route('/admin/clients', clientMessageRoutes(runtime));
   app.route('/questionnaire', questionnaireRoutes(runtime));
+  app.route('/client-session', clientSessionRoutes(runtime));
   app.get('/pricing', async (c) => {
     const pricing = await currentPricing(c.env.DB);
     c.header('Cache-Control', 'public, max-age=0, s-maxage=20, must-revalidate');

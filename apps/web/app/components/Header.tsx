@@ -1,4 +1,5 @@
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useRef, useState } from 'react';
+import { useHydrated } from '../lib/useHydrated';
 import { Link, NavLink } from 'react-router';
 import logo from '../../assets/logo-320.webp';
 import logoLarge from '../../assets/logo-640.webp';
@@ -10,11 +11,8 @@ const links = [
   ['Contact', '/contact'],
   ['FAQ', '/faq'],
 ] as const;
-const subscribe = () => () => {};
-const clientReady = () => true;
-const serverReady = () => false;
 export function Header() {
-  const hydrated = useSyncExternalStore(subscribe, clientReady, serverReady);
+  const hydrated = useHydrated();
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   return (

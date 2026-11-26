@@ -88,6 +88,41 @@ test('validation focuses error summary, preserves draft, and does not dispatch',
   expect(screen.getByRole('alert')).toHaveTextContent('phone');
   expect(fetcher).not.toHaveBeenCalled();
 });
+test.each(['offered', 'withdrawn'] as const)(
+  'preselection and conditional fields use the %s type ID',
+  async (mode) => {
+    const newborn = {
+      ...categories[0]!,
+      id: '01K00000000000000000000002',
+      serviceKey: 'newborn' as const,
+      name: 'Baby portraits',
+      offerForInquiries: mode === 'offered',
+    };
+    history.replaceState(null, '', '/contact?sessionTypeId=' + newborn.id);
+    try {
+      render(
+        <InquiryForm
+          config={config}
+          categories={[...categories, newborn]}
+          refresh={async () => {}}
+        />,
+      );
+      const type = screen.getByLabelText('Session type');
+      expect(type).toHaveValue(mode === 'offered' ? newborn.id : '');
+      if (mode === 'offered') {
+        expect(screen.getByLabelText('Due date')).toBeVisible();
+        fireEvent.click(screen.getByLabelText('Children are participating'));
+        expect(screen.getByLabelText('Children’s first names and ages')).toBeVisible();
+      }
+      fireEvent.change(type, { target: { value: categories[0]!.id } });
+      expect(screen.queryByLabelText('Due date')).toBeNull();
+      expect(screen.getByLabelText('Children’s first names and ages')).toBeVisible();
+      expect(screen.getByLabelText('Preferred timeframe')).toBeVisible();
+    } finally {
+      history.replaceState(null, '', '/');
+    }
+  },
+);
 test('gallery filters, orders, reserves dimensions and replaces failed images accessibly', () => {
   const images = [
     {

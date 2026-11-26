@@ -1,5 +1,5 @@
 import { clearToken, getToken } from './auth';
-export const API_ORIGIN = import.meta.env.VITE_API_ORIGIN || 'http://127.0.0.1:8787';
+export const API_ORIGIN = import.meta.env?.VITE_API_ORIGIN || 'http://127.0.0.1:8787';
 export class APIError extends Error {
   constructor(
     public status: number,
@@ -7,6 +7,7 @@ export class APIError extends Error {
     message: string,
     public fields?: Record<string, string>,
     public retryable?: boolean,
+    public retryAfter?: number,
   ) {
     super(message);
   }
@@ -49,15 +50,29 @@ async function request<T>(
   }
   const etag = response.headers.get('ETag');
   if (response.status === 204) return { value: undefined as T, etag };
-  const data = await response.json();
-  if (!response.ok)
+  const data: unknown = await response.json();
+  if (!response.ok) {
+    const fault = (
+      data as {
+        error?: {
+          code?: string;
+          message?: string;
+          fields?: Record<string, string>;
+          retryable?: boolean;
+        };
+      } | null
+    )?.error;
     throw new APIError(
       response.status,
-      data.error?.code ?? 'request_failed',
-      data.error?.message ?? 'The request could not be completed.',
-      data.error?.fields,
-      data.error?.retryable,
+      fault?.code ?? 'request_failed',
+      fault?.message ?? 'The request could not be completed.',
+      fault?.fields,
+      fault?.retryable,
+      /^\d+$/.test(response.headers.get('Retry-After') ?? '')
+        ? Number(response.headers.get('Retry-After'))
+        : undefined,
     );
+  }
   return { value: data as T, etag };
 }
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {

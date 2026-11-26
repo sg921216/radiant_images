@@ -87,6 +87,7 @@ async function fixture(offset = 0) {
     }),
   );
   const calls: { op: string; body: Record<string, string> }[] = [];
+  let initialView: (() => void) | undefined;
   let respond: Reply = (op, body) => {
     const data = verified(body.token!, now);
     const grant = body.token === a ? grantA : grantB;
@@ -99,9 +100,16 @@ async function fixture(offset = 0) {
     const op = new URL(String(input)).pathname.split('/').at(-1)!;
     const body = JSON.parse(String(init?.body));
     calls.push({ op, body });
+    if (op === 'view') {
+      initialView?.();
+      initialView = undefined;
+    }
     return respond(op, body);
   });
   async function mount(token = a) {
+    const started = new Promise<void>((resolve) => {
+      initialView = resolve;
+    });
     const view = render(
       <MemoryRouter initialEntries={['/s/' + token]}>
         <Routes>
@@ -109,7 +117,9 @@ async function fixture(offset = 0) {
         </Routes>
       </MemoryRouter>,
     );
-    await act(async () => {});
+    await act(async () => {
+      await started;
+    });
     return view;
   }
   async function tick(ms: number, wallStep = ms, monoStep = ms) {
@@ -493,7 +503,9 @@ test('FR-002e a stale display timer cannot clear a newly authorized browser', as
   const view = await f.mount();
   await verifyFresh();
   view.unmount();
-  f.reply(() => Response.json(verified(a, serviceStart, serviceStart + 5000)));
+  f.reply(() =>
+    Response.json(verified(a, serviceStart + 30 * day - 5000, serviceStart + 30 * day)),
+  );
   await f.mount();
   expect(present('StudioOne')).toBe(true);
   await f.tick(2000);
@@ -504,7 +516,10 @@ test('FR-002e a stale display timer cannot clear a newly authorized browser', as
       ? required()
       : op === 'request-code'
         ? Response.json({ status: 'code_requested' }, { status: 202 })
-        : Response.json({ ...verified(a, serviceStart + 2000), rememberedAccess: 'C'.repeat(43) }),
+        : Response.json({
+            ...verified(a, serviceStart + 2000, serviceStart + 2000 + 30 * day),
+            rememberedAccess: 'C'.repeat(43),
+          }),
   );
   await verifyFresh();
   await f.tick(3000);

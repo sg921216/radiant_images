@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
+import { unzipSync } from 'fflate';
 import { setTimeout as delay } from 'node:timers/promises';
 import { localImageServer } from './local-image-server';
 import { migrateSynthetic } from './test-setup';
@@ -45,9 +46,9 @@ async function stopProcess(child: ChildProcess) {
   else process.kill(-child.pid, 'SIGTERM');
   await done;
 }
-async function stageWeb(root: string, directory: string) {
+async function stageWeb(root: string, directory: string, sources = root) {
   const project = join(directory, 'apps/web'),
-    source = join(root, 'apps/web');
+    source = join(sources, 'apps/web');
   const files = [
     'app',
     'public',
@@ -62,13 +63,17 @@ async function stageWeb(root: string, directory: string) {
   ];
   for (const file of files) await cp(join(source, file), join(project, file), { recursive: true });
   for (const file of ['package.json', 'tsconfig.base.json', 'scripts/security-headers.ts'])
-    await cp(join(root, file), join(directory, file));
+    await cp(join(sources, file), join(directory, file));
   // Individual dependency links keep Vite's writable node_modules caches worker-local.
   const pkg = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'));
   for (const name of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })) {
     const dest = join(project, 'node_modules', name);
     await mkdir(dirname(dest), { recursive: true });
-    await symlink(await realpath(join(source, 'node_modules', name)), dest, 'junction');
+    const dependency =
+      name === '@radiant/shared'
+        ? join(sources, 'packages/shared')
+        : join(root, 'apps/web/node_modules', name);
+    await symlink(await realpath(dependency), dest, 'junction');
   }
   // Root build tools (Vite, tsx and TypeScript) use pnpm's pinned versions.
   for (const name of ['vite', 'typescript']) {
@@ -133,6 +138,8 @@ export async function launchStack() {
       webConfig,
       (await readFile(join(root, 'apps/web/wrangler.toml'), 'utf8'))
         .replace(/^main = .+$/m, 'main = ' + literal(join(root, 'apps/web/worker.ts')))
+        .replace(/^API_ORIGIN = .+$/m, 'API_ORIGIN = ' + literal(api))
+        .replace(/^WEB_ORIGIN = .+$/m, 'WEB_ORIGIN = ' + literal(web))
         .replace('workers_dev = true', 'workers_dev = false'),
     );
     const wrangler = join(root, 'node_modules/wrangler/bin/wrangler.js');
@@ -147,8 +154,8 @@ export async function launchStack() {
       children.push(child);
       return child;
     }
-    async function build(args: string[], stage: string) {
-      const child = run(args, webProject);
+    async function build(args: string[], stage: string, project = webProject) {
+      const child = run(args, project);
       const code = await new Promise<number | null>((ok, fail) =>
         child.once('error', fail).once('exit', ok),
       );
@@ -201,7 +208,7 @@ export async function launchStack() {
         if (workers.some((child) => child.exitCode !== null || child.signalCode !== null))
           throw new Error('An isolated Worker exited during startup.');
         const healthy = await Promise.all(
-          [web, api + '/__test/clock'].map((url) =>
+          [web + '/robots.txt', api + '/__test/clock'].map((url) =>
             fetch(url, {
               headers: { 'X-Synthetic-Test': 'local-only' },
               signal: AbortSignal.timeout(1000),
@@ -365,7 +372,80 @@ export async function launchStack() {
       }
       return { rotate, rollback, checkRecoveredAccess };
     }
-    return { web, api, ready, stop, recoverFixture, captureSessionApi };
+    async function servePreviousContact() {
+      const revision = 'bfed491b7ad99422e07d10e144a664737dfddd3a';
+      const source = join(directory, 'previous-source');
+      const archive = spawnSync(
+        'git',
+        [
+          'archive',
+          '--format=zip',
+          revision,
+          'apps/web/app',
+          'apps/web/worker.ts',
+          'apps/web/wrangler.toml',
+          'apps/web/public',
+          'apps/web/package.json',
+          'apps/web/react-router.config.ts',
+          'apps/web/vite.config.ts',
+          'apps/web/tsconfig.json',
+          'apps/web/scripts',
+          'apps/web/assets/logo-320.webp',
+          'apps/web/assets/logo-640.webp',
+          'package.json',
+          'tsconfig.base.json',
+          'scripts/security-headers.ts',
+          'packages/shared/package.json',
+          'packages/shared/src',
+        ],
+        { cwd: root, windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
+      );
+      if (archive.status !== 0)
+        throw new Error(
+          'The recorded 001 source commit is required for the previous Contact build.',
+        );
+      for (const [path, bytes] of Object.entries(unzipSync(archive.stdout))) {
+        if (path.endsWith('/')) continue;
+        const file = join(source, path);
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, bytes);
+      }
+      const sharedModules = join(source, 'packages/shared/node_modules');
+      await mkdir(sharedModules);
+      for (const name of Object.keys(
+        JSON.parse(await readFile(join(source, 'packages/shared/package.json'), 'utf8'))
+          .dependencies,
+      )) {
+        await symlink(
+          await realpath(join(root, 'packages/shared/node_modules', name)),
+          join(sharedModules, name),
+          'junction',
+        );
+      }
+      const project = await stageWeb(root, join(directory, 'previous-build'), source);
+      await build([router, 'build'], 'previous Contact bundle', project);
+      for (const script of ['sitemap', 'security'])
+        await build(
+          ['--import', pathToFileURL(require.resolve('tsx')).href, 'scripts/' + script + '.ts'],
+          'previous Contact ' + script,
+          project,
+        );
+      const previousConfig = join(project, 'wrangler.toml');
+      await writeFile(
+        previousConfig,
+        (await readFile(join(source, 'apps/web/wrangler.toml'), 'utf8'))
+          .replace(/^main = .+$/m, 'main = ' + literal(join(source, 'apps/web/worker.ts')))
+          .replace('workers_dev = true', 'workers_dev = false'),
+      );
+      async function switchWeb(nextConfig: string) {
+        await stopProcess(workers[1]!);
+        workers[1] = await serve(webPort, web, nextConfig, join(directory, 'web-state'));
+        await ready();
+      }
+      await switchWeb(previousConfig);
+      return () => switchWeb(webConfig);
+    }
+    return { web, api, ready, stop, recoverFixture, captureSessionApi, servePreviousContact };
   } catch (error) {
     await stop();
     throw error;

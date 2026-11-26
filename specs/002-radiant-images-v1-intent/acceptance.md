@@ -406,3 +406,145 @@ The exception expires at T033 sign-off or the next change to retirement logic, w
 On 2026-11-26 the acceptance owner approved startup refusal and verified storage erasure for the local T024 rejected-binding check. In an isolated loopback run, two synthetic shares each had an unexpired code and grant at the fixed clock. Rotation and retry completed. The rollback gate rejected the retired configuration. New TCP connections to the web and API listeners each returned `ECONNREFUSED`. D1 contained two retirement markers, zero active outgoing links, zero outgoing codes and zero outgoing grants. The archived API subsequently started with the approved configuration, retained the pre-expiry clock and returned HTTP 200 from the versioned public bootstrap. [Local gate](../../scripts/e2e-server.ts#L336) · [Storage checks](../../scripts/session-rotation-fixture.ts#L64)
 
 T076i still requires private HTTP results from the isolated release target. The recovered pair still owes the mail-free and verified replacement results on the same deployment. The last desktop and mobile browser runs stopped at the T027 owner read during setup. T033 owns the end-to-end rerun. [Rehearsal criteria](./quickstart.md#signing-key-rotation-and-rollback) · [T076i evidence record](#L138)
+
+### US1 shared contracts and guarded owner writes
+
+On November 26 the shared contract suite initially passed the 13 wire cases and failed all 14 shared cases because the runtime readers were absent. After T026 all 27 passed. The owner suite initially returned 404 on its first share read. Before adding the reviewed-count guard, the focused real-handler run passed private/share/revoke and the equal-count exchange. Both the increase and decrease cases returned 200, created one link and added one success audit. The same two cases require 409, zero links and zero new success audits. After adding the transaction guard those controls passed. The owner retirement case reached the client-view request, which still lacked the private response header at this stage.
+
+```text
+pnpm exec vitest run packages/shared/tests/session-share.test.ts apps/api/tests/session-share.test.ts apps/api/tests/session-generation.test.ts --reporter=dot
+pnpm exec vitest run apps/api/tests/session-share.test.ts -t "owner reads the private state|reviewed duplicate count" --reporter=verbose
+```
+
+### T028 service resend baseline
+
+The first direct service request was accepted by the synthetic mailbox. With the proof clock at 59,999 ms, the second request returned 202, produced a second delivery and replaced the original stored proof. The required result is 429, one send and an unchanged proof and expiry.
+
+```text
+pnpm exec vitest run apps/api/tests/client-session-service.test.ts --reporter=dot
+```
+
+
+The limited-resend service case passed after the reservation change. Before adding the verified summary projection at T029, independent active links each had a persisted valid grant. The crossed grant on the first link returned only verification-required. Its own grant on that same link also returned verification-required and failed the expected matching-summary assertion. Both controls run in the service command above.
+
+
+All four direct service cases passed. The admitted original code redeemed at 14:59.999 after the refused resend, with exactly one send. The wrong-client grant received verification-required and the matching grant returned its own summary. Both controlled post-snapshot edits preserved the earlier authorized response, and both subsequent service requests refused the old link. The latter orderings were green on first execution.
+
+At the HTTP boundary the owner, client and verification delivery suites ran 62 cases. The owner and delivery suites passed, including durable receipt repair, delayed sends and retirement. The HTTP identity, resend/redemption and snapshot cases passed. One overlapping-limit case returned a network-only wait of 360 seconds when the link required 85,860 seconds.
+
+
+T030's combined quota returned the longer wait in both directions. All 29 client HTTP and scheduler cases then passed. On the real Home-origin request the initial Chromium 429 had a wire Retry-After of 60 seconds and a JavaScript value of null. Exposing that header to the configured web origin made the same assertion pass in both desktop and mobile Chromium.
+
+```text
+pnpm exec vitest run apps/api/tests/client-session.test.ts apps/api/tests/scheduled-dispatch.test.ts --reporter=dot
+pnpm exec playwright test e2e/client-session.spec.ts --grep "wire and page JavaScript" --project=chromium-desktop --project=chromium-mobile --workers=1
+```
+
+
+### T031–T032 owner and private-page baselines
+
+The six owner component cases passed after adding the panel and waiting for its own read. The independent two-share Chromium journey then verified both intended summaries on the real API. Before adding the deadline and return handling, the component suite still exposed private fields after expiry, while waiting for a history-return read, and after a delayed successful response. The resend button remained enabled during the 125-second retry interval. Both real overlapping-limit browser cases failed at the countdown step. The behind-clock held-response journey failed on the original page timing.
+
+
+### T024 and T033 local US1 sign-off
+
+The original 20 browser journeys passed on desktop and mobile Chromium, including both local signing-generation recovery controls on each target. A separate browser case passed on both projects using two fresh contexts, keyboard-only code requests, refused resends, the matching/crossed grant matrix on each link and axe scans of the verified page. The two matching reads delivered their four fields. Both crossed reads returned only verification-required. The intended browser retained its original code after the refused resend with one synthetic delivery. Revoking one link preserved the other. The suite exercised updated details on reload, offline deadlines and restoration. The storage check excluded client names, messages and raw link tokens from local storage, session storage and router history state. The project’s one-time C1 retirement exception expires with this sign-off.
+
+The US1 JSON GET performance run passed the 500 ms nearest-rank p95 threshold on every concrete route with 200 synthetic clients. The selected inventory adds the owner sharing read to foundation. The Chromium mobile project reuses the desktop API measurement. The last combined UI and browser checks use the normal entry points and isolated synthetic providers. A previously ambiguous client-email locator now names its textbox, the two-link journey waits for persisted local Forget, and a component fixture now returns the same remembered expiry and a full 30-day lifetime for the replacement grant.
+
+```text
+pnpm exec playwright test e2e/client-session.spec.ts --project=chromium-desktop --project=chromium-mobile --workers=2
+RI_GET_PROFILE=us1 pnpm exec playwright test e2e/performance.spec.ts e2e/client-session.spec.ts --grep "all JSON GETs|verified browsers disclose" --project=chromium-desktop --project=chromium-mobile --workers=2
+```
+
+### T034–T037 inquiry baseline
+
+The three inquiry suites reported 15 failures and 33 passes. The existing form rejected timeframe and conditional fields, the API returned 400 on both changed-timeframe submissions, and the mail included placeholders for blank answers. The current component did not preselect an offered type or expose child details. On desktop Chromium all four selected scenarios failed. The offered preselection remained blank. The accepted, rejected and uncertain real replies each reached the pending test, but a failed refresh did not present a form recovery action. The test-only mailbox did not report the provider attempt count. The original 001-shaped POST already returned the required 400 recovery instruction without a claim or provider call.
+
+```text
+pnpm exec vitest run packages/shared/tests/inquiry.test.ts apps/api/tests/inquiries.test.ts apps/web/tests/inquiry.test.tsx --reporter=dot
+pnpm exec playwright test e2e/inquiry.spec.ts --grep "pending inquiry survives|offered service preselection" --project=chromium-desktop
+```
+
+### T038–T041 local inquiry acceptance
+
+On November 26 the shared, API, synthetic adapter and component inquiry checks passed (55 cases). The normalizer discarded hidden answers and enforced the length and date limits on applicable fields. Two distinct timeframes reached the mailbox in the two-minute window. A blank answer followed by an omitted one produced one dispatch. A unique synthetic marker from each of the accepted, rejected and uncertain submissions was absent from D1, the resulting recovery envelope and captured error logs. The repository and retained-artifact privacy gates also passed.
+
+Desktop and mobile Chromium passed all 18 Contact and public navigation cases per project. In each pending-request case the recovery screen kept the last validated studio email. The same outcome appeared after the visitor restored the form.
+
+| Original response | Visible outcome | POSTs through recovery | Provider attempts through recovery |
+| --- | --- | ---: | ---: |
+| 202 | Provider accepted the inquiry | 1 | 1 |
+| 502 | Sending failed, with the original answers available for retry | 1 | 1 |
+| 504 | Delivery uncertain, with instructions to check receipt | 1 | 1 |
+
+For the 502 case, completing a fresh challenge and submitting explicitly brought the total to two POSTs, two provider attempts and one accepted message. The archived 001 Contact bundle at revision `bfed491b7ad99422e07d10e144a664737dfddd3a` ran on the same web origin against the current API. It kept its draft after the refusal. The new tab required a fresh selection, challenge and submit. With optional answers blank, a double click delivered once. The archived-client check passed on all five configured browser projects. US2 adds no JSON GET to the measured US1 inventory. Live mailbox arrival belongs to T071.
+
+The P1 workspace passed formatting, lint, type checks and build. The full Vitest run passed 845 tests with one skipped.
+
+### T066 local rehearsal baseline
+
+The recorded T019 rollback module is present and matches its recorded SHA-256. The Wrangler account can read the D1 and R2 inventories. Four post-0004 rehearsal cases reached the private operator worker on local D1/R2 and received 404 for fixture preparation. The new cases cover normal pending repair, already identical history, conflicting history and an incomplete rewind. These are local baseline results. No native provider rewind is recorded here.
+
+### T066 disposable Cloudflare rehearsal, November 26
+
+The new disposable Worker, D1 database and two private R2 buckets use run `20261126-1a32b1`. The Worker has public routes, previews and cron disabled. The digest-verified T019 module served the 001 checks. Migration 0004 has SHA-256 `340695da1597aa0a0e70761ecf7c0d92d33b574a1e59488b157c86bc2ee48948`. Injecting a final failing statement preserved the legacy data and journal. The clean migration preserved four client records, five photographs, two rows in each dependent fixture table and the existing indexes. The migrated database had 30 named indexes and zero foreign-key violations. Actual D1 Time Travel returned the database to the recorded populated 001 snapshot.
+
+With revision 1 of the recovered-publication fixture, the 001 R2 copy and a separate native rewind both returned an empty unversioned gallery and the approved photo in the bounded 001 feed. In both trials the withdrawn full, card and thumbnail URLs returned 404. The three approved URLs returned 200 and their expected bytes. The stored questionnaire response retained its original late submission time, a confirmed pending invitation retained its expiry, and a missing control expired. These provider checks read the invitation rows directly.
+
+After migrating again, the post-0004 native trial captured the T017 clock, active link, unexpired code and grant, accepted repair receipts and an uncertain reservation. The second client was deleted after capture. The populated records reappeared on actual rewind. Two reconciliation passes verified five surviving client revisions, all eleven publication revisions, the saved message, one redacted surviving entry at its original time, zero deleted or uncertain entries and empty access and repair tables. The fixture used a private handler with no mail dispatch. On V1, native restore and restores of both v2 and v1 R2 copies passed the three-feed publication checks and all six derivative checks. Local recovery checks also refused conflicting history and an incomplete rewind, and deduplicated an identical historical row. The configuration baseline lacked the target/run clock scope and the proxy returned 404. The V1 read baseline returned 409 for the three feeds and the derivatives. The repaired paths passed their local tests.
+
+The remote capacity fixture wrote 66,184 D1 rows, including index maintenance. Its 200 clients have 9,600 historical and 7,000 peak-week verification messages, 402 ordinary messages including the legacy controls, and 4,800 synthetic audit entries. The modeled verification peak is 1,000 sends per day in addition to ordinary business mail. The remote backup measured **6,162,705 bytes** with **63.27% headroom** against 16 MiB. Thirty such daily envelopes use 184,881,150 bytes. Each delayed cleanup day adds 6,162,705 envelope bytes while daily captures continue. An early inventory observed 620 live media bytes, 80 deletion-receipt bytes and 10,863 other non-envelope bytes. This is an observation before the outstanding delayed-cleanup exercise.
+
+The local full-population restore passed with 88,469 metered batch writes. The user selected a split across UTC days on the existing account. The last verified Free allowance is 100,000 D1 writes per UTC day. The latest Billing Read connection returned HTTP 401 and the historical scoped token expired on November 24. [Cloudflare D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/)
+
+The [GitHub Actions authorization](https://github.com/sg921216/radiant_images/actions/runs/45887302363) passed seven checks on the isolated `ops/t066-20261126` branch. The private Cloudflare alarm accepted that run and reported November 27 at 00:10 UTC. The deployed preflight read 200 clients, 17,002 emails, 4,800 audits and a 6,162,705-byte envelope. Its account-scoped Analytics SQL binding returned the same 68,439 writes as GraphQL. When the alarm fires, it checks the new day's usage, reserves 90,000 writes, and records a durable claim before the first mutation. It verifies refusal at day 28, the eligible restore and reopening, and saves the physical inventory. The result or failure is written to the private rehearsal bucket. The Windows task only copies that receipt into local evidence when available. [Capacity status, private result path and readback command](./evidence/t066-capacity-20261126.json)
+
+T066 remains open for the native-size restore result, delayed physical cleanup and remaining questionnaire handler cases, including unavailable authoritative input. T077 depends on the complete T066 rehearsal.
+
+### Additional browser and discovery checks
+
+The broader browser run passed 115 of 117 on Firefox desktop and WebKit desktop/mobile. WebKit lost the synthetic mailbox count during two timer-replay cases. Advancing directly to each explicit quota boundary preserved the original assertions and both cases then passed on all five browser projects (10 checks). The three non-Chromium projects passed every Contact case in the broader run.
+
+T042's public projection and bulk-read suites passed 13 cases. The populated V1 response projected only public image fields and three derivative URLs, showed the General hero and eligible category flags, and ordered the quotes. The same paths reflected the committed withdrawals. The existing D1 ordering controls covered the concurrent hero/gallery change.
+
+### T043 component tests and handoff
+
+The focused Home, Portfolio and service-page run executed 19 tests. Eight passed, including all three existing service galleries, image-failure recovery and the six header links in their established order. Eleven failed at visitor-facing assertions for the unpublished Home introduction and hero placement, missing category filters, missing testimonials, and absent service-area copy. These failures establish the baseline for T046–T048. The web type check, targeted ESLint and Prettier checks passed.
+
+Reproduce with `pnpm exec vitest run --project web apps/web/tests/portfolio.test.tsx apps/web/tests/publicContent.test.tsx`. T044 is the next local task. Its browser fixture and Portfolio spec are partially drafted. The full-stack browser cases and the raw HTML and hydration checks still need to be completed and run.
+
+Before US3 application changes, the P1 runtime source was saved locally as `.wrangler/recovery-rehearsal/20261126-1a32b1/p1-candidate-source.zip` (SHA-256 `a2da14be9de1e1202b601567c110b3e0465ce65a76536ff410247be6dfb92a19`, base revision `1e183a8195b0b1a132b48469e31dc824980ae1d0`). It can be overlaid on that checkout for the matched P1 candidate. The linked capacity record identifies the hosted T066 receipt and its local readback command.
+
+### T044–T045 discovery baseline, November 26
+
+The seeded API and bulk-read suites passed all 13 cases. The component suites passed eight and failed eleven at the Home hero, introduction, portfolio filters, quotes, social links and service area. On desktop Chromium both script modes returned the build-time description at the filtered Portfolio URL. Home and the three service pages still displayed the withdrawn fixture after 41 seconds of controlled elapsed time during a held refresh. The open-window quote check failed because Home did not render the approved quotation. The baseline Home artwork also remained after selecting a General hero.
+
+The eight-page alias checks found no structured business data with JavaScript on or off. Raw Home had no embedded publication to compare during the fixture swap. A withheld public read still served the static document with HTTP 200. Eleven renderer cases failed while fifteen inherited routing cases passed. Both origin and service-binding cases returned the static shell, neither cancelled stalled headers or body reads, and the private gateway returned no seeded quotation. The three pending-inquiry controls passed. The response-loss control also retained the changed address and the receipt-confirmation action through a second outage.
+
+```text
+pnpm exec vitest run apps/api/tests/public.test.ts apps/api/tests/bulk-reads.test.ts apps/web/tests/portfolio.test.tsx apps/web/tests/publicContent.test.tsx scripts/tests/web-worker.test.ts
+pnpm exec playwright test e2e/portfolio.spec.ts e2e/seo.spec.ts e2e/inquiry.spec.ts --project=chromium-desktop
+```
+
+### T046–T050 · Local discovery and publication, November 26
+
+Rebekah approved the eight titles and descriptions in [the marketing metadata](../../apps/web/app/lib/metadata.ts) and may revise them later. T070 still tracks the other content, permissions and Pixieset checks. The build validates the defaults against the eight prerenders and reserves space for both request-specific hashes within the 2,000-character CSP header line.
+
+The discovery browser run passed 125 of 125 cases with zero retries across Chromium desktop and mobile, Firefox desktop, and WebKit desktop and mobile. Each project checked all eight document aliases with JavaScript enabled and disabled, one redirect preserving the query, current copy after an edit, one matching JSON-LD block, canonical URLs and private sitemap exclusion. Hydrated pages reported zero CSP violations or page errors. Portfolio retained its selected category and photo order in both modes. The 60-photo gallery passed at 320, 768 and 1,280 CSS pixels. Home hero selection, clearing and fallback and the independent branding Home also passed their component checks. US3 uses the existing public bootstrap GET.
+
+Each open-tab portrait case warmed the publication, held an old reply, committed a withdrawal and inspected the original page with a controlled browser clock. The table gives the **largest observed upper bound in milliseconds across the five projects**, measured from just before the fixture commit. The test advanced 41 seconds before checking the screen. The released late reply never restored a withdrawn photo. A fresh healthy read restored the approved control.
+
+| Original page and placement | Stalled refresh (ms) | Suspended tab on return (ms) |
+| --- | ---: | ---: |
+| Home, ordinary portrait | 41,011 | 41,066 |
+| Maternity | 41,016 | 41,051 |
+| Newborn | 41,018 | 41,050 |
+| Family | 41,011 | 41,096 |
+| Home, former hero after clearing | 41,004 | 41,066 |
+
+Separate Home, Portfolio and Contact windows verified quotation and portrait removal, rejected late replies and retained the inquiry draft after recovery. All five projects passed the pending-send cases for 202 acceptance, definite 502 rejection and uncertain 504. Each kept one original POST and provider attempt through the outage. Only the visitor's explicit retry after the 502 added a send.
+
+The local Worker tests exercised a configured API origin and a private candidate API binding. Each performed one credential-free public read. Invalid publications produced a recovery document. Across all eight routes, stalled headers and stalled bodies were cancelled at 2,000 ms on the controlled clock. By 2,500 ms GET supplied a keyboard-accessible retry and studio address, HEAD supplied an empty body, and both returned 503 with no-store and a two-second retry interval. The next healthy request returned 200. The local private gateway also served the updated script-free Home after quotation removal, and the generated rehearsal web Worker rendered a seeded Home from its paired API binding.
+
+T050's private deployment still requires T066 and T077. Its artifact digests, runtime version IDs, gateway observations and ten provider CPU samples remain outstanding.

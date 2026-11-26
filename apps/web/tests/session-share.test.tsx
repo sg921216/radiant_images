@@ -107,7 +107,9 @@ function panel(overrides: Partial<typeof initial> = {}, fault?: 'lost' | 'count'
   return { writes, copy, reads: () => reads };
 }
 async function loaded() {
-  await waitFor(() => expect(Boolean(screen.queryByLabelText('Client notes'))).toBe(true));
+  await waitFor(() =>
+    expect(Boolean(screen.queryByLabelText('Session message for client'))).toBe(true),
+  );
 }
 function required<T>(node: T | null): T {
   if (!node) throw new Error('Expected an accessible owner sharing control');

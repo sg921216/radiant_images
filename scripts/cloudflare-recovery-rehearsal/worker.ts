@@ -1,4 +1,7 @@
 import { oldSchemaRecovery } from '../../apps/api/rehearsal/old-schema';
+import { v1Bookmark } from '../../apps/api/rehearsal/v1-bookmark';
+import { recoveryCopy } from '../../apps/api/rehearsal/copy';
+import { capacityFixture } from './capacity';
 import type { Env } from '../../apps/api/src/env';
 import type { Runtime } from '../../apps/api/src/services/runtime';
 import { localSeedRows } from '../../apps/api/src/db/seedData';
@@ -472,11 +475,43 @@ async function execute(action: string, env: Env) {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const action = new URL(request.url).pathname.slice(1);
+    if (action === 'capacity') {
+      try {
+        return await capacityFixture(request, env);
+      } catch {
+        return Response.json({ ok: false, issue: 'capacity_fixture_failed' }, { status: 500 });
+      }
+    }
+    if (action === 'recovery-copy') {
+      try {
+        return await recoveryCopy(request, env);
+      } catch {
+        return Response.json({ ok: false, issue: 'copy_operation_failed' }, { status: 500 });
+      }
+    }
+    if (action === 'v1-bookmark') {
+      try {
+        return await v1Bookmark(request, env);
+      } catch {
+        return Response.json(
+          { ok: false, issue: 'bookmark_fixture_not_verified' },
+          { status: 500 },
+        );
+      }
+    }
     if (
       action === 'old-schema' ||
       (request.method === 'GET' && (action.startsWith('public/') || action.startsWith('images/')))
     ) {
       try {
+        if (request.method === 'GET' && (await databaseVersion(env.DB)) === 2) {
+          if (
+            !['public/bootstrap', 'public/001/bootstrap', 'public/v1/bootstrap'].includes(action) &&
+            !/^images\/[0-9A-HJKMNP-TV-Z]{26}\/(full|card|thumb)$/.test(action)
+          )
+            return new Response(null, { status: 404 });
+          return await createApp(runtime(new Date())).fetch(request, env);
+        }
         return await oldSchemaRecovery(request, env);
       } catch {
         return Response.json({ ok: false, issue: 'old_schema_recovery_failed' }, { status: 500 });

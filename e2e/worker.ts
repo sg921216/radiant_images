@@ -3,6 +3,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { createApp } from '../apps/api/src';
 import type { Env } from '../apps/api/src/env';
 import { resetSynthetic } from './adapter';
+import { changeDiscovery } from './discovery-data';
 import { assertLocalTarget } from '../scripts/local-target';
 import { sha256 } from '../apps/api/src/services/crypto';
 import { InvalidImage, type VerifiedImages } from '../apps/api/src/services/imageProvider';
@@ -28,6 +29,7 @@ export function createSyntheticHarness(
     now = next;
   }
   let sent: string[] = [];
+  let attempts = 0;
   let providerDelay = 0;
   let sharingEnabled: boolean | undefined;
   const trialDigest = 'a'.repeat(64);
@@ -87,6 +89,7 @@ export function createSyntheticHarness(
             ],
           });
         if (url.endsWith('/messages/send')) {
+          attempts++;
           if (mode === 'rejected') return new Response('', { status: 403 });
           sent.push(String(init?.body));
           if (mode === 'lost') throw new Error('synthetic response loss');
@@ -112,12 +115,15 @@ export function createSyntheticHarness(
         assertLocalTarget(url.href);
         if (request.headers.get('X-Synthetic-Test') !== 'local-only')
           return new Response('', { status: 403 });
+        if (url.pathname === '/__test/discovery' && request.method === 'POST')
+          return changeDiscovery(env, await request.json());
         if (url.pathname === '/__test/reset' && request.method === 'POST') {
           await resetSynthetic(env);
           mode = 'accepted';
           providerDelay = 0;
           sharingEnabled = undefined;
           sent = [];
+          attempts = 0;
           await setClock(initialClock);
           return Response.json({ ok: true });
         }
@@ -226,7 +232,7 @@ export function createSyntheticHarness(
           );
         if (url.pathname === '/__test/messages' && request.method === 'GET')
           return Response.json(
-            { count: sent.length, messages: sent },
+            { count: sent.length, messages: sent, attempts },
             { headers: { 'Cache-Control': 'no-store' } },
           );
         return new Response('', { status: 404 });

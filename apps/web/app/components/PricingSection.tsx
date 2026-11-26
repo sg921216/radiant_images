@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { formatPrice, packagesFor, titleCase } from '../lib/pricing';
 import { BookNow } from './BookNow';
-import '../styles/print.css';
 function Packages({ revision, type }: { revision: PricingRevision; type: ShootType }) {
   return (
     <div className="pricing-packages">
@@ -44,6 +43,7 @@ export function PricingSection({ revision, type }: { revision: PricingRevision; 
     setWorking(true);
     setError('');
     try {
+      if (import.meta.env.SSR && typeof window === 'undefined') return;
       const { createPricingPdf } = await import('../lib/PricingPdf');
       const blob = await createPricingPdf(snapshot);
       const url = URL.createObjectURL(blob);

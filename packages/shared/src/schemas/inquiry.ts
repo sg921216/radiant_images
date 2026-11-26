@@ -88,14 +88,33 @@ export const inquirySchema = (config: PublicConfig, now: Date) =>
     .strictObject({ ...inquiryFields(config, now), shootType: shootTypeSchema })
     .superRefine(checkContact)
     .transform(omitBlank);
+export function inquiryApplicability(
+  serviceKey: string | null | undefined,
+  participating: boolean,
+) {
+  return {
+    due: serviceKey === 'maternity' || serviceKey === 'newborn',
+    children: serviceKey === 'family' || participating,
+  };
+}
 export const v1InquirySchema = (
   config: PublicConfig,
   now: Date,
-  categories: readonly Pick<Category, 'id' | 'offerForInquiries'>[],
-) =>
-  z
+  categories: readonly (Pick<Category, 'id' | 'offerForInquiries'> & {
+    serviceKey?: string | null;
+  })[],
+) => {
+  const { max } = inquiryDateBounds(config.timezone, now);
+  const text = optional(z.string().trim().max(2000));
+  const normalized = z
     .strictObject({
       ...inquiryFields(config, now),
+      dueDate: optional(
+        z.iso.date().refine((day) => day <= max, 'Choose a due date on or before ' + max + '.'),
+      ),
+      preferredTimeframe: text,
+      childrenParticipating: z.boolean().optional(),
+      childrenDetails: text,
       sessionTypeId: idSchema.refine(
         (id) => categories.some((category) => category.id === id && category.offerForInquiries),
         'Choose a currently offered session type.',
@@ -103,4 +122,14 @@ export const v1InquirySchema = (
     })
     .superRefine(checkContact)
     .transform(omitBlank);
+  return z.preprocess((input) => {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
+    const fields = { ...input } as Record<string, unknown>;
+    const type = categories.find((c) => c.id === fields.sessionTypeId && c.offerForInquiries);
+    const visible = inquiryApplicability(type?.serviceKey, fields.childrenParticipating === true);
+    if (!visible.due) delete fields.dueDate;
+    if (!visible.children) delete fields.childrenDetails;
+    return fields;
+  }, normalized);
+};
 export type Inquiry = z.output<ReturnType<typeof inquirySchema>>;

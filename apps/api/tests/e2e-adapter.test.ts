@@ -93,13 +93,44 @@ test('only the local harness exposes the synthetic mailbox and clock', async () 
   ])
     expect((await productionApp().fetch(req, local)).status).toBe(404);
   expect((await harness.fetch(probe('control', true, { now: instant }), local)).status).toBe(200);
-  expect((await harness.fetch(probe('messages', true), local)).status).toBe(200);
+  const mailbox = await harness.fetch(probe('messages', true), local);
+  expect(mailbox.status).toBe(200);
+  expect(await mailbox.json()).toMatchObject({ attempts: 0, count: 0 });
   const observed = await harness.fetch(probe('clock', true), local);
   expect(observed.status).toBe(200);
   expect(await observed.json()).toMatchObject({ now: instant });
   expect(await (await restart().fetch(probe('clock', true), local)).json()).toMatchObject({
     now: instant,
   });
+});
+
+test('the local discovery fixture publishes and withdraws real category photographs', async () => {
+  const harness = createSyntheticHarness();
+  const local = {
+    ...env,
+    WEB_ORIGIN: 'http://127.0.0.1:5173',
+    API_ORIGIN: 'http://127.0.0.1:8787',
+  };
+  await resetSynthetic(local);
+  const change = (action: string) =>
+    harness.fetch(
+      new Request(local.API_ORIGIN + '/__test/discovery', {
+        method: 'POST',
+        headers: { 'X-Synthetic-Test': 'local-only', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, surface: 'family' }),
+      }),
+      local,
+    );
+  expect((await change('seed')).status).toBe(200);
+  const read = () =>
+    harness
+      .fetch(new Request(local.API_ORIGIN + '/public/v1/bootstrap'), local)
+      .then((r) => r.json<{ gallery: { altText: string }[] }>());
+  expect((await read()).gallery.some((p) => p.altText === 'Family featured fixture')).toBe(true);
+  expect((await change('withdraw')).status).toBe(200);
+  const after = await read();
+  expect(after.gallery.some((p) => p.altText === 'Family featured fixture')).toBe(false);
+  expect(after.gallery.some((p) => p.altText === 'Family control fixture')).toBe(true);
 });
 
 test('a private link introduced during expansion never reaches the mailbox or sent history', async () => {

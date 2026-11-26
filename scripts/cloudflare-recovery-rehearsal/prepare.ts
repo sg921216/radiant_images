@@ -1,11 +1,13 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { recoveryConfig } from './config';
+import { recoveryConfig, recoveryDirectory } from './config';
 
 const [suffix, databaseId, accountId] = process.argv.slice(2);
 if (!suffix || !databaseId || !accountId || !/^[a-f0-9]{32}$/.test(accountId))
   throw new Error('Pass the new rehearsal suffix, D1 id and account id.');
-const directory = '.wrangler/recovery-rehearsal';
+const directory = recoveryDirectory(process.env.RI_RECOVERY_RUN);
+if (process.env.RI_RECOVERY_RUN && process.env.RI_RECOVERY_RUN !== suffix)
+  throw new Error('Recovery run must match the target.');
 if (existsSync(`${directory}/manifest.json`))
   throw new Error('Inspect the existing rehearsal first.');
 const config = { ...recoveryConfig(suffix, databaseId), account_id: accountId };
@@ -31,4 +33,4 @@ write('proxy.jsonc', {
   r2_buckets: config.r2_buckets.map((bucket) => ({ ...bucket, remote: true })),
   observability: { enabled: false },
 });
-console.log('Prepared isolated recovery configs in ignored .wrangler/recovery-rehearsal.');
+console.log('Prepared isolated recovery configs in ' + directory + '.');

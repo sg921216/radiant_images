@@ -1,12 +1,14 @@
 import {
   v1InquirySchema,
   inquiryDateBounds,
+  inquiryApplicability,
   type Category,
   type PublicConfig,
 } from '@radiant/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Turnstile } from '@marsidev/react-turnstile';
 import { apiRequest, APIError } from '../../lib/api';
+import { useHydrated } from '../../lib/useHydrated';
 const initial = {
   firstName: '',
   lastName: '',
@@ -16,6 +18,9 @@ const initial = {
   postalCode: '',
   sessionTypeId: '',
   preferredDay: '',
+  dueDate: '',
+  preferredTimeframe: '',
+  childrenDetails: '',
   specialRequests: '',
   sessionLengthHours: '',
   numberOfPeople: '',
@@ -33,6 +38,9 @@ const labels: Record<Field, string> = {
   postalCode: 'Postal code',
   sessionTypeId: 'Session type',
   preferredDay: 'Preferred day',
+  dueDate: 'Due date',
+  preferredTimeframe: 'Preferred timeframe',
+  childrenDetails: 'Children’s first names and ages',
   specialRequests: 'Special requests',
   sessionLengthHours: 'Session length (hours)',
   numberOfPeople: 'Number of people',
@@ -44,12 +52,31 @@ export function InquiryForm({
   config,
   categories,
   refresh,
+  unavailable = false,
+  initialSessionType,
 }: {
   config: PublicConfig;
   categories: Category[];
   refresh: () => Promise<void>;
+  unavailable?: boolean;
+  initialSessionType?: string | null;
 }) {
-  const [draft, setDraft] = useState(initial);
+  const hydrated = useHydrated();
+  const [draft, setDraft] = useState(() => {
+    const id =
+      initialSessionType !== undefined
+        ? initialSessionType
+        : typeof window === 'undefined'
+          ? null
+          : new URL(window.location.href).searchParams.get('sessionTypeId');
+    return {
+      ...initial,
+      sessionTypeId: categories.some((c) => c.offerForInquiries && c.id === id) ? id! : '',
+    };
+  });
+  const [childrenParticipating, setChildrenParticipating] = useState(false);
+  const selected = categories.find((c) => c.id === draft.sessionTypeId && c.offerForInquiries);
+  const visible = inquiryApplicability(selected?.serviceKey, childrenParticipating);
   const [token, setToken] = useState('');
   const [captchaKey, setCaptchaKey] = useState(0);
   const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'uncertain' | 'confirmed'>(
@@ -73,9 +100,12 @@ export function InquiryForm({
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy.current || state !== 'idle') return;
+    if (busy.current || state !== 'idle' || unavailable) return;
     const input = {
       ...draft,
+      ...(childrenParticipating && selected?.serviceKey !== 'family'
+        ? { childrenParticipating: true }
+        : {}),
       sessionLengthHours: draft.sessionLengthHours === '' ? '' : Number(draft.sessionLengthHours),
       numberOfPeople: draft.numberOfPeople === '' ? '' : Number(draft.numberOfPeople),
       turnstileToken: token,
@@ -205,7 +235,10 @@ export function InquiryForm({
           )}
         </div>
       )}
-      <fieldset disabled={locked}>
+      <noscript>
+        Enable JavaScript to submit the inquiry form, or use the studio email above.
+      </noscript>
+      <fieldset disabled={!hydrated || locked || unavailable} hidden={unavailable}>
         <legend>Your details</legend>
         <div className="form-grid">
           {field('firstName', { required: true, autoComplete: 'given-name' })}
@@ -221,7 +254,7 @@ export function InquiryForm({
           {field('postalCode', { autoComplete: 'postal-code' })}
         </div>
       </fieldset>
-      <fieldset disabled={locked}>
+      <fieldset disabled={locked || unavailable} hidden={unavailable}>
         <legend>Your session</legend>
         <div className="form-grid">
           {field('sessionTypeId', {
@@ -234,6 +267,24 @@ export function InquiryForm({
             max: bounds.max,
             help: `Optional · Dates use ${config.timezone}. This is a preference, not a reservation.`,
           })}
+          {field('preferredTimeframe', { multiline: true })}
+          {visible.due &&
+            field('dueDate', {
+              type: 'date',
+              max: bounds.max,
+              help: 'Optional, including a past due date.',
+            })}
+          {selected && selected.serviceKey !== 'family' && (
+            <label>
+              <input
+                type="checkbox"
+                checked={childrenParticipating}
+                onChange={(e) => setChildrenParticipating(e.target.checked)}
+              />
+              Children are participating
+            </label>
+          )}
+          {visible.children && field('childrenDetails', { multiline: true })}
           {field('sessionLengthHours', { type: 'number', min: 1, max: 4 })}
           {field('numberOfPeople', { type: 'number', min: 1, max: 12 })}
           {field('shootLocation', { choices: config.shootLocations })}
@@ -242,11 +293,11 @@ export function InquiryForm({
           {field('message', { multiline: true })}
         </div>
       </fieldset>
-      {state === 'idle' && (
+      {state === 'idle' && !unavailable && (
         <div id="turnstileToken" className="field">
           <Turnstile
             key={captchaKey}
-            siteKey={import.meta.env.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA'}
+            siteKey={import.meta.env?.VITE_TURNSTILE_SITE_KEY || '1x00000000000000000000AA'}
             options={{ action: 'inquiry', theme: 'light' }}
             onSuccess={(value) => {
               setToken(value);
@@ -262,7 +313,7 @@ export function InquiryForm({
           {errors.turnstileToken && <p className="error">{errors.turnstileToken}</p>}
         </div>
       )}
-      <button type="submit" disabled={locked || !token}>
+      <button type="submit" hidden={unavailable} disabled={locked || !token || unavailable}>
         {state === 'sending' ? 'Sending…' : 'Send inquiry'}
       </button>
       {state === 'sending' && (

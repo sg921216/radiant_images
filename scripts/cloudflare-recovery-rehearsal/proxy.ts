@@ -4,12 +4,53 @@ export default {
   async fetch(request: Request, env: ProxyEnv) {
     const url = new URL(request.url);
     if (
-      (request.method === 'POST' && url.pathname === '/old-schema') ||
+      (request.method === 'POST' &&
+        ['/old-schema', '/v1-bookmark', '/recovery-copy', '/capacity'].includes(url.pathname)) ||
       (request.method === 'GET' &&
         (url.pathname.startsWith('/public/') || url.pathname.startsWith('/images/')))
     )
       return env.TARGET.fetch(request);
     if (request.method === 'GET') {
+      if (url.pathname === '/footprint') {
+        const sizes = {
+          objects: 0,
+          bytes: 0,
+          liveMedia: 0,
+          envelopes: 0,
+          privateMedia: 0,
+          manifests: 0,
+          receipts: 0,
+          other: 0,
+        };
+        for (const name of ['MEDIA', 'RECOVERY'] as const) {
+          let cursor: string | undefined;
+          const seen = new Set<string>();
+          do {
+            const page = await env[name].list({ limit: 1000, ...(cursor ? { cursor } : {}) });
+            for (const object of page.objects) {
+              if (seen.has(object.key)) continue;
+              seen.add(object.key);
+              const key = object.key;
+              let group:
+                'liveMedia' | 'envelopes' | 'privateMedia' | 'manifests' | 'receipts' | 'other' =
+                'other';
+              if (name === 'MEDIA') group = 'liveMedia';
+              else if (key.startsWith('backups/')) group = 'envelopes';
+              else if (key.startsWith('media-recovery/'))
+                group = key.endsWith('/manifest.json') ? 'manifests' : 'privateMedia';
+              else if (key.startsWith('client-deletions/')) group = 'receipts';
+              sizes.objects++;
+              sizes.bytes += object.size;
+              sizes[group] += object.size;
+            }
+            const next = page.truncated ? page.cursor : undefined;
+            if (page.truncated && (!next || next === cursor))
+              throw new Error('Incomplete private inventory.');
+            cursor = next;
+          } while (cursor);
+        }
+        return Response.json(sizes);
+      }
       if (
         [
           '/objects/operations/maintenance.json',

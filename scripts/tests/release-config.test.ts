@@ -117,6 +117,11 @@ test('prepared deployment config keeps owner allowlist and Google credentials in
       },
     );
     const web = JSON.parse(readFileSync(join(directory, '.wrangler/release-web.jsonc'), 'utf8'));
+    expect(web.vars).toMatchObject({
+      API_ORIGIN: 'https://api.release-fixture.dev',
+      WEB_ORIGIN: 'https://web.release-fixture.dev',
+      PUBLIC_CONTACT_EMAIL: 'hello@release-fixture.dev',
+    });
     checkWorkerRoutes(web.assets.run_worker_first);
   } finally {
     rmSync(directory, { recursive: true, force: true });

@@ -562,7 +562,7 @@ test('health signal reports only bounded status and failure counts without conta
   expect(result).toEqual({
     at: now.toISOString(),
     gmail: 'verified',
-    failures: { inquiry: 1, auth: 0, image: 0 },
+    failures: { inquiry: 1, auth: 0, image: 0, sharing: 0, verification: 0, delivery: 0 },
   });
   expect(endpoints.every((url) => !url.includes('messages/send'))).toBe(true);
   expect(JSON.stringify(result).includes('@')).toBe(false);

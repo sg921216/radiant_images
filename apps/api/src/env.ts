@@ -7,3 +7,6 @@ export interface Variables {
   owner: { id: string; email: string; expiresAt: string };
 }
 export type AppEnv = { Bindings: Env; Variables: Variables };
+export function sessionSharingEnabled(env: Env) {
+  return env.SESSION_SHARING_ENABLED === 'true';
+}

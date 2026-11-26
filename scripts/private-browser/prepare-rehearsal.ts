@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { unstable_readConfig } from 'wrangler';
 import { scopeKey, fixtureAddress, type Scope } from './rehearsal-state';
+import { workerFirstPaths } from '../../apps/web/app/lib/marketingPaths';
 
 export function rehearsalConfigs(
   scope: Scope,
@@ -73,7 +74,20 @@ export function rehearsalConfigs(
       { binding: 'REHEARSAL_FIXTURES', service: mailbox.name, entrypoint: 'FixtureRunner' },
     ],
   };
-  return { api, mailbox, tester };
+  const web = {
+    ...closed,
+    name: prefix + '-web',
+    main: resolve('apps/web/worker.ts'),
+    vars: { WEB_ORIGIN: webOrigin, API_ORIGIN: apiOrigin },
+    assets: {
+      directory: resolve('apps/web/build/client'),
+      binding: 'ASSETS',
+      html_handling: 'drop-trailing-slash',
+      run_worker_first: workerFirstPaths,
+    },
+    services: [{ binding: 'API', service: api.name }],
+  };
+  return { api, mailbox, tester, web };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const [target, run, id, addresses, web, api] = process.argv.slice(2);

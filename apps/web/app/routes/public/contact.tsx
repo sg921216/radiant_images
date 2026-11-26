@@ -1,11 +1,15 @@
 import { usePublicContent } from '../../lib/publicContent';
 import { InquiryForm } from '../../components/forms/InquiryForm';
+import { useLocation } from 'react-router';
+import { studioEmail } from '../../lib/metadata';
 export default function Contact() {
-  const { data, error, refresh } = usePublicContent();
+  const { data, error, refresh, lastEmail } = usePublicContent();
+  const { search } = useLocation();
   const email =
     data?.config.publicContactEmail ||
-    import.meta.env.VITE_PUBLIC_CONTACT_EMAIL ||
-    'hello@example.invalid';
+    lastEmail ||
+    import.meta.env?.VITE_PUBLIC_CONTACT_EMAIL ||
+    studioEmail;
   return (
     <>
       <section className="contact-intro">
@@ -21,8 +25,29 @@ export default function Contact() {
         </p>
       </section>
       <div className="contact-form">
-        {data ? (
-          <InquiryForm config={data.config} categories={data.categories} refresh={refresh} />
+        {data || lastEmail ? (
+          <>
+            {error && (
+              <div className="status-panel">
+                <p role="status">{error}</p>
+                <button onClick={() => void refresh()}>Load the form again</button>
+              </div>
+            )}
+            <InquiryForm
+              config={
+                data?.config ?? {
+                  publicContactEmail: email,
+                  timezone: 'America/New_York',
+                  shootLocations: [],
+                  referralSources: [],
+                }
+              }
+              categories={data?.categories ?? []}
+              initialSessionType={new URLSearchParams(search).get('sessionTypeId')}
+              refresh={refresh}
+              unavailable={Boolean(error)}
+            />
+          </>
         ) : (
           <div className="status-panel">
             <p role="status">{error || 'Loading the inquiry form…'}</p>

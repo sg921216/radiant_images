@@ -21,6 +21,7 @@ export function ServicePage({ type }: { type: ShootType }) {
         <p className="eyebrow">The {type} collection</p>
         <h1>{title} photography</h1>
         <SafeMarkdown>{page?.introMd || descriptions[type]}</SafeMarkdown>
+        {type !== 'maternity' && data && <p>{data.home.serviceArea}</p>}
         <BookNow />
       </section>
       <section aria-label={`${title} portfolio`}>

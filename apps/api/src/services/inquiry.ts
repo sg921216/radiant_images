@@ -20,12 +20,14 @@ export async function submitInquiry(env: Env, runtime: Runtime, input: unknown, 
   const value = validate(v1InquirySchema(config, now, categories), input);
   const sessionType = categories.find((category) => category.id === value.sessionTypeId)!.name;
   await verifyCaptcha(env, runtime, value.turnstileToken);
+  const { turnstileToken: _challenge, ...answers } = value;
   const hash = await hmac(
     env.RATE_LIMIT_KEY,
-    JSON.stringify([
-      value.email.toLowerCase(),
-      (value.message ?? '').replace(/\s+/g, ' ').trim().toLowerCase(),
-    ]),
+    JSON.stringify({
+      ...answers,
+      email: value.email.toLowerCase(),
+      message: (value.message ?? '').replace(/\s+/g, ' ').toLowerCase(),
+    }),
   );
   const expiresAt = new Date(now.getTime() + 120000).toISOString();
   const claim = await env.DB.prepare(
@@ -48,6 +50,10 @@ export async function submitInquiry(env: Env, runtime: Runtime, input: unknown, 
     postalCode: 'Postal code',
     sessionType: 'Session type',
     preferredDay: 'Preferred day',
+    dueDate: 'Due date',
+    preferredTimeframe: 'Preferred timeframe',
+    childrenParticipating: 'Children participating',
+    childrenDetails: 'Children’s details',
     specialRequests: 'Special requests',
     sessionLengthHours: 'Session length (hours)',
     numberOfPeople: 'Number of people',
@@ -57,7 +63,8 @@ export async function submitInquiry(env: Env, runtime: Runtime, input: unknown, 
   };
   const fields = { ...value, sessionType };
   const body = Object.entries(labels)
-    .map(([key, label]) => `${label}: ${fields[key as keyof typeof fields] ?? 'Not provided'}`)
+    .filter(([key]) => fields[key as keyof typeof fields] !== undefined)
+    .map(([key, label]) => `${label}: ${fields[key as keyof typeof fields]}`)
     .join('\n');
   const outcome = await sendEmail(env, runtime, {
     from: config.senderAddress,

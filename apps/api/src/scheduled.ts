@@ -14,6 +14,20 @@ async function repairHistory(env: Env) {
 export async function maintain(env: Env, runtime: Runtime, repair = true): Promise<void> {
   if (await restoreStatus(env)) throw new Error('restore_in_progress');
   const now = runtime.now();
+  if ((await databaseVersion(env.DB)) === 2) {
+    const at = await (runtime.proofTime?.() ?? now);
+    await env.DB.batch([
+      ...['client_session_codes', 'client_session_grants'].map((table) =>
+        env.DB.prepare('DELETE FROM ' + table + ' WHERE expires_at<=?').bind(at.toISOString()),
+      ),
+      env.DB.prepare(
+        'DELETE FROM verification_history_receipts WHERE accepted_at IS NULL AND reserved_at<=?',
+      ).bind(new Date(at.getTime() - 86400000).toISOString()),
+      env.DB.prepare(
+        "DELETE FROM rate_limit_windows WHERE group_name LIKE 'session.%' AND expires_at<=?",
+      ).bind(Math.floor(at.getTime() / 1000)),
+    ]);
+  }
   await env.DB.batch([
     env.DB.prepare('DELETE FROM sessions WHERE absolute_expires_at<=? OR last_seen_at<=?').bind(
       now.toISOString(),
@@ -22,9 +36,9 @@ export async function maintain(env: Env, runtime: Runtime, repair = true): Promi
     ...['oauth_states', 'exchange_codes', 'inquiry_dedupe'].map((table) =>
       env.DB.prepare(`DELETE FROM ${table} WHERE expires_at<=?`).bind(now.toISOString()),
     ),
-    env.DB.prepare('DELETE FROM rate_limit_windows WHERE expires_at<=?').bind(
-      Math.floor(now.getTime() / 1000),
-    ),
+    env.DB.prepare(
+      "DELETE FROM rate_limit_windows WHERE group_name NOT LIKE 'session.%' AND expires_at<=?",
+    ).bind(Math.floor(now.getTime() / 1000)),
   ]);
   await reconcileDeletions(env);
   if (repair) await repairHistory(env);
@@ -51,7 +65,14 @@ export async function healthSignal(env: Env, runtime: Runtime) {
       .bind(new Date(runtime.now().getTime() - 86400000).toISOString())
       .all<{ action: string; count: number }>()
   ).results;
-  const counts: Record<string, number> = { inquiry: 0, auth: 0, image: 0 };
+  const counts: Record<string, number> = {
+    inquiry: 0,
+    auth: 0,
+    image: 0,
+    sharing: 0,
+    verification: 0,
+    delivery: 0,
+  };
   for (const row of failures) {
     const group = row.action.startsWith('inquiry.')
       ? 'inquiry'
@@ -59,7 +80,9 @@ export async function healthSignal(env: Env, runtime: Runtime) {
         ? 'auth'
         : row.action.startsWith('gallery.')
           ? 'image'
-          : null;
+          : ['sharing', 'verification', 'delivery'].find((prefix) =>
+              row.action.startsWith(prefix + '.'),
+            );
     if (group) counts[group] = (counts[group] ?? 0) + row.count;
   }
   const value = { at: runtime.now().toISOString(), gmail, failures: counts };

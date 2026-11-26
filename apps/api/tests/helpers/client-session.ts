@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers';
 import { expect } from 'vitest';
 import type { EmailMessage, EmailOutcome } from '../../src/services/email';
 import { sharingFixture } from './session-sharing';
+import type { Runtime } from '../../src/services/runtime';
 
 export const minute = 60_000;
 export const day = 24 * 60 * minute;
@@ -17,14 +18,18 @@ export async function clientSessionFixture(
 ) {
   let at = start;
   const mail: EmailMessage[] = [];
-  const owner = await sharingFixture({
+  const runtime: Runtime = {
+    fetch: async () => {
+      throw new Error('Unexpected external request');
+    },
     now: () => new Date(Date.parse('2026-11-13T12:00:00.000Z') + at - start),
     proofTime: async () => new Date(at),
     deliverEmail: async (message) => {
       mail.push(message);
       return delivery ? delivery(message) : { kind: 'accepted', providerId: crypto.randomUUID() };
     },
-  });
+  };
+  const owner = await sharingFixture(runtime);
   const advanceTo = (elapsed: number) => {
     at = start + elapsed;
   };
@@ -83,7 +88,7 @@ export async function clientSessionFixture(
     ).toBe(true);
     return value;
   }
-  return { owner, advanceTo, call, open, proof, issue, redeem, mail, lastCode };
+  return { owner, runtime, advanceTo, call, open, proof, issue, redeem, mail, lastCode };
 }
 export type ClientSessionFixture = Awaited<ReturnType<typeof clientSessionFixture>>;
 export async function needsVerification(response: Response) {

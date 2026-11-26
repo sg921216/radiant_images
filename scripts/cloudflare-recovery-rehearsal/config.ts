@@ -1,5 +1,11 @@
 import { resolve } from 'node:path';
 
+export function recoveryDirectory(run?: string) {
+  if (!run) return '.wrangler/recovery-rehearsal';
+  if (!/^\d{8}-[a-f0-9]{6}$/.test(run)) throw new Error('Invalid isolated recovery run.');
+  return '.wrangler/recovery-rehearsal/' + run;
+}
+
 export function recoveryConfig(suffix: string, databaseId: string) {
   if (
     !/^\d{8}-[a-f0-9]{6}$/.test(suffix) ||
@@ -22,6 +28,8 @@ export function recoveryConfig(suffix: string, databaseId: string) {
       { tag: 'scheduled-operations-v1', new_sqlite_classes: ['RehearsalScheduledOperations'] },
     ],
     vars: {
+      REHEARSAL_TARGET: 'disposable-recovery',
+      REHEARSAL_RUN: suffix,
       WEB_ORIGIN: 'https://web.rehearsal.invalid',
       API_ORIGIN: 'https://api.rehearsal.invalid',
     },

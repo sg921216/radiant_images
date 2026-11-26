@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { createTestHarness } from 'wrangler';
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -10,6 +10,20 @@ import { ownerHeaders } from '../../apps/api/tests/helpers/owner';
 import { SERVICE_CATEGORY_IDS } from '../../packages/shared/src';
 import { rehearsalConfigs } from '../private-browser/prepare-rehearsal';
 import { scopeKey } from '../private-browser/rehearsal-state';
+
+test('the private candidate web build reads its paired API through a private binding', () => {
+  const env = rehearsalConfigs(
+    { target: 'private-candidate', run: 'discovery' },
+    crypto.randomUUID(),
+    ['fixture@example.invalid'],
+    'https://web.example.invalid',
+    'https://api.example.invalid',
+  );
+  expect(env).toHaveProperty('web.services', [{ binding: 'API', service: env.api.name }]);
+  expect(env).toHaveProperty('web.workers_dev', false);
+  expect(env).toHaveProperty('web.preview_urls', false);
+  expect(env).toHaveProperty('web.routes', []);
+});
 
 test('the rehearsal API delivers once through its private binding and only the runner sets the proof clock', async () => {
   const scope = { target: 'private-candidate', run: 'binding-test' };
@@ -24,6 +38,17 @@ test('the rehearsal API delivers once through its private binding and only the r
   );
   const parent = await realpath(tmpdir());
   const directory = await mkdtemp(join(parent, 'ri-binding-test-'));
+  const assets = join(directory, 'assets');
+  await mkdir(assets);
+  await writeFile(
+    join(assets, 'index.html'),
+    '<html><head><title>Studio</title><meta name="description" content=""><link rel="canonical" href="/"><script type="application/ld+json">{}</script><script id="studio-publication" type="application/json">null</script></head><body><header></header><main></main><footer></footer></body></html>',
+  );
+  await writeFile(
+    join(assets, '_headers'),
+    "/*\n  Content-Security-Policy: default-src 'self'; script-src 'self'\n",
+  );
+  configs.web.assets.directory = assets;
   const workers = [];
   const unbound = { ...configs.api, name: 'ri-unbound-api', services: [] };
   for (const [key, config] of Object.entries({ ...configs, unbound })) {
@@ -75,6 +100,12 @@ test('the rehearsal API delivers once through its private binding and only the r
     });
     await api.applyD1Migrations('DB');
     await seedLocalDatabase(env.DB, true);
+    await env.DB.prepare('UPDATE site_content SET home_intro_md=? WHERE id=1')
+      .bind('Private candidate studio publication.')
+      .run();
+    const document = await server.getWorker(configs.web.name).fetch('/');
+    expect(document.status).toBe(200);
+    expect(await document.text()).toContain('<p>Private candidate studio publication.</p>');
     const headers = await ownerHeaders(env, new Date());
     const created = await api.fetch('/admin/clients', {
       method: 'POST',

@@ -3,6 +3,7 @@ import { apiOrigin, gateway, webOrigin } from '../private-browser/gateway';
 import webGateway from '../private-browser/web';
 import webWorker from '../../apps/web/worker';
 import { marketingPaths, documentAliases } from '../../e2e/marketing-routes';
+import { discovery } from '../../apps/web/tests/helpers/discovery';
 import type { EmailMessage } from '../../apps/api/src/services/email';
 import type { ClockStore } from '../private-browser/rehearsal-state';
 
@@ -227,12 +228,16 @@ test.each(['GET', 'HEAD'])(
   'private rehearsal sends every authorized %s document through the web Worker',
   async (method) => {
     const assetReads: string[] = [];
+    vi.stubGlobal('fetch', async () => Response.json(discovery));
     const assets = {
       fetch: async (request: Request) => {
         const path = new URL(request.url).pathname;
         assetReads.push(path);
         if (path === '/security-policy.json') return Response.json({});
-        return new Response(method === 'GET' ? 'Prerendered ' + path : null);
+        return new Response(
+          '<html><head><title>Studio</title><meta name="description" content=""><link rel="canonical" href="/"><script type="application/ld+json">{}</script><script id="studio-publication" type="application/json">null</script></head><body><header></header><main></main><footer></footer></body></html>',
+          { headers: { 'Content-Security-Policy': "default-src 'self'; script-src 'self'" } },
+        );
       },
     };
     const bindings = { ASSETS: assets, API_ORIGIN: apiOrigin } as unknown as PrivateBrowserWebEnv;
@@ -247,7 +252,9 @@ test.each(['GET', 'HEAD'])(
         expect.soft(dispatch.mock.calls.length).toBe(1);
         expect.soft(assetReads).toContain(path);
         expect.soft(document.status).toBe(200);
-        expect.soft(await document.text()).toBe(method === 'HEAD' ? '' : 'Prerendered ' + path);
+        const html = await document.text();
+        if (method === 'HEAD') expect.soft(html).toBe('');
+        else expect.soft(html).toContain('href="' + new URL(path, webOrigin).href + '"');
         for (const alias of documentAliases(path)) {
           const url = webOrigin + alias + '?filter=family';
           const redirect = await fetchGateway(new Request(url, { method }), bindings);
@@ -281,6 +288,7 @@ test.each(['GET', 'HEAD'])(
       expect(dispatch).not.toHaveBeenCalled();
     } finally {
       dispatch.mockRestore();
+      vi.unstubAllGlobals();
     }
   },
 );

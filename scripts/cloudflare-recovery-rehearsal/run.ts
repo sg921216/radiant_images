@@ -1,9 +1,10 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { cloudflareReader, collectOperations, inspectOperations } from '../operations-monitor';
+import { recoveryDirectory } from './config';
 
 const [action, clock = '0'] = process.argv.slice(2);
 const root = 'http://127.0.0.1:8797';
-const directory = '.wrangler/recovery-rehearsal';
+const directory = recoveryDirectory(process.env.RI_RECOVERY_RUN);
 const at = new Date().toISOString();
 let result: unknown;
 if (action === 'monitor' || action === 'monitor-s3') {
@@ -32,6 +33,59 @@ if (action === 'monitor' || action === 'monitor-s3') {
     await collectOperations(read),
     new Date(Date.now() + Number(clock) * 86_400_000),
   );
+} else if (action === 'capacity') {
+  const run = process.env.RI_RECOVERY_RUN;
+  if (!run || clock !== 'seed')
+    throw new Error('Select the disposable run and capacity seed action.');
+  const response = await fetch(root + '/capacity', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Rehearsal-Run': run },
+    body: JSON.stringify({ action: 'seed' }),
+    signal: AbortSignal.timeout(120000),
+  });
+  result = await response.json();
+  if (!response.ok) process.exitCode = 1;
+} else if (action === 'recovery-copy') {
+  const [operation, selector, option] = process.argv.slice(3);
+  const run = process.env.RI_RECOVERY_RUN;
+  if (
+    !run ||
+    !operation ||
+    !['capture', 'restore', 'prepare', 'reconcile', 'reopen'].includes(operation) ||
+    ['restore', 'prepare', 'reconcile'].includes(operation) !== Boolean(selector) ||
+    (option && (!['restore', 'prepare'].includes(operation) || option !== 'private-only'))
+  )
+    throw new Error('Choose a disposable run and valid copy operation.');
+  const response = await fetch(root + '/recovery-copy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Rehearsal-Run': run },
+    body: JSON.stringify({
+      action: operation,
+      ...(selector ? (operation === 'restore' ? { key: selector } : { bookmark: selector }) : {}),
+      ...(option ? { authoritative: false } : {}),
+    }),
+    signal: AbortSignal.timeout(120000),
+  });
+  result = await response.json();
+  if (!response.ok) process.exitCode = 1;
+} else if (action === 'v1-bookmark') {
+  const [operation, selector] = process.argv.slice(3);
+  const run = process.env.RI_RECOVERY_RUN;
+  if (!run || !selector || !['seed', 'prepare', 'reconcile'].includes(operation ?? ''))
+    throw new Error(
+      'Choose the disposable run, bookmark action and clock instant or provider bookmark.',
+    );
+  const response = await fetch(root + '/v1-bookmark', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Rehearsal-Run': run },
+    body: JSON.stringify({
+      action: operation,
+      ...(operation === 'seed' ? { at: selector } : { bookmark: selector }),
+    }),
+    signal: AbortSignal.timeout(120000),
+  });
+  result = await response.json();
+  if (!response.ok) process.exitCode = 1;
 } else if (action === 'old-schema') {
   const [operation, selector, source] = process.argv.slice(3);
   if (
@@ -84,7 +138,9 @@ if (action === 'monitor' || action === 'monitor-s3') {
 const record = {
   at,
   action,
-  ...(action === 'old-schema' ? {} : { clockOffsetDays: Number(clock) }),
+  ...(['old-schema', 'v1-bookmark', 'recovery-copy', 'capacity'].includes(action ?? '')
+    ? {}
+    : { clockOffsetDays: Number(clock) }),
   result,
 };
 appendFileSync(`${directory}/results.jsonl`, JSON.stringify(record) + '\n');

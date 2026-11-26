@@ -12,6 +12,7 @@ import {
 } from '@radiant/shared';
 import { apiRequest, APIError } from '../../lib/api';
 import { AdminLayout } from '../../components/AdminLayout';
+import { SessionSharePanel } from '../../components/SessionSharePanel';
 import { ClientFields, clientDraft, type ClientDraft } from '../../components/forms/ClientFields';
 type ClientEmail = {
   id: string;
@@ -426,13 +427,14 @@ export function ClientDetailEditor({ id }: { id: string }) {
           </div>
         )}
       </section>
+      <SessionSharePanel path={path} clientRevision={detail.sharingRevision} />
       <section aria-label="Email history">
         <h2>Email history</h2>
         {detail.emails.length === 0 && <p>No recorded emails.</p>}
         {detail.emails.map((email) => (
           <article key={email.id}>
             <h3>{email.subject}</h3>
-            <p>Sent {new Date(email.sentAt).toLocaleString()}</p>
+            <p>Accepted for sending {new Date(email.sentAt).toLocaleString()}</p>
             <pre className="message-text">{email.body}</pre>
             {email.questionnaireInviteId && (
               <a href={`#invitation-${email.questionnaireInviteId}`}>

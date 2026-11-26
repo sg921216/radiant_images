@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { env } from 'cloudflare:workers';
 import {
   clientSessionFixture,
   day,
@@ -35,6 +36,25 @@ test('an unknown link returns the neutral private reply for every operation', as
 test('retained code and refused resend over HTTP', async () => {
   const f = await clientSessionFixture();
   await retainedCodePair(f, f.call);
+});
+
+test('a definite delivery failure records only its sanitized operation and correlation', async () => {
+  const f = await clientSessionFixture(async () => ({ kind: 'not_sent' }));
+  const { token } = await f.open();
+  const response = await f.call('request-code', { token });
+  expect(response.status).toBe(502);
+  const row = await env.DB.prepare(
+    'SELECT actor,action,outcome,entity_id,detail FROM audit_events WHERE request_id=?',
+  )
+    .bind(response.headers.get('X-Request-Id'))
+    .first();
+  expect(row).toEqual({
+    actor: 'system',
+    action: 'delivery.failed',
+    outcome: 'error',
+    entity_id: null,
+    detail: '{"code":"email_not_sent"}',
+  });
 });
 test('each remembered browser grant belongs to its own link over HTTP', async () => {
   const f = await clientSessionFixture();

@@ -3,6 +3,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import { createApp } from './helpers/app';
 import { seedLocalDatabase } from '../src/db/seedData';
 import type { Runtime } from '../src/services/runtime';
+import { createBackup } from '../src/services/backup';
 const valid = {
   firstName: 'Avery',
   lastName: 'Example',
@@ -98,6 +99,133 @@ test('failed CAPTCHA, stale options and forged delivery fields never dispatch', 
     expect((await f.send({ ...valid, ...fields })).status).toBe(400);
     expect(f.sends()).toBe(0);
   }
+});
+
+function deliveredBodies(f: ReturnType<typeof fixture>) {
+  const calls = vi
+    .mocked(f.runtime.fetch)
+    .mock.calls.filter(([url]) => String(url).includes('/messages/send'));
+  return calls.map(([, init]) => {
+    const mime = atob(JSON.parse(String(init!.body)).raw.replace(/-/g, '+').replace(/_/g, '/'));
+    return new TextDecoder()
+      .decode(Uint8Array.from(atob(mime.split('\r\n\r\n')[1]!), (c) => c.charCodeAt(0)))
+      .split('\r\n');
+  });
+}
+test.each(['accepted', 'rejected', 'lost'] as const)(
+  'inquiry content remains transient after %s dispatch',
+  async (mode) => {
+    const marker = 'synthetic-inquiry-' + crypto.randomUUID(),
+      f = fixture(mode);
+    const logger = vi.spyOn(console, 'error');
+    try {
+      const response = await f.send({ ...valid, preferredTimeframe: marker });
+      expect(response.status).toBe(mode === 'accepted' ? 202 : mode === 'rejected' ? 502 : 504);
+      const db = env.DB;
+      const tables = await db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'",
+        )
+        .all<{ name: string }>();
+      for (const { name } of tables.results) {
+        const rows = await db.prepare('SELECT * FROM "' + name.replaceAll('"', '""') + '"').all();
+        expect(JSON.stringify(rows.results).includes(marker)).toBe(false);
+      }
+      const backup = await createBackup(env, new Date('2026-11-13T12:00:00Z'));
+      expect((await (await env.RECOVERY.get(backup))!.text()).includes(marker)).toBe(false);
+      expect(JSON.stringify(logger.mock.calls).includes(marker)).toBe(false);
+    } finally {
+      logger.mockRestore();
+    }
+  },
+);
+test('an offered renamed service keeps its due date and a withdrawn type stops before providers', async () => {
+  const id = '01K00000000000000000000002',
+    f = fixture();
+  await env.DB.prepare(
+    "UPDATE categories SET name='Infant portraits',normalized_name='infant portraits' WHERE id=?",
+  )
+    .bind(id)
+    .run();
+  expect(
+    (
+      await f.send({
+        ...valid,
+        sessionTypeId: id,
+        dueDate: '2026-09-08',
+        childrenDetails: 'x'.repeat(2001),
+      })
+    ).status,
+  ).toBe(202);
+  expect(deliveredBodies(f)[0]).toContain('Session type: Infant portraits');
+  expect(deliveredBodies(f)[0]).toContain('Due date: 2026-09-08');
+  const withdrawn = '01K00000000000000000000009';
+  await env.DB.prepare(
+    "INSERT INTO categories(id,name,normalized_name,sort_order,show_in_portfolio,offer_for_inquiries) VALUES (?,'School','school',9,1,0)",
+  )
+    .bind(withdrawn)
+    .run();
+  const stale = fixture();
+  expect((await stale.send({ ...valid, sessionTypeId: withdrawn })).status).toBe(400);
+  expect(stale.runtime.fetch).not.toHaveBeenCalled();
+});
+test('each changed timeframe delivers once while an omitted or hidden answer deduplicates', async () => {
+  const f = fixture();
+  for (const preferredTimeframe of ['early March', 'late March']) {
+    expect(
+      (
+        await f.send({
+          ...valid,
+          preferredTimeframe,
+          dueDate: 'impossible',
+          childrenDetails: ' First child aged four ',
+        })
+      ).status,
+    ).toBe(202);
+  }
+  expect(
+    deliveredBodies(f).map(
+      (lines, i) =>
+        lines.includes('Preferred timeframe: ' + ['early March', 'late March'][i]) &&
+        lines.includes('Children’s details: First child aged four') &&
+        !lines.some((l) => l.startsWith('Due date:')),
+    ),
+  ).toEqual([true, true]);
+});
+test('omitted and blank applicable answers share the same fingerprint across fresh challenges', async () => {
+  const f = fixture();
+  expect((await f.send({ ...valid, preferredTimeframe: '  ', childrenDetails: '  ' })).status).toBe(
+    202,
+  );
+  expect((await f.send({ ...valid, turnstileToken: 'fresh' })).status).toBe(409);
+  expect(f.sends()).toBe(1);
+});
+test.each([
+  ['dueDate', { sessionTypeId: '01K00000000000000000000002', dueDate: 'impossible' }],
+  ['childrenDetails', { childrenDetails: 'x'.repeat(2001) }],
+  ['turnstileToken', { turnstileToken: 'x'.repeat(2049) }],
+  ['turnstileToken', { turnstileToken: '' }],
+  ['phone', { contactMethod: 'call', phone: 'letters' }],
+] as const)('visible invalid %s stops before challenge verification', async (field, extra) => {
+  const f = fixture();
+  const res = await f.send({ ...valid, ...extra });
+  expect(res.status).toBe(400);
+  expect(await res.json()).toMatchObject({ error: { fields: { [field]: expect.any(String) } } });
+  expect(f.runtime.fetch).not.toHaveBeenCalled();
+});
+test('an open 001 form gets recovery instructions without a provider call or claim', async () => {
+  const { sessionTypeId: _type, ...data } = valid;
+  const f = fixture(),
+    res = await f.send({ ...data, shootType: 'family' });
+  expect(res.status).toBe(400);
+  expect(await res.json()).toMatchObject({
+    error: {
+      code: 'inquiry_form_updated',
+      message: expect.stringMatching(/keep this tab open.*new tab/i),
+    },
+  });
+  expect(f.runtime.fetch).not.toHaveBeenCalled();
+  expect(await env.DB.prepare('SELECT count(*) AS n FROM inquiry_dedupe').first('n')).toBe(0);
 });
 test('a whitespace-only first name identifies the field and sends no inquiry', async () => {
   const f = fixture();
@@ -242,9 +370,11 @@ test.each(['2028-05-13', '   '])(
     expect(body).toContain('Email: ' + valid.email);
     expect(body).toContain('Message: ' + message);
     expect(body).toContain('Special requests: Studio portraits');
-    expect(body).toContain('Preferred day: ' + (preferredDay.trim() || 'Not provided'));
-    expect(body).toContain('Session length (hours): Not provided');
-    expect(body).toContain('Number of people: Not provided');
+    if (preferredDay.trim()) expect(body).toContain('Preferred day: ' + preferredDay);
+    else expect(body.some((line) => line.startsWith('Preferred day:'))).toBe(false);
+    expect(body.some((line) => /^(Session length|Number of people|Postal code)/.test(line))).toBe(
+      false,
+    );
     expect(f.sends()).toBe(1);
   },
 );

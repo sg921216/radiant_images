@@ -805,6 +805,227 @@ test('provider rollback reconciliation keeps deleted data offline until the inde
   ).toBeNull();
 });
 
+test('the capacity rehearsal loads the two-year history and peak week exactly once', async () => {
+  await seedLocalDatabase(env.DB, true);
+  const target = { ...env, REHEARSAL_TARGET: 'disposable-recovery', REHEARSAL_RUN: 'volume-test' };
+  const seed = () =>
+    rehearsal.fetch(
+      new Request('https://recovery.invalid/capacity', {
+        method: 'POST',
+        headers: { 'X-Rehearsal-Run': 'volume-test', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'seed' }),
+      }),
+      target,
+    );
+  for (let retry = 0; retry < 2; retry++) {
+    const res = await seed();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      clients: 200,
+      historical: 9600,
+      peak: 7000,
+      ordinary: 400,
+      audits: 4800,
+    });
+    const counts = await env.DB.prepare(
+      "SELECT client_id,COUNT(*) AS n FROM client_emails WHERE subject='Session verification' GROUP BY client_id",
+    ).all<{ n: number }>();
+    expect(counts.results.length).toBe(200);
+    expect(counts.results.every((r) => r.n === 83)).toBe(true);
+  }
+  const now = new Date();
+  const copy = await createBackup(env, now);
+  expect((await env.RECOVERY.head(copy))!.size).toBeLessThanOrEqual(12 * 1024 * 1024);
+  // Measure the actual import batch before scheduling the same workload on shared D1.
+  let writes = 0;
+  const db = new Proxy(env.DB, {
+    get(target, prop) {
+      if (prop === 'batch')
+        return async (statements: D1PreparedStatement[]) => {
+          const results = await target.batch(statements);
+          writes += results.reduce((sum, r) => sum + r.meta.rows_written, 0);
+          return results;
+        };
+      const value = Reflect.get(target, prop);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  await restoreBackup({ ...env, DB: db }, copy, now);
+  await reopenAfterRestore(env);
+  expect(
+    await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM client_emails WHERE subject='Session verification'",
+    ).first<number>('n'),
+  ).toBe(16600);
+  expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM clients').first<number>('n')).toBe(200);
+  console.info('Capacity rehearsal local restore batch writes', writes);
+}, 120000);
+
+test('the disposable copy runner reads back a verified envelope, enforces day 28 and restores on retry', async () => {
+  await seedLocalDatabase(env.DB, true);
+  const target = { ...env, REHEARSAL_RUN: 'copy-test', REHEARSAL_TARGET: 'disposable-recovery' };
+  const send = (body: object, run = 'copy-test') =>
+    rehearsal.fetch(
+      new Request('https://recovery.invalid/recovery-copy', {
+        method: 'POST',
+        headers: { 'X-Rehearsal-Run': run, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+      target,
+    );
+  expect.soft((await send({ action: 'capture' }, 'another-run')).status).toBe(409);
+  const response = await send({ action: 'capture' });
+  expect(response.status).toBe(200);
+  const receipt = await response.json<{ key: string; bytes: number; createdAt: string }>();
+  expect((await env.RECOVERY.head(receipt.key))?.size).toBe(receipt.bytes);
+  const boundary = new Date(Date.parse(receipt.createdAt) + 28 * 86400000).toISOString();
+  expect((await send({ action: 'restore', key: receipt.key, at: boundary })).ok).toBe(false);
+  expect((await send({ action: 'reopen' })).ok).toBe(false);
+  expect((await send({ action: 'restore', key: receipt.key })).status).toBe(200);
+  expect((await send({ action: 'reopen' })).status).toBe(200);
+});
+
+test('the disposable V1 operator exposes the restored projections and media through the real handlers', async () => {
+  await seedLocalDatabase(env.DB, true);
+  const copy = await recoverySnapshot(2);
+  await seedPublication(copy);
+  for (const path of ['/public/bootstrap', '/public/001/bootstrap', '/public/v1/bootstrap']) {
+    const res = await rehearsal.fetch(new Request('https://recovery.invalid' + path), env);
+    expect.soft(res.status, path).toBe(200);
+    if (!res.ok) continue;
+    const body = await res.json<{ gallery: { id: string }[] }>();
+    expect(body.gallery.some((photo) => photo.id === publication.photos.approved.id)).toBe(
+      path !== '/public/bootstrap',
+    );
+  }
+  for (const variant of variants) {
+    const res = await rehearsal.fetch(
+      new Request(
+        'https://recovery.invalid/images/' + publication.photos.approved.id + '/' + variant,
+      ),
+      env,
+    );
+    expect.soft(res.status, variant).toBe(200);
+    if (res.ok)
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(
+        bytes(publication.photos.approved.webp[variant]),
+      );
+  }
+});
+
+test.each(['pending', 'identical', 'conflict', 'incomplete rewind'] as const)(
+  'post-0004 rehearsal checks the populated bookmark and %s history',
+  async (mode) => {
+    await seedLocalDatabase(env.DB, true);
+    const target = {
+      ...env,
+      REHEARSAL_TARGET: 'disposable-recovery',
+      REHEARSAL_RUN: 'bookmark-unit',
+    };
+    const invoke = (action: string) =>
+      rehearsal.fetch(
+        new Request('https://recovery.invalid/v1-bookmark', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Rehearsal-Run': 'bookmark-unit' },
+          body: JSON.stringify({
+            action,
+            ...(action === 'seed'
+              ? { at: recoveryTime.toISOString() }
+              : { bookmark: 'captured-fixture-bookmark' }),
+          }),
+        }),
+        target,
+      );
+    expect((await invoke('seed')).status).toBe(200);
+    const kept = '01K00000000000000000000081',
+      removed = '01K00000000000000000000082';
+    const readDeleted = await env.DB.prepare('SELECT * FROM clients WHERE id=?')
+      .bind(removed)
+      .first<Record<string, string | null>>();
+    const deletedReceipt = await env.DB.prepare(
+      'SELECT * FROM verification_history_receipts WHERE client_id=?',
+    )
+      .bind(removed)
+      .first<Record<string, string | null>>();
+    expect(readDeleted && deletedReceipt).toBeTruthy();
+    if (mode === 'identical' || mode === 'conflict')
+      await env.DB.prepare(
+        `INSERT INTO client_emails(id,client_id,subject,body,gmail_message_id,sent_at)
+        SELECT issuance_id,client_id,'Session verification',?,gmail_message_id,accepted_at FROM verification_history_receipts WHERE client_id=? AND accepted_at IS NOT NULL`,
+      )
+        .bind(mode === 'identical' ? '[access code omitted]' : 'Conflicting fixture', kept)
+        .run();
+    const revisions = async () => ({
+      publication: await env.DB.prepare(
+        'SELECT ' +
+          publicationSections.map((s) => s + '_revision').join(',') +
+          ' FROM site_content WHERE id=1',
+      ).first<Record<string, string>>(),
+      client: await env.DB.prepare('SELECT sharing_revision FROM clients WHERE id=?')
+        .bind(kept)
+        .first<string>('sharing_revision'),
+    });
+    const before = await revisions();
+    expect((await invoke('prepare')).status).toBe(200);
+    expect(
+      await env.DB.prepare('SELECT id FROM clients WHERE id=?').bind(removed).first(),
+    ).toBeNull();
+    // Only the captured D1 rows rewind. External ledger, clock and operation state survive.
+    await insertFixtureRow('clients', readDeleted!).run();
+    const columns = Object.keys(deletedReceipt!);
+    await env.DB.prepare(
+      'INSERT INTO verification_history_receipts (' +
+        columns.join(',') +
+        ') VALUES (' +
+        columns.map(() => '?').join(',') +
+        ')',
+    )
+      .bind(...Object.values(deletedReceipt!))
+      .run();
+    await env.DB.prepare('UPDATE lifecycle_state SET restore_status=0 WHERE id=1').run();
+    if (mode === 'incomplete rewind')
+      await env.DB.prepare('DELETE FROM client_session_grants').run();
+    if (mode === 'conflict' || mode === 'incomplete rewind') {
+      expect((await invoke('reconcile')).ok).toBe(false);
+      expect(
+        await env.DB.prepare('SELECT restore_status FROM lifecycle_state WHERE id=1').first<number>(
+          'restore_status',
+        ),
+      ).toBe(1);
+      return;
+    }
+    for (let i = 0; i < 2; i++) {
+      expect((await invoke('reconcile')).status).toBe(200);
+      for (const table of [
+        'client_session_links',
+        'client_session_grants',
+        'client_session_codes',
+        'verification_history_receipts',
+      ])
+        expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM ' + table).first<number>('n')).toBe(
+          0,
+        );
+      const history = await env.DB.prepare(
+        'SELECT client_id,subject,body,sent_at FROM client_emails WHERE client_id IN (?,?)',
+      )
+        .bind(kept, removed)
+        .all();
+      expect(history.results).toEqual([
+        {
+          client_id: kept,
+          subject: 'Session verification',
+          body: '[access code omitted]',
+          sent_at: recoveryTime.toISOString(),
+        },
+      ]);
+      const after = await revisions();
+      expect(after.client).not.toBe(before.client);
+      for (const key of Object.keys(before.publication!))
+        expect(after.publication![key]).not.toBe(before.publication![key]);
+    }
+  },
+);
+
 test('native bookmark reconciliation preserves a later questionnaire submission across retry', async () => {
   const invoke = (action: string) =>
     rehearsal.fetch(new Request(`https://recovery.invalid/${action}`, { method: 'POST' }), env);

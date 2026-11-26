@@ -9,6 +9,7 @@ export default [
   route('faq', 'routes/public/faq.tsx'),
   route('contact', 'routes/public/contact.tsx'),
   route('q/:token', 'routes/public/q.$token.tsx'),
+  route('s/:token', 'routes/public/s.$token.tsx'),
   route('admin', 'routes/admin/dashboard.tsx'),
   route('admin/login', 'routes/admin/login.tsx'),
   route('admin/callback', 'routes/admin/callback.tsx'),

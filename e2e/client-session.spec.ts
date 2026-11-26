@@ -1,4 +1,5 @@
 import type { APIRequestContext, APIResponse, Page, Response } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
 import { apiOrigin, control, sentCount, signInOwner, webOrigin } from './providers';
 
@@ -131,6 +132,7 @@ async function enter(p: Page, r: APIRequestContext, s: Share) {
   await p.getByRole('button', { name: /^verify|confirm code/i }).click();
 }
 async function verify(p: Page, r: APIRequestContext, s: Share) {
+  await p.bringToFront();
   const delivery = p.waitForResponse(
     (res) => res.url() === apiOrigin() + '/client-session/request-code',
   );
@@ -154,6 +156,96 @@ async function verify(p: Page, r: APIRequestContext, s: Share) {
   expect(await has(p, 'Owner-only scheduling note')).toBe(false);
   return data.expiresAt as string;
 }
+
+test('verified browsers disclose only their own four fields and retain a code after a refused resend', async ({
+  browser,
+  page,
+  request,
+}) => {
+  await setup(page, request);
+  const a = await shareRecord(page, 'Juniper'),
+    b = await shareRecord(page, 'Cedar');
+  await using firstContext = await browser.newContext();
+  await using secondContext = await browser.newContext();
+  const first = await firstContext.newPage();
+  const second = await secondContext.newPage();
+  const grants: string[] = [];
+  for (const [visitor, share] of [
+    [first, a],
+    [second, b],
+  ] as const) {
+    await open(visitor, share.path);
+    const button = visitor.getByRole('button', { name: requestCode });
+    await expect(button).toBeVisible();
+    await visitor.keyboard.press('Tab');
+    await expect(button).toBeFocused();
+    await visitor.keyboard.press('Enter');
+    await expect(visitor.getByRole('status')).toContainText('newest');
+    const before = await sentCount(request);
+    const refused = visitor.waitForResponse(
+      (r) => r.url() === apiOrigin() + '/client-session/request-code' && r.status() === 429,
+    );
+    await button.click();
+    await refused;
+    const authorized = visitor.waitForResponse(
+      (r) => r.url() === apiOrigin() + '/client-session/verify' && r.status() === 200,
+    );
+    await enter(visitor, request, share);
+    grants.push((await (await authorized).json()).rememberedAccess);
+    await expect.poll(() => has(visitor, share.message)).toBe(true);
+    expect(await sentCount(request)).toBe(before);
+    const result = await new AxeBuilder({ page: visitor })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+    expect(
+      await visitor.evaluate(
+        ({ name, message, path }) => {
+          const stored = JSON.stringify([
+            Object.entries(localStorage),
+            Object.entries(sessionStorage),
+            history.state,
+          ]);
+          return [name, message, path.slice(3)].every((marker) => !stored.includes(marker));
+        },
+        { name: share.firstName, message: share.message, path: share.path },
+      ),
+    ).toBe(true);
+  }
+  for (const [index, share] of [a, b].entries()) {
+    const visitor = index === 0 ? first : second;
+    for (const own of [false, true]) {
+      expect(
+        await visitor.evaluate(
+          async ({ api, token, grant, own, message }) => {
+            const r = await fetch(api + '/client-session/view', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ token, rememberedAccess: grant }),
+            });
+            const data = (await r.json()) as { status: string; summary: Record<string, string> };
+            return (
+              r.ok &&
+              (own
+                ? data.status === 'verified' &&
+                  data.summary.message === message &&
+                  Object.keys(data.summary).sort().join(',') ===
+                    'firstName,message,sessionDate,sessionType'
+                : JSON.stringify(data) === JSON.stringify({ status: 'verification_required' }))
+            );
+          },
+          {
+            api: apiOrigin(),
+            token: share.path.slice(3),
+            grant: grants[own ? index : 1 - index]!,
+            own,
+            message: share.message,
+          },
+        ),
+      ).toBe(true);
+    }
+  }
+});
 async function suspend(r: APIRequestContext, on: boolean) {
   await control(r, { sharingEnabled: !on });
 }
@@ -241,7 +333,9 @@ test('Forget on one of two links in the same browser preserves the other grant d
   await open(y, b.path);
   const deadline = await verify(y, request, b);
   const count = await sentCount(request);
+  await x.bringToFront();
   await x.getByRole('button', { name: forget }).click();
+  await expect(x.getByRole('status')).toHaveText(/cleared/i);
   await x.reload();
   await expect(x.getByRole('button', { name: requestCode })).toBeVisible();
   await noSummary(x, a);
@@ -319,7 +413,10 @@ test('wire and page JavaScript see the same Retry-After on a real throttled requ
   expect(result.status).toBe(429);
   const header = await (await wire).headerValue('retry-after');
   expect(header !== null && Number(header) > 0).toBe(true);
-  expect(result.wait === header).toBe(true);
+  expect({
+    wireSeconds: Number(header),
+    browserSeconds: result.wait === null ? null : Number(result.wait),
+  }).toEqual({ wireSeconds: Number(header), browserSeconds: Number(header) });
 });
 
 async function issue(r: APIRequestContext, s: Share) {
@@ -383,11 +480,12 @@ for (const useOriginal of [false, true]) {
       let before = 0;
       for (const elapsed of [30, 45, 124, 125]) {
         await setTime(request, at + elapsed * 1000);
-        await visitor.clock.runFor((elapsed - before) * 1000);
+        // Jump to each quota boundary. The countdown uses elapsed time on wake.
+        await visitor.clock.fastForward((elapsed - before) * 1000);
         before = elapsed;
         if (elapsed < 125) await expect(resend).toBeDisabled();
         else await expect(resend).toBeEnabled();
-        expect(await sentCount(request)).toBe(count);
+        expect(await sentCount(request), 'Delivery count at ' + elapsed + ' seconds').toBe(count);
       }
       await resend.click();
       await expect.poll(() => sentCount(request)).toBe(count + 1);
@@ -614,7 +712,7 @@ for (const separate of [false, true]) {
       const second = await context.newPage();
       await signInOwner(second, request);
       await second.goto(webOrigin() + '/admin/clients/' + s.id);
-      await second.getByLabel('Client email', { exact: true }).fill(correction);
+      await second.getByRole('textbox', { name: 'Client email', exact: true }).fill(correction);
       const saved = second.waitForResponse(
         (r) => r.url() === apiOrigin() + '/admin/clients/' + s.id && r.request().method() === 'PUT',
       );

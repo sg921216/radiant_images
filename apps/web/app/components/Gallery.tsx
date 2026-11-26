@@ -1,9 +1,8 @@
 import type { V1GalleryImage as GalleryImage } from '@radiant/shared';
 import { useState } from 'react';
+import { gallerySources } from '../lib/galleryImage';
 function Picture({ image, index }: { image: GalleryImage; index: number }) {
   const [failed, setFailed] = useState(false);
-  const edge = Math.max(image.width, image.height);
-  const width = (cap: number) => Math.round(image.width * Math.min(1, cap / edge));
   return (
     <figure style={{ aspectRatio: `${image.width}/${image.height}` }}>
       {failed ? (
@@ -14,7 +13,7 @@ function Picture({ image, index }: { image: GalleryImage; index: number }) {
       ) : (
         <img
           src={image.urls.card}
-          srcSet={`${image.urls.thumb} ${width(320)}w, ${image.urls.card} ${width(800)}w, ${image.urls.full} ${image.width}w`}
+          srcSet={gallerySources(image)}
           sizes="(max-width: 600px) 90vw, (max-width: 1000px) 45vw, 30vw"
           width={image.width}
           height={image.height}

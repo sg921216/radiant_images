@@ -59,7 +59,11 @@ const config =
     : {
         ...base,
         main: resolve('apps/web/worker.ts'),
-        vars: { API_ORIGIN: required('API_ORIGIN') },
+        vars: {
+          API_ORIGIN: required('API_ORIGIN'),
+          WEB_ORIGIN: required('WEB_ORIGIN'),
+          PUBLIC_CONTACT_EMAIL: required('PUBLIC_CONTACT_EMAIL'),
+        },
         assets: {
           directory: resolve('apps/web/build/client'),
           binding: 'ASSETS',

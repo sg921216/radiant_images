@@ -9,6 +9,19 @@ export function webOrigin() {
   if (!origin) throw new Error('Missing application worker web origin.');
   return origin;
 }
+export async function publishDiscovery(
+  request: APIRequestContext,
+  action: string,
+  surface?: string,
+) {
+  const response = await request.post(apiOrigin() + '/__test/discovery', {
+    headers: { 'X-Synthetic-Test': 'local-only' },
+    data: { action, surface },
+  });
+  if (response.status() !== (action === 'invalid-hero' ? 409 : 200)) {
+    throw new Error('Discovery fixture failed during ' + action + ' (' + response.status() + ').');
+  }
+}
 export async function syntheticCaptcha(page: Page, readinessDelay = 0) {
   await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js*', (route) =>
     (async () => {

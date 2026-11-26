@@ -219,7 +219,13 @@ test.each(['increase', 'decrease', 'exchange'] as const)(
     expect(owner.otherClientCount).toBe(direction === 'increase' ? 0 : 1);
     expect(current.otherClientCount).toBe(direction === 'decrease' ? 0 : 1);
     if (direction !== 'exchange') {
-      await conflict(await f.set(id, enable(owner)));
+      const response = await f.set(id, enable(owner));
+      expect({
+        status: response.status,
+        links: await f.links(id),
+        auditsAdded: (await f.audits(id))! - audits!,
+      }).toEqual({ status: 409, links: 0, auditsAdded: 0 });
+      await conflict(response);
       expect(await f.links(id)).toBe(0);
       expect(await f.audits(id)).toBe(audits);
       expect((await f.read(id)).sharingRevision === owner.sharingRevision).toBe(true);
