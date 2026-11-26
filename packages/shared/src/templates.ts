@@ -30,25 +30,28 @@ export function expandTemplate(
   };
   return text.replace(/\{\{([^{}]+)\}\}/g, (_match, key: string) => values[key]!);
 }
-export function hasQuestionnaireUrl(text: string, origin: string) {
-  for (const candidate of text.match(/https?:\/\/[^\s<>"']+|\/\/[^\s<>"']+|\/q\/[^\s<>"']*/gi) ??
-    []) {
+export function hasPrivateAppUrl(text: string, origin: string) {
+  const appOrigin = new URL(origin).origin;
+  // Normalize relative paths as well as fully qualified links before matching their route.
+  let decoded = text;
+  for (let level = 0; level < 3; level++) {
+    const next = decoded.replace(/%[0-7][0-9a-f]/gi, (byte) =>
+      String.fromCharCode(parseInt(byte.slice(1), 16)),
+    );
+    if (next === decoded) break;
+    decoded = next;
+  }
+  for (const candidate of decoded.match(
+    /https?:\/\/[^\s<>"']+|\/\/[^\s<>"']+|\/(?:q|s)\/[^\s<>"']*/gi,
+  ) ?? []) {
     try {
       const url = new URL(candidate, origin);
-      let path = url.pathname;
-      for (let i = 0; i < 3; i++) {
-        try {
-          const decoded = decodeURIComponent(path);
-          if (decoded === path) break;
-          path = decoded;
-        } catch {
-          break;
-        }
-      }
-      if (url.origin === new URL(origin).origin && path.startsWith('/q/')) return true;
+      if (url.origin === appOrigin && /^\/(?:q|s)\//.test(url.pathname)) return true;
     } catch {
       /* Non-URLs remain plain text. */
     }
   }
   return false;
 }
+// Supported by earlier template clients.
+export const hasQuestionnaireUrl = hasPrivateAppUrl;

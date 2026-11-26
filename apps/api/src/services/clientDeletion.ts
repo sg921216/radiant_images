@@ -102,11 +102,10 @@ export async function reconcileDeletions(env: Env) {
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   const ledger = await readDeletionLedger(env);
-  if (ledger.receipts.length)
+  const deletions = [...ledger.receipts, ...ledger.retiring];
+  if (deletions.length)
     await env.DB.batch(
-      ledger.receipts.map((row) =>
-        env.DB.prepare('DELETE FROM clients WHERE id=?').bind(row.clientId),
-      ),
+      deletions.map((row) => env.DB.prepare('DELETE FROM clients WHERE id=?').bind(row.clientId)),
     );
   return ledger;
 }

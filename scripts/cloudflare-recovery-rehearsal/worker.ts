@@ -1,18 +1,18 @@
+import { oldSchemaRecovery } from '../../apps/api/rehearsal/old-schema';
 import type { Env } from '../../apps/api/src/env';
 import type { Runtime } from '../../apps/api/src/services/runtime';
-import seed from '../../apps/api/src/db/local-seed.json';
+import { localSeedRows } from '../../apps/api/src/db/seedData';
+import { databaseVersion } from '../../apps/api/src/services/backupFormat';
 import { createApp } from '../../apps/api/src/index';
 import {
   createBackup,
   restoreBackup,
   reopenAfterRestore,
   restoreStatus,
+  prepareBookmark,
+  reconcileBookmark,
 } from '../../apps/api/src/services/backup';
-import {
-  deleteClient,
-  readDeletionLedger,
-  reconcileDeletions,
-} from '../../apps/api/src/services/clientDeletion';
+import { deleteClient, readDeletionLedger } from '../../apps/api/src/services/clientDeletion';
 import { deleteImage, imageKeys } from '../../apps/api/src/services/images';
 import { runScheduled, scheduled } from '../../apps/api/src/scheduled';
 import { ScheduledOperations } from '../../apps/api/src/services/scheduledOperations';
@@ -95,30 +95,42 @@ async function count(env: Env, sql: string, ...values: string[]) {
 async function appStatus(env: Env) {
   return (await createApp().request('/public/bootstrap', {}, env)).status;
 }
+async function clientPair(env: Env, first: string, second: string) {
+  const migrated = (await databaseVersion(env.DB)) === 2;
+  const column = migrated ? 'session_type_id' : 'shoot_type';
+  const value = migrated ? '01K00000000000000000000003' : 'family';
+  return env.DB.prepare(
+    `INSERT INTO clients(id,first_name,last_name,email,${column}) VALUES (?,'Synthetic','Deleted','deleted@example.invalid',?),(?,'Synthetic','Retained','retained@example.invalid',?)`,
+  ).bind(first, value, second, value);
+}
 async function seedFixture(env: Env) {
   check(!(await env.RECOVERY.head(controlKey)), 'already_initialized');
   check(!(await env.DB.prepare('SELECT id FROM clients LIMIT 1').first()), 'database_not_empty');
   const now = new Date();
-  await env.DB.batch(seed.map((row) => env.DB.prepare(row.sql).bind(...row.values)));
+  const migrated = (await databaseVersion(env.DB)) === 2;
+  await env.DB.batch(
+    localSeedRows(migrated ? 'V1' : '001').map((row) =>
+      env.DB.prepare(row.sql).bind(...row.values),
+    ),
+  );
   const statements = [
     env.DB.prepare(
       "INSERT INTO checklist_items(id,label,sort_order) VALUES (?,'Synthetic recovery checklist',0)",
     ).bind(ids[0]),
-    env.DB.prepare(
-      "INSERT INTO clients(id,first_name,last_name,email,shoot_type) VALUES (?,'Synthetic','Deleted','deleted@example.invalid','family'),(?,'Synthetic','Retained','retained@example.invalid','family')",
-    ).bind(ids[0], ids[1]),
+    await clientPair(env, ids[0]!, ids[1]!),
   ];
   for (const [index, client] of [ids[0]!, ids[1]!].entries()) {
     const invite = ids[index + 2]!;
     statements.push(
       env.DB.prepare(
-        "INSERT INTO questionnaire_invites(id,client_id,token_hash,questions_snapshot,sent_at,expires_at) VALUES (?,?,?,'[]',?,?)",
+        "INSERT INTO questionnaire_invites(id,client_id,token_hash,questions_snapshot,sent_at,expires_at,submitted_at) VALUES (?,?,?,'[]',?,?,?)",
       ).bind(
         invite,
         client,
         await sha256(`synthetic-${index}`),
         now.toISOString(),
         new Date(now.getTime() + 30 * DAY).toISOString(),
+        now.toISOString(),
       ),
       env.DB.prepare(
         "INSERT INTO questionnaire_responses(invite_id,answers,submitted_at) VALUES (?,'{}',?)",
@@ -133,8 +145,8 @@ async function seedFixture(env: Env) {
   }
   statements.push(
     env.DB.prepare(
-      "INSERT INTO gallery_images(id,tag,alt_text,sort_order,width,height,original_mime,original_bytes,original_width,original_height) VALUES (?,'general','Synthetic recovery fixture',0,1,1,'image/png',3,1,1)",
-    ).bind(ids[2]),
+      `INSERT INTO gallery_images(id,${migrated ? 'category_id' : 'tag'},alt_text,sort_order,width,height,original_mime,original_bytes,original_width,original_height) VALUES (?,?,'Synthetic recovery fixture',0,1,1,'image/png',3,1,1)`,
+    ).bind(ids[2], migrated ? null : 'general'),
     env.DB.prepare(
       "INSERT INTO sessions(id,token_hash,owner_email,last_seen_at,absolute_expires_at,created_at) VALUES (?,?,'owner@example.invalid',?,?,?)",
     ).bind(
@@ -266,10 +278,13 @@ async function execute(action: string, env: Env) {
       'history_association',
     );
     for (const [index, key] of imageKeys(ids[2]!).entries()) {
-      const obj = await env.MEDIA.get(key);
+      check(!(await env.MEDIA.head(key)), 'withdrawn_media_restored');
+      const privateKey =
+        'media-recovery/' + ids[2] + '/' + (index === 0 ? 'original' : key.split('/').at(-1));
+      const obj = await env.RECOVERY.get(privateKey);
       check(
         obj && Array.from(new Uint8Array(await obj.arrayBuffer())).join() === [1, 2, index].join(),
-        'media_bytes',
+        'private_media_bytes',
       );
     }
     check((await count(env, 'SELECT COUNT(*) AS count FROM sessions')) === 0, 'sessions_restored');
@@ -353,9 +368,7 @@ async function execute(action: string, env: Env) {
     const item = '01K00000000000000000000013';
     const at = new Date();
     await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO clients(id,first_name,last_name,email,shoot_type) VALUES (?,'Synthetic','Deleted','deleted@example.invalid','family'),(?,'Synthetic','Retained','retained@example.invalid','family')",
-      ).bind(deleted, retained),
+      await clientPair(env, deleted, retained),
       env.DB.prepare(
         "INSERT INTO checklist_items(id,label,sort_order) VALUES (?,'Synthetic checklist cascade proof',1)",
       ).bind(item),
@@ -406,26 +419,27 @@ async function execute(action: string, env: Env) {
       (await count(env, 'SELECT COUNT(*) AS count FROM clients WHERE id=?', ids[1]!)) === 0,
       'provider_delete',
     );
+    await prepareBookmark(env, state.key!, new Date());
   } else if (action === 'provider-reconcile') {
-    check(!state.cron && state.phase === 'provider-delete', 'provider_phase');
+    check(
+      !state.cron && (state.phase === 'provider-delete' || state.phase === 'provider-reconcile'),
+      'provider_phase',
+    );
     // Ingress remains detached: Time Travel can restore an earlier lifecycle_state.
     await env.DB.prepare('UPDATE lifecycle_state SET restore_status=1 WHERE id=1').run();
     check((await appStatus(env)) === 503, 'provider_restore_open');
-    check(
-      (await count(env, 'SELECT COUNT(*) AS count FROM clients WHERE id=?', ids[1]!)) === 1,
-      'provider_point_not_restored',
-    );
     const ledger = await readDeletionLedger(env);
     check(
       ledger.receipts.some((receipt) => receipt.clientId === ids[1]),
       'provider_receipt_missing',
     );
-    await reconcileDeletions(env);
-    await env.DB.batch(
-      ['sessions', 'oauth_states', 'exchange_codes', 'inquiry_dedupe', 'rate_limit_windows'].map(
-        (table) => env.DB.prepare(`DELETE FROM ${table}`),
-      ),
-    );
+    check(state.key, 'bookmark_source_missing');
+    if (state.phase === 'provider-delete')
+      check(
+        (await count(env, 'SELECT COUNT(*) AS count FROM clients WHERE id=?', ids[1]!)) === 1,
+        'bookmark_row_missing',
+      );
+    await reconcileBookmark(env, state.key);
     for (const table of [
       'clients',
       'client_emails',
@@ -448,7 +462,6 @@ async function execute(action: string, env: Env) {
       )) === 0,
       'provider_response',
     );
-    await env.DB.prepare('UPDATE lifecycle_state SET restore_status=2 WHERE id=1').run();
     await reopenAfterRestore(env);
     check((await appStatus(env)) === 200, 'provider_reopen');
   }
@@ -459,6 +472,16 @@ async function execute(action: string, env: Env) {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const action = new URL(request.url).pathname.slice(1);
+    if (
+      action === 'old-schema' ||
+      (request.method === 'GET' && (action.startsWith('public/') || action.startsWith('images/')))
+    ) {
+      try {
+        return await oldSchemaRecovery(request, env);
+      } catch {
+        return Response.json({ ok: false, issue: 'old_schema_recovery_failed' }, { status: 500 });
+      }
+    }
     if (
       request.method !== 'POST' ||
       ![

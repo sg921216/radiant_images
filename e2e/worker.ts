@@ -200,8 +200,16 @@ export default {
           .run();
         return Response.json({ code });
       }
-      if (url.pathname === '/__test/messages')
-        return Response.json({ count: sent.length, messages: sent });
+      if (url.pathname === '/__test/clock' && request.method === 'GET')
+        return Response.json(
+          { now: now.toISOString() },
+          { headers: { 'Cache-Control': 'no-store' } },
+        );
+      if (url.pathname === '/__test/messages' && request.method === 'GET')
+        return Response.json(
+          { count: sent.length, messages: sent },
+          { headers: { 'Cache-Control': 'no-store' } },
+        );
       return new Response('', { status: 404 });
     }
     const bindings = {

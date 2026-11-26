@@ -11,7 +11,7 @@ import { seedLocalDatabase } from '../src/db/seedData';
 import { createBackup, reopenAfterRestore, restoreBackup } from '../src/services/backup';
 import { deleteClient } from '../src/services/clientDeletion';
 import { sha256 } from '../src/services/crypto';
-import { deleteImage } from '../src/services/images';
+import { deleteImage, imageKeys } from '../src/services/images';
 import { redeemGrant } from '../src/services/session';
 import { createApp } from './helpers/app';
 import { assertContract, type ContractDocument } from './helpers/contracts';
@@ -124,6 +124,7 @@ async function seedPublication(copy: Snapshot) {
 
 test.each([
   { build: '001', version: 1, permission: 'withdrawn' },
+  { build: '001', version: 1, permission: 'withdrawn', bookmark: true },
   { build: 'V1', version: 1, permission: 'withdrawn' },
   { build: 'V1', version: 2, permission: 'withdrawn' },
   { build: 'V1', version: 2, permission: 'changed quote' },
@@ -134,8 +135,19 @@ test.each([
   { build: '001', version: 1, permission: 'unavailable after interruption' },
   { build: 'V1', version: 2, permission: 'unavailable after interruption' },
 ] as const)(
-  '$build recovery of v$version respects the $permission permission fixture',
-  async ({ build, version, permission }) => {
+  '$build recovery of v$version respects the $permission permission fixture %#',
+  async (scenario) => {
+    const { build, version, permission } = scenario;
+    const native = 'bookmark' in scenario;
+    const oldCommand = (action: string, selector: Record<string, string> = {}) =>
+      rehearsal.fetch(
+        new Request('https://recovery.invalid/old-schema', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action, ...selector }),
+        }),
+        env,
+      );
     if (build === '001') {
       await reset();
       const migrations = env.TEST_MIGRATIONS.filter(({ name }) => /^000[1-3]_/.test(name));
@@ -155,7 +167,7 @@ test.each([
       await env.DB.prepare(
         "UPDATE site_content SET home_intro_md='Intervening V1 publication' WHERE id=1",
       ).run();
-    const key = build === '001' ? await createBackup(env, recoveryTime) : recoveryKey;
+    const key = build === '001' ? await createBackup(env, new Date()) : recoveryKey;
     if (build !== '001') await putRecoverySnapshot(copy);
     const closure = new Date(recoveryTime.getTime() + 1000);
     const provider = vi
@@ -197,31 +209,72 @@ test.each([
       for (const variant of variants)
         expect((await before.request(`/images/${photo.id}/${variant}`, {}, env)).status).toBe(404);
     }
-    // A failed import keeps the site closed. Retry the same capture and closure.
-    const precedingKeys = new Set((await env.RECOVERY.list()).objects.map(({ key }) => key));
-    await env.DB.exec(
-      "CREATE TRIGGER interrupt_import BEFORE INSERT ON pricing_revisions BEGIN SELECT RAISE(ABORT,'interrupt_import'); END;",
-    );
-    await expect(restoreBackup(env, key, closure)).rejects.toThrow();
-    await expect(reopenAfterRestore(env)).rejects.toThrow('restore_not_verified');
-    expect((await before.request('/public/bootstrap', {}, env)).status).toBe(503);
-    if (permission === 'unavailable after interruption') {
-      // Lose the pinned approval record while the recovery process is stopped.
-      // Keep the original backup, media, ledger and other reconciliation inputs intact.
-      const lost = [];
-      for (const object of (await env.RECOVERY.list()).objects) {
-        if (precedingKeys.has(object.key)) continue;
-        const record = await env.RECOVERY.get(object.key);
-        if ((await record?.text())?.includes(approved.id)) lost.push(object.key);
+    if (native) {
+      const point = { bookmark: 'synthetic-001-bookmark' };
+      expect((await oldCommand('prepare-bookmark', point)).status).toBe(200);
+      // The permitted asset is available only in its eligible private recovery copy.
+      const capturedAt = new Date();
+      const privatePrefix = 'media-recovery/' + approved.id + '/';
+      await env.RECOVERY.put(
+        privatePrefix + 'manifest.json',
+        JSON.stringify({
+          id: approved.id,
+          createdAt: capturedAt.toISOString(),
+          expiresAt: new Date(capturedAt.getTime() + 28 * 86400000).toISOString(),
+        }),
+      );
+      for (const path of imageKeys(approved.id)) {
+        const object = (await env.MEDIA.get(path))!;
+        const name = path.startsWith('originals/') ? 'original' : path.split('/').at(-1)!;
+        await env.RECOVERY.put(privatePrefix + name, object.body, {
+          httpMetadata: object.httpMetadata ?? {},
+        });
+        await env.MEDIA.delete(path);
       }
-      expect.soft(lost.length, 'pinned approval record for this recovery').toBeGreaterThan(0);
-      for (const key of lost) await env.RECOVERY.delete(key);
+      // Model the pre-withdrawal D1 rows of a provider rewind. R2 is independent.
+      await insertFixtureRow(
+        'gallery_images',
+        capturedPhoto(withdrawn, { tag: publication.service }),
+      ).run();
+      expect((await oldCommand('reconcile-bookmark', { bookmark: 'different-point' })).status).toBe(
+        500,
+      );
+      expect((await oldCommand('reconcile-bookmark', point)).status).toBe(200);
+      expect((await oldCommand('reconcile-bookmark', point)).status).toBe(200);
+      expect((await oldCommand('reopen')).status).toBe(200);
+    } else {
+      // A failed import keeps the site closed. Retry the same capture and closure.
+      const precedingKeys = new Set((await env.RECOVERY.list()).objects.map(({ key }) => key));
+      await env.DB.exec(
+        "CREATE TRIGGER interrupt_import BEFORE INSERT ON pricing_revisions BEGIN SELECT RAISE(ABORT,'interrupt_import'); END;",
+      );
+      if (legacy) expect((await oldCommand('restore-copy', { key })).status).toBe(500);
+      else await expect(restoreBackup(env, key, closure)).rejects.toThrow();
+      await expect(reopenAfterRestore(env)).rejects.toThrow('restore_not_verified');
+      expect((await before.request('/public/bootstrap', {}, env)).status).toBe(503);
+      if (permission === 'unavailable after interruption') {
+        // Lose the pinned approval record while the recovery process is stopped.
+        // Keep the original backup, media, ledger and other reconciliation inputs intact.
+        const lost = [];
+        for (const object of (await env.RECOVERY.list()).objects) {
+          if (precedingKeys.has(object.key)) continue;
+          const record = await env.RECOVERY.get(object.key);
+          if ((await record?.text())?.includes(approved.id)) lost.push(object.key);
+        }
+        expect.soft(lost.length, 'pinned approval record for this recovery').toBeGreaterThan(0);
+        for (const key of lost) await env.RECOVERY.delete(key);
+      }
+      await env.DB.exec('DROP TRIGGER interrupt_import');
+      vi.resetModules();
+      const restarted = await import('../src/services/backup');
+      if (legacy) {
+        expect((await oldCommand('restore-copy', { key })).status).toBe(200);
+        expect((await oldCommand('reopen')).status).toBe(200);
+      } else {
+        await restarted.restoreBackup(env, key, closure);
+        await restarted.reopenAfterRestore(env);
+      }
     }
-    await env.DB.exec('DROP TRIGGER interrupt_import');
-    vi.resetModules();
-    const restarted = await import('../src/services/backup');
-    await restarted.restoreBackup(env, key, closure);
-    await restarted.reopenAfterRestore(env);
     if (version === 2) {
       expect(
         await env.DB.prepare('SELECT id FROM clients WHERE id=?').bind(recoveryClientId).first(),
@@ -232,7 +285,12 @@ test.each([
           .first(),
       ).toBeNull();
     }
-    const after = createApi(runtime);
+    const after = legacy
+      ? {
+          request: (path: string, _options: unknown, target: typeof env) =>
+            rehearsal.fetch(new Request('https://recovery.invalid' + path), target),
+        }
+      : createApi(runtime);
     const restoredPhotos = (
       await env.DB.prepare('SELECT id FROM gallery_images ORDER BY sort_order').all<{
         id: string;
@@ -602,6 +660,118 @@ test('private rehearsal exercises recovery and returns assertions without client
   }
 });
 
+test.each(['restore-copy', 'reconcile-bookmark', 'private-only'] as const)(
+  '001 recovery preserves questionnaire finality through %s and retry',
+  async (mode) => {
+    await reset();
+    await applyD1Migrations(
+      env.DB,
+      env.TEST_MIGRATIONS.filter(({ name }) => /^000[1-3]_/.test(name)),
+    );
+    await seedLocalDatabase(env.DB, true, '001');
+    const now = new Date();
+    const expiry = new Date(now.getTime() + 86_400_000).toISOString();
+    const token = 't'.repeat(43);
+    const invite = '01K00000000000000000000061';
+    const question = '01K00000000000000000000062';
+    const specimen = await recoverySnapshot(1);
+    await insertFixtureRow('clients', specimen.tables.clients![0]!).run();
+    await insertFixtureRow('questionnaire_invites', {
+      id: invite,
+      client_id: recoveryClientId,
+      token_hash: await sha256(token),
+      questions_snapshot: JSON.stringify([
+        {
+          id: question,
+          prompt: 'Choose a setting',
+          kind: 'short_text',
+          options: null,
+          required: true,
+          sortOrder: 0,
+        },
+      ]),
+      sent_at: now.toISOString(),
+      expires_at: expiry,
+      submitted_at: null,
+    }).run();
+    const key = await createBackup(env, now);
+    const provider = vi
+      .fn<typeof fetch>()
+      .mockRejectedValue(new Error('Unexpected provider request'));
+    const app = createApi({ now: () => now, fetch: provider });
+    const submit = () =>
+      app.request(
+        '/questionnaire/' + token,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ answers: { [question]: 'Studio fixture' } }),
+        },
+        env,
+      );
+    expect((await submit()).status).toBe(201);
+    const call = async (body: Record<string, unknown>) =>
+      rehearsal.fetch(
+        new Request('https://recovery.invalid/old-schema', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+        env,
+      );
+    const point = { bookmark: '001-questionnaire-fixture' };
+    const native = mode === 'reconcile-bookmark';
+    if (native) {
+      expect((await call({ action: 'prepare-bookmark', ...point })).status).toBe(200);
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM questionnaire_responses WHERE invite_id=?').bind(invite),
+        env.DB.prepare('UPDATE questionnaire_invites SET submitted_at=NULL WHERE id=?').bind(
+          invite,
+        ),
+      ]);
+    }
+    const restore = native
+      ? { action: mode, ...point }
+      : { action: 'restore-copy', key, authoritative: mode !== 'private-only' };
+    let firstCutoff = '';
+    for (let i = 0; i < 2; i++) {
+      expect((await call(restore)).status).toBe(200);
+      const row = await env.DB.prepare(
+        'SELECT i.submitted_at,i.expires_at,r.answers,r.submitted_at AS answered FROM questionnaire_invites i LEFT JOIN questionnaire_responses r ON i.id=r.invite_id WHERE i.id=?',
+      )
+        .bind(invite)
+        .first<{
+          submitted_at: string | null;
+          expires_at: string;
+          answers: string | null;
+          answered: string | null;
+        }>();
+      if (mode === 'private-only') {
+        expect(row?.answers).toBeNull();
+        expect(row?.submitted_at).toBeNull();
+        expect(Date.parse(row!.expires_at)).toBeLessThanOrEqual(Date.now());
+        if (i === 0) firstCutoff = row!.expires_at;
+        else expect(row!.expires_at).toBe(firstCutoff);
+      } else {
+        expect(row?.submitted_at).toBe(now.toISOString());
+        expect(row?.answered).toBe(now.toISOString());
+        expect(JSON.parse(row!.answers!)[question] === 'Studio fixture').toBe(true);
+      }
+    }
+    expect((await call({ action: 'reopen' })).status).toBe(200);
+    const repeat = await createApi({ now: () => new Date(), fetch: provider }).request(
+      '/questionnaire/' + token,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ answers: { [question]: 'Second answer' } }),
+      },
+      env,
+    );
+    expect(repeat.status).toBe(409);
+    expect(provider).not.toHaveBeenCalled();
+  },
+);
+
 test('rehearsal rejects unknown actions and mutation via GET', async () => {
   expect((await rehearsal.fetch(new Request('https://recovery.invalid/seed'), env)).status).toBe(
     404,
@@ -623,7 +793,7 @@ test('provider rollback reconciliation keeps deleted data offline until the inde
   }
   // Local simulation of D1 Time Travel; a separate remote command supplies the live proof.
   await env.DB.prepare(
-    "INSERT INTO clients(id,first_name,last_name,email,shoot_type) VALUES ('01K00000000000000000000002','Synthetic','Retained','retained@example.invalid','family')",
+    "INSERT INTO clients(id,first_name,last_name,email,session_type_id) VALUES ('01K00000000000000000000002','Synthetic','Retained','retained@example.invalid','01K00000000000000000000003')",
   ).run();
   const response = await rehearsal.fetch(
     new Request('https://recovery.invalid/provider-reconcile', { method: 'POST' }),

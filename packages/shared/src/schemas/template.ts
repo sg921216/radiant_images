@@ -1,6 +1,6 @@
 import { z } from '../validation';
 import { idSchema } from './common';
-import { hasQuestionnaireUrl, validPlaceholders } from '../templates';
+import { hasPrivateAppUrl, validPlaceholders } from '../templates';
 const messageText = (origin: string, max: number) =>
   z
     .string()
@@ -9,8 +9,8 @@ const messageText = (origin: string, max: number) =>
     .max(max)
     .refine(validPlaceholders, 'Use only the listed placeholders.')
     .refine(
-      (value) => !hasQuestionnaireUrl(value, origin),
-      'Use {{questionnaireLink}} instead of pasting a questionnaire URL.',
+      (value) => !hasPrivateAppUrl(value, origin),
+      'Remove private session links and use {{questionnaireLink}} for questionnaires.',
     );
 export const sendEmailSchema = (origin: string) =>
   z.strictObject({

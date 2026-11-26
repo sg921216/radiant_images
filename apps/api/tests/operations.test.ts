@@ -440,9 +440,13 @@ test('expired or corrupted copies cannot be restored and a failed import stays o
 test('maintenance removes expired transient state and recovery copies while retaining receipts for 31 days', async () => {
   const key = await createBackup(env, now);
   await deleteClient(env, ids[0]!, now, 'owner@example.invalid', 'synthetic');
+  await restoreBackup(env, key, now);
+  await reopenAfterRestore(env);
+  expect((await env.RECOVERY.list({ prefix: 'restore-sources/' })).objects.length).toBe(2);
   const runtime = { now: () => later(28), fetch: async () => new Response('', { status: 503 }) };
   await maintain(env, runtime);
   expect(await env.RECOVERY.head(key)).toBeNull();
+  expect((await env.RECOVERY.list({ prefix: 'restore-sources/' })).objects).toHaveLength(0);
   expect((await env.DB.prepare('SELECT * FROM exchange_codes').all()).results).toHaveLength(0);
   expect((await env.DB.prepare('SELECT * FROM inquiry_dedupe').all()).results).toHaveLength(0);
   expect((await readDeletionLedger(env)).receipts).toHaveLength(1);
@@ -491,9 +495,13 @@ test('cleanup storage failure preserves deletion receipts and retries safely', a
     },
   });
   const runtime = { now: () => later(31), fetch: async () => new Response('', { status: 503 }) };
-  await expect(maintain({ ...env, RECOVERY: broken } as Env, runtime)).rejects.toThrow();
-  expect(await env.RECOVERY.head(key)).not.toBeNull();
-  expect((await readDeletionLedger(env)).receipts).toHaveLength(1);
+  for (const day of [30, 31]) {
+    await expect(
+      maintain({ ...env, RECOVERY: broken } as Env, { ...runtime, now: () => later(day) }),
+    ).rejects.toThrow();
+    expect(await env.RECOVERY.head(key)).not.toBeNull();
+    expect((await readDeletionLedger(env)).receipts).toHaveLength(1);
+  }
   await maintain(env, runtime);
   expect((await readDeletionLedger(env)).receipts).toHaveLength(0);
 });
@@ -514,19 +522,21 @@ test('original and all three variants recover privately; staged orphans and expi
   await deleteImage(env, runtime, id, 'owner@example.invalid', 'synthetic');
   expect((await env.MEDIA.list()).objects).toHaveLength(0);
   await restoreBackup(env, backup, later(1));
-  for (const [index, key] of imageKeys(id).entries())
-    expect(Array.from(new Uint8Array(await (await env.MEDIA.get(key))!.arrayBuffer()))).toEqual([
-      1,
-      2,
-      index,
-    ]);
+  for (const [index, key] of imageKeys(id).entries()) {
+    expect(await env.MEDIA.head(key)).toBeNull();
+    const privateKey =
+      'media-recovery/' + id + '/' + (index === 0 ? 'original' : key.split('/').at(-1));
+    expect(
+      Array.from(new Uint8Array(await (await env.RECOVERY.get(privateKey))!.arrayBuffer())),
+    ).toEqual([1, 2, index]);
+  }
   await reopenAfterRestore(env);
   await env.MEDIA.put(`images/${ids[0]}/full.webp`, 'synthetic orphan', {
     customMetadata: { createdAt: now.toISOString() },
   });
   await maintain(env, { ...runtime, now: () => later(28) });
   expect((await env.RECOVERY.list({ prefix: 'media-recovery/' })).objects).toHaveLength(0);
-  expect((await env.MEDIA.list()).objects).toHaveLength(4);
+  expect((await env.MEDIA.list()).objects).toHaveLength(0);
   await env.MEDIA.delete(imageKeys(id));
   await expect(restoreMedia(env, id, later(28))).rejects.toThrow();
 });

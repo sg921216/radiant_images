@@ -27,6 +27,8 @@ export function inspectOperations(input: MonitorInput, now: Date) {
     missedRemovalTarget: 0,
     overdueReceipts: 0,
     recoveryBytes: 0,
+    newestEnvelopeBytes: 0,
+    envelopeGrowthBytes: 0,
   };
   const current = now.getTime();
   const fresh = (value: unknown, age: number) => {
@@ -52,6 +54,7 @@ export function inspectOperations(input: MonitorInput, now: Date) {
       issues.add(`${name}_job_unhealthy`);
   }
   let newestBackup = -Infinity;
+  const sizes: { created: number; bytes: number }[] = [];
   for (const object of input.objects) {
     if (!Number.isSafeInteger(object.size) || object.size < 0) {
       issues.add('recovery_metadata_invalid');
@@ -67,7 +70,11 @@ export function inspectOperations(input: MonitorInput, now: Date) {
       const expires = timestamp(object.custom_metadata?.expiresAt);
       if (!object.custom_metadata?.createdAt || expires !== created + 28 * DAY)
         issues.add('recovery_metadata_invalid');
-      else newestBackup = Math.max(newestBackup, created);
+      else {
+        newestBackup = Math.max(newestBackup, created);
+        sizes.push({ created, bytes: object.size });
+        if (object.size >= 12 * 1024 ** 2) issues.add('backup_envelope_capacity');
+      }
     }
     if (object.key.startsWith('backups/') || object.key.startsWith('media-recovery/')) {
       if (current - created >= 28 * DAY + GRACE) counts.overdueRecovery++;
@@ -77,6 +84,9 @@ export function inspectOperations(input: MonitorInput, now: Date) {
       counts.overdueReceipts++;
   }
   if (current - newestBackup > 30 * 3_600_000) issues.add('backup_missing_or_stale');
+  sizes.sort((a, b) => b.created - a.created);
+  counts.newestEnvelopeBytes = sizes[0]?.bytes ?? 0;
+  counts.envelopeGrowthBytes = sizes[1] ? counts.newestEnvelopeBytes - sizes[1].bytes : 0;
   if (counts.overdueRecovery) issues.add('recovery_cleanup_overdue');
   if (counts.missedRemovalTarget) issues.add('recovery_removal_target_missed');
   if (counts.overdueReceipts) issues.add('receipt_cleanup_overdue');

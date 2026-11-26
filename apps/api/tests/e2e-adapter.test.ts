@@ -147,7 +147,9 @@ test.each(['write', 'restore'])(
       expect((await env.RECOVERY.list({ prefix: 'backups/' })).objects).toHaveLength(0);
     } else {
       const snapshot = await recoverySnapshot(1);
-      snapshot.tables.client_emails = [{ ...row, client_id: snapshot.tables.clients![0]!.id! }];
+      snapshot.tables.client_emails = [
+        { ...row, template_id: null, client_id: snapshot.tables.clients![0]!.id! },
+      ];
       await putRecoverySnapshot(snapshot);
       await expect(restoreBackup(env, recoveryKey, recoveryTime)).rejects.toThrow(
         /sensitive_history/,

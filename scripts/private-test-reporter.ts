@@ -7,6 +7,7 @@ import type {
 } from '@playwright/test/reporter';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve, relative, isAbsolute } from 'node:path';
+import { retainStepTrace } from './private-step-trace';
 import { sanitizeTestOutput } from './sanitize-test-output';
 function scrub(value: unknown, seen = new WeakSet<object>()) {
   if (!value || typeof value !== 'object' || seen.has(value)) return;
@@ -20,7 +21,8 @@ function scrub(value: unknown, seen = new WeakSet<object>()) {
 }
 export default class PrivateTestReporter implements Reporter {
   onStepBegin(_test: TestCase, _result: TestResult, step: TestStep) {
-    step.title = sanitizeTestOutput(step.title);
+    // Playwright includes filled values and navigation URLs in its API step titles.
+    step.title = step.category === 'pw:api' ? 'Browser action' : sanitizeTestOutput(step.title);
   }
   onStepEnd(_test: TestCase, _result: TestResult, step: TestStep) {
     scrub(step);
@@ -28,7 +30,8 @@ export default class PrivateTestReporter implements Reporter {
   onError(error: TestError) {
     scrub(error);
   }
-  onTestEnd(_test: TestCase, result: TestResult) {
+  onTestEnd(test: TestCase, result: TestResult) {
+    retainStepTrace(result, test.location.file);
     scrub(result);
     for (const attachment of result.attachments) {
       if (attachment.body && /text|json/.test(attachment.contentType))

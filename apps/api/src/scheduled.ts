@@ -5,7 +5,13 @@ import { expireDeletionReceipts, reconcileDeletions } from './services/clientDel
 import { allObjects, maintainMedia, removeVerified } from './services/mediaRecovery';
 import { senderVerification } from './services/email';
 import { fallbackAudit } from './services/audit';
-export async function maintain(env: Env, runtime: Runtime): Promise<void> {
+import { privateSourcePrefix } from './services/recoveryEvidence';
+import { databaseVersion } from './services/backupFormat';
+import { historyRepairStatements } from './services/verificationHistory';
+async function repairHistory(env: Env) {
+  if ((await databaseVersion(env.DB)) === 2) await env.DB.batch(historyRepairStatements(env.DB));
+}
+export async function maintain(env: Env, runtime: Runtime, repair = true): Promise<void> {
   if (await restoreStatus(env)) throw new Error('restore_in_progress');
   const now = runtime.now();
   await env.DB.batch([
@@ -21,11 +27,13 @@ export async function maintain(env: Env, runtime: Runtime): Promise<void> {
     ),
   ]);
   await reconcileDeletions(env);
-  for (const object of await allObjects(env.RECOVERY, 'backups/')) {
-    const expires = Date.parse(object.customMetadata?.expiresAt ?? '');
-    if (!Number.isFinite(expires)) throw new Error('backup_expiry_missing');
-    if (now.getTime() >= expires) await removeVerified(env.RECOVERY, [object.key]);
-  }
+  if (repair) await repairHistory(env);
+  for (const prefix of ['backups/', privateSourcePrefix])
+    for (const object of await allObjects(env.RECOVERY, prefix)) {
+      const expires = Date.parse(object.customMetadata?.expiresAt ?? '');
+      if (!Number.isFinite(expires)) throw new Error('backup_expiry_missing');
+      if (now.getTime() >= expires) await removeVerified(env.RECOVERY, [object.key]);
+    }
   await maintainMedia(env, now);
   await expireDeletionReceipts(env, now);
 }
@@ -111,9 +119,11 @@ async function trackOperation(
 }
 export async function runScheduled(cron: string, env: Env, runtime: Runtime): Promise<void> {
   try {
-    await trackOperation(env, runtime, 'maintenance', () => maintain(env, runtime));
-    if (cron === '0 3 * * *') {
+    const daily = cron === '0 3 * * *';
+    await trackOperation(env, runtime, 'maintenance', () => maintain(env, runtime, !daily));
+    if (daily) {
       await trackOperation(env, runtime, 'backup', () => createBackup(env, runtime.now()));
+      await repairHistory(env);
       await healthSignal(env, runtime);
     }
   } catch {

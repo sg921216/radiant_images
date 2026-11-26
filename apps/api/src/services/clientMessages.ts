@@ -2,7 +2,7 @@ import { ulid } from 'ulid';
 import {
   sendEmailSchema,
   expandTemplate,
-  hasQuestionnaireUrl,
+  hasPrivateAppUrl,
   OMITTED_QUESTIONNAIRE_LINK,
 } from '@radiant/shared';
 import type { Env } from '../env';
@@ -57,8 +57,8 @@ export async function sendClientMessage(
   const historySubject = expandTemplate(input.subject, client, OMITTED_QUESTIONNAIRE_LINK),
     historyBody = expandTemplate(input.body, client, OMITTED_QUESTIONNAIRE_LINK);
   if (
-    hasQuestionnaireUrl(historySubject, env.WEB_ORIGIN) ||
-    hasQuestionnaireUrl(historyBody, env.WEB_ORIGIN) ||
+    hasPrivateAppUrl(historySubject, env.WEB_ORIGIN) ||
+    hasPrivateAppUrl(historyBody, env.WEB_ORIGIN) ||
     subject.length > 200 ||
     /[\r\n\0]/.test(subject)
   ) {
@@ -69,7 +69,7 @@ export async function sendClientMessage(
     throw new ApiFault(
       400,
       'message_invalid',
-      'Check the expanded subject and use {{questionnaireLink}} for questionnaire links.',
+      'Check the expanded subject, remove private session links and use {{questionnaireLink}} for questionnaires.',
     );
   }
   const outcome = await sendEmail(env, runtime, {

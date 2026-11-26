@@ -9,6 +9,7 @@ import { ApiFault } from '../middleware/validate';
 import { activeBannerQuery } from './banners';
 import { decodeCategories, publishedCategoriesSql } from './categories';
 import { galleryReadSql, galleryView } from './images';
+import { databaseVersion } from './backupFormat';
 
 type Row = Record<string, unknown>;
 export const pricingSql = `SELECT r.id AS revisionId,r.published_at AS publishedAt,p.id,p.shoot_type AS shootType,p.sort_order AS sortOrder,
@@ -45,7 +46,14 @@ export async function publicContent(env: Env, now: Date, version: 'archived' | '
     activeBannerQuery(db, now),
     db.prepare(pricingSql),
   ];
-  if (version !== 'archived')
+  const predecessor = version === '001' && (await databaseVersion(db)) === 1;
+  if (predecessor)
+    queries.push(
+      db.prepare(
+        'SELECT id,tag,alt_text AS altText,sort_order AS sortOrder,width,height FROM gallery_images ORDER BY sort_order',
+      ),
+    );
+  else if (version !== 'archived')
     queries.push(
       db.prepare(galleryReadSql + ' ORDER BY sort_order'),
       db.prepare(publishedCategoriesSql),
@@ -87,6 +95,14 @@ export async function publicContent(env: Env, now: Date, version: 'archived' | '
     pricing: decodePricing(prices!),
   };
   if (version === 'archived') return bootstrapSchema.parse({ ...common, gallery: [] });
+  if (predecessor)
+    return bootstrapSchema.parse({
+      ...common,
+      gallery: photos.map(({ tag, ...row }) => {
+        const { categoryId: _unused, ...image } = galleryView(env, { ...row, categoryId: null });
+        return { ...image, tag };
+      }),
+    });
   const gallery = photos.map((row) => galleryView(env, row)),
     categories = decodeCategories(categoryRows);
   if (version === '001') {

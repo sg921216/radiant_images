@@ -32,6 +32,36 @@ if (action === 'monitor' || action === 'monitor-s3') {
     await collectOperations(read),
     new Date(Date.now() + Number(clock) * 86_400_000),
   );
+} else if (action === 'old-schema') {
+  const [operation, selector, source] = process.argv.slice(3);
+  if (
+    source &&
+    (source !== 'private-only' || !['restore-copy', 'prepare-bookmark'].includes(operation ?? ''))
+  )
+    throw new Error('Invalid recovery source option.');
+  if (
+    !operation ||
+    !['prepare-bookmark', 'reconcile-bookmark', 'restore-copy', 'reopen'].includes(operation)
+  )
+    throw new Error('Choose a documented 001 recovery operation.');
+  if (operation !== 'reopen' && !selector) throw new Error('A recovery point is required.');
+  const body = {
+    action: operation,
+    ...(source ? { authoritative: false } : {}),
+    ...(operation === 'reopen'
+      ? {}
+      : operation === 'restore-copy'
+        ? { key: selector }
+        : { bookmark: selector }),
+  };
+  const response = await fetch(root + '/old-schema', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(120000),
+  });
+  result = await response.json();
+  if (!response.ok) process.exitCode = 1;
 } else if (action === 'cron-receipt') {
   result = await (
     await fetch(`${root}/objects/rehearsal/cron.json`, { signal: AbortSignal.timeout(30_000) })
@@ -51,6 +81,11 @@ if (action === 'monitor' || action === 'monitor-s3') {
   result = await response.json();
   if (!response.ok) process.exitCode = 1;
 }
-const record = { at, action, clockOffsetDays: Number(clock), result };
+const record = {
+  at,
+  action,
+  ...(action === 'old-schema' ? {} : { clockOffsetDays: Number(clock) }),
+  result,
+};
 appendFileSync(`${directory}/results.jsonl`, JSON.stringify(record) + '\n');
 console.log(JSON.stringify(record));

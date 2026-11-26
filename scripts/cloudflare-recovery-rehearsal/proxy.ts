@@ -3,6 +3,12 @@ type ProxyEnv = Pick<ApiBindings, 'MEDIA' | 'RECOVERY'> & { TARGET: Fetcher };
 export default {
   async fetch(request: Request, env: ProxyEnv) {
     const url = new URL(request.url);
+    if (
+      (request.method === 'POST' && url.pathname === '/old-schema') ||
+      (request.method === 'GET' &&
+        (url.pathname.startsWith('/public/') || url.pathname.startsWith('/images/')))
+    )
+      return env.TARGET.fetch(request);
     if (request.method === 'GET') {
       if (
         [
