@@ -33,6 +33,46 @@ if (action === 'monitor' || action === 'monitor-s3') {
     await collectOperations(read),
     new Date(Date.now() + Number(clock) * 86_400_000),
   );
+} else if (action === 'questionnaire-check') {
+  const run = process.env.RI_RECOVERY_RUN;
+  if (!run || process.argv.length !== 3)
+    throw new Error('Select the disposable run and supply the private fixture on stdin.');
+  let input;
+  try {
+    input = JSON.parse(readFileSync(0, 'utf8'));
+  } catch {
+    throw new Error('Invalid private questionnaire fixture.');
+  }
+  if (
+    !input ||
+    !['submitted', 'expired', 'pending', 'deleted'].includes(input.caseId) ||
+    typeof input.ownerToken !== 'string' ||
+    !/^[A-Za-z0-9_-]{43}$/.test(input.ownerToken)
+  )
+    throw new Error('Invalid private questionnaire fixture.');
+  const { ownerToken, ...sample } = input;
+  const response = await fetch(root + '/questionnaire-check', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Rehearsal-Run': run,
+      Authorization: 'Bearer ' + ownerToken,
+    },
+    body: JSON.stringify(sample),
+    signal: AbortSignal.timeout(30_000),
+    redirect: 'error',
+  });
+  const receipt = await response.json().catch(() => null);
+  const ok =
+    response.status === 200 &&
+    receipt !== null &&
+    typeof receipt === 'object' &&
+    'ok' in receipt &&
+    receipt.ok === true &&
+    'caseId' in receipt &&
+    receipt.caseId === sample.caseId;
+  result = { caseId: sample.caseId, ok, status: response.status };
+  if (!ok) process.exitCode = 1;
 } else if (action === 'capacity') {
   const run = process.env.RI_RECOVERY_RUN;
   if (!run || clock !== 'seed')
@@ -138,7 +178,9 @@ if (action === 'monitor' || action === 'monitor-s3') {
 const record = {
   at,
   action,
-  ...(['old-schema', 'v1-bookmark', 'recovery-copy', 'capacity'].includes(action ?? '')
+  ...(['old-schema', 'v1-bookmark', 'recovery-copy', 'capacity', 'questionnaire-check'].includes(
+    action ?? '',
+  )
     ? {}
     : { clockOffsetDays: Number(clock) }),
   result,

@@ -1,7 +1,7 @@
 import { applyD1Migrations, reset } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import type { PricingRevision } from '@radiant/shared';
-import { expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { parse } from 'yaml';
 import publication from '../../../e2e/fixtures/recovered-publication.json';
 import contractSource from '../../../specs/002-radiant-images-v1-intent/contracts/openapi.yaml?raw';
@@ -32,7 +32,13 @@ type Photo = typeof publication.photos.approved;
 const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 
 function insertFixtureRow(
-  table: 'clients' | 'client_session_details' | 'gallery_images' | 'questionnaire_invites',
+  table:
+    | 'clients'
+    | 'client_session_details'
+    | 'gallery_images'
+    | 'questionnaire_invites'
+    | 'client_emails'
+    | 'questionnaire_responses',
   row: Record<string, string | number | null>,
 ) {
   const columns = Object.keys(row);
@@ -521,15 +527,26 @@ test.each([1, 2] as const)(
   },
 );
 
-test.each([1, 2] as const)(
-  'a v%i restore and retry preserve the last accepted questionnaire submission',
-  async (version) => {
-    await seedLocalDatabase(env.DB, true);
+test.each(
+  (['v1 copy', 'v2 copy', 'native bookmark'] as const).flatMap((point) =>
+    [true, false].map((authoritative) => ({ point, authoritative })),
+  ),
+)(
+  '$point and retry verify questionnaire handlers with authoritative state $authoritative',
+  async ({ point, authoritative }) => {
+    const columns = (await env.DB.prepare('PRAGMA table_info(clients)').all<{ name: string }>())
+      .results;
+    const oldSchema = columns.some(({ name }) => name === 'shoot_type');
+    const operations = oldSchema
+      ? { prepare: 'prepare-bookmark', reconcile: 'reconcile-bookmark', restore: 'restore-copy' }
+      : { prepare: 'prepare', reconcile: 'reconcile', restore: 'restore' };
+    await seedLocalDatabase(env.DB, true, oldSchema ? '001' : 'V1');
     const deletedClientId = '01K00000000000000000000004';
     const submittedInvite = '01K00000000000000000000005';
     const pendingInvite = '01K00000000000000000000006';
     const deletedInvite = '01K00000000000000000000007';
     const unconfirmedInvite = '01K00000000000000000000009';
+    const completedInvite = '01K00000000000000000000010';
     const questionId = '01K00000000000000000000008';
     const questions = JSON.stringify([
       {
@@ -545,6 +562,11 @@ test.each([1, 2] as const)(
     const closure = new Date(recoveryTime.getTime() + 2_000);
     const expiry = new Date(recoveryTime.getTime() + 30 * 86_400_000).toISOString();
     const submittedToken = 's'.repeat(43);
+    await env.DB.prepare(
+      "INSERT INTO questionnaire_questions(id,prompt,kind,options,required,sort_order) VALUES (?,'Test setting','short_text',NULL,1,0)",
+    )
+      .bind(questionId)
+      .run();
     const makeCopy = async (format: 1 | 2) => {
       const copy = await recoverySnapshot(format);
       copy.tables.clients!.push({
@@ -557,6 +579,7 @@ test.each([1, 2] as const)(
         [pendingInvite, recoveryClientId, 'p'.repeat(43)],
         [deletedInvite, deletedClientId, 'd'.repeat(43)],
         [unconfirmedInvite, recoveryClientId, 'u'.repeat(43)],
+        [completedInvite, recoveryClientId, 'c'.repeat(43)],
       ] as const) {
         copy.tables.questionnaire_invites!.push({
           id,
@@ -565,29 +588,46 @@ test.each([1, 2] as const)(
           questions_snapshot: questions,
           sent_at: recoveryTime.toISOString(),
           expires_at: expiry,
-          submitted_at: null,
+          submitted_at: id === completedInvite ? recoveryTime.toISOString() : null,
+        });
+        copy.tables.client_emails!.push({
+          id,
+          client_id: client,
+          template_id: null,
+          questionnaire_invite_id: id,
+          subject: 'Synthetic questionnaire',
+          body: '[questionnaire link omitted]',
+          gmail_message_id: id,
+          sent_at: recoveryTime.toISOString(),
         });
       }
+      copy.tables.questionnaire_responses!.push({
+        invite_id: completedInvite,
+        answers: JSON.stringify({ [questionId]: 'Synthetic studio' }),
+        submitted_at: recoveryTime.toISOString(),
+      });
       return copy;
     };
-    // Install the live fixture directly. Each invite is still pending at capture.
     const legacy = await makeCopy(1);
-    const columns = (await env.DB.prepare('PRAGMA table_info(clients)').all<{ name: string }>())
-      .results;
-    const live = columns.some(({ name }) => name === 'shoot_type') ? legacy : await makeCopy(2);
-    for (const table of ['clients', 'questionnaire_invites'] as const) {
-      for (const row of live.tables[table]!) await insertFixtureRow(table, row).run();
-    }
-    await putRecoverySnapshot(version === 1 ? legacy : await makeCopy(2));
+    const live = oldSchema ? legacy : await makeCopy(2);
+    const captured = (
+      ['clients', 'questionnaire_invites', 'questionnaire_responses', 'client_emails'] as const
+    ).flatMap((table) => live.tables[table]!.map((row) => insertFixtureRow(table, row)));
+    await env.DB.batch(captured);
+    if (point !== 'native bookmark')
+      await putRecoverySnapshot(point === 'v1 copy' ? legacy : await makeCopy(2));
     // The last authoritative live state cannot confirm this captured pending invitation.
-    await env.DB.prepare('DELETE FROM questionnaire_invites WHERE id=?')
-      .bind(unconfirmedInvite)
-      .run();
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM client_emails WHERE questionnaire_invite_id=?').bind(
+        unconfirmedInvite,
+      ),
+      env.DB.prepare('DELETE FROM questionnaire_invites WHERE id=?').bind(unconfirmedInvite),
+    ]);
     let current = submittedAt;
     const provider = vi
       .fn<typeof fetch>()
       .mockRejectedValue(new Error('Unexpected provider request'));
-    const app = createApp({ now: () => current, fetch: provider });
+    const app = (oldSchema ? createApi : createApp)({ now: () => current, fetch: provider });
     const submit = (token = submittedToken) =>
       app.request(
         `/questionnaire/${token}`,
@@ -601,9 +641,136 @@ test.each([1, 2] as const)(
     expect((await submit()).status).toBe(201);
     await deleteClient(env, deletedClientId, closure, 'owner@example.invalid', 'recovery-fixture');
     current = closure;
-    await restoreBackup(env, recoveryKey, closure);
-    await restoreBackup(env, recoveryKey, closure);
-    await reopenAfterRestore(env);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(closure);
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const run = '20261126-ab1234';
+    const bindings = Object.assign({}, env, {
+      REHEARSAL_TARGET: 'disposable-recovery',
+      REHEARSAL_RUN: run,
+    });
+    const url = 'https://recovery.invalid/' + (oldSchema ? 'old-schema' : 'recovery-copy');
+    const operate = async (operator: typeof rehearsal, action: string, fields = {}) => {
+      const response = await operator.fetch(
+        new Request(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Rehearsal-Run': run },
+          body: JSON.stringify({ action, ...fields }),
+        }),
+        bindings,
+      );
+      expect(response.status, action).toBe(200);
+    };
+    const bookmark = 'pending-questionnaires';
+    if (point === 'native bookmark') {
+      await operate(rehearsal, operations.prepare, {
+        bookmark,
+        authoritative,
+      });
+      // Rewind D1 fixture rows only. The independent closure evidence and deletion receipt stay in R2.
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM clients WHERE id IN (?,?)').bind(
+          recoveryClientId,
+          deletedClientId,
+        ),
+        ...captured,
+      ]);
+    }
+    const action = point === 'native bookmark' ? operations.reconcile : operations.restore;
+    const params = point === 'native bookmark' ? { bookmark } : { key: recoveryKey, authoritative };
+    await operate(rehearsal, action, params);
+    vi.resetModules();
+    const { default: restarted } =
+      await import('../../../scripts/cloudflare-recovery-rehearsal/worker');
+    await operate(restarted, action, params);
+    await operate(restarted, 'reopen');
+    const check = async (
+      token: string,
+      caseId: string,
+      id: string,
+      expiresAt: string,
+      authorization?: string,
+    ) => {
+      const request = new Request('https://recovery.invalid/questionnaire-check', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Rehearsal-Run': run,
+          Authorization: authorization ?? (await ownerHeaders(env, new Date())).Authorization,
+        },
+        body: JSON.stringify({
+          caseId,
+          token,
+          clientId: caseId === 'deleted' ? deletedClientId : recoveryClientId,
+          inviteId: id,
+          questions: JSON.parse(questions),
+          answers: { [questionId]: 'Synthetic studio' },
+          expiresAt,
+          submittedAt:
+            caseId === 'submitted'
+              ? (id === completedInvite ? recoveryTime : submittedAt).toISOString()
+              : null,
+        }),
+      });
+      return restarted.fetch(request, bindings);
+    };
+    const inspect = async (token: string, caseId: string, id: string, expiresAt: string) => {
+      const response = await check(token, caseId, id, expiresAt);
+      expect(response.status, caseId).toBe(200);
+      expect(await response.json()).toEqual({ ok: true, caseId });
+    };
+    // The probe needs a fresh authenticated owner read before it may consume a control.
+    const denied = await check(
+      submittedToken,
+      'submitted',
+      submittedInvite,
+      expiry,
+      'Bearer rejected',
+    );
+    expect(denied.status).toBe(401);
+    const mismatch = await check(submittedToken, 'pending', submittedInvite, expiry);
+    expect(mismatch.status).toBe(409);
+    expect(await mismatch.json()).toEqual({ ok: false, issue: 'questionnaire_mismatch' });
+    await inspect('c'.repeat(43), 'submitted', completedInvite, expiry);
+    // The second set of synthetic visitors arrives in the next questionnaire rate-limit window.
+    current = new Date(closure.getTime() + 600_000);
+    vi.setSystemTime(current);
+    if (!authoritative) {
+      await inspect(submittedToken, 'expired', submittedInvite, closure.toISOString());
+      await inspect('p'.repeat(43), 'expired', pendingInvite, closure.toISOString());
+      await inspect('d'.repeat(43), 'deleted', deletedInvite, expiry);
+      expect(provider).not.toHaveBeenCalled();
+      const mailbox: string[] = [];
+      provider.mockImplementation(async (url, init) => {
+        if (String(url) === 'https://oauth2.googleapis.com/token')
+          return Response.json({ access_token: 'synthetic' });
+        if (String(url) !== 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send')
+          throw new Error('Unexpected fixture provider');
+        const raw = JSON.parse(String(init?.body)).raw as string;
+        const mime = atob(raw.replaceAll('-', '+').replaceAll('_', '/'));
+        const message = atob(mime.split('\r\n\r\n')[1]!.replace(/\s/g, ''));
+        mailbox.push(message);
+        return Response.json({ id: 'synthetic-owner-reissue' });
+      });
+      const reissue = await app.request(
+        '/admin/clients/' + recoveryClientId + '/questionnaires',
+        {
+          method: 'POST',
+          headers: await ownerHeaders(env, current),
+        },
+        env,
+      );
+      expect(reissue.status).toBe(201);
+      expect(mailbox).toHaveLength(1);
+      const token = mailbox[0]!.match(/\/q\/([A-Za-z0-9_-]{43})/)?.[1];
+      expect(Boolean(token && token !== submittedToken)).toBe(true);
+      expect((await submit(token!)).status).toBe(201);
+      expect((await submit(submittedToken)).status).toBe(409);
+      expect(mailbox).toHaveLength(1);
+      return;
+    }
     const detail = await app.request(
       `/admin/clients/${recoveryClientId}`,
       { headers: await ownerHeaders(env, current) },
@@ -637,7 +804,7 @@ test.each([1, 2] as const)(
     });
     expect
       .soft(questionnaires.map(({ id }) => id).sort())
-      .toEqual([submittedInvite, pendingInvite, unconfirmedInvite].sort());
+      .toEqual([submittedInvite, pendingInvite, unconfirmedInvite, completedInvite].sort());
     expect(
       await env.DB.prepare('SELECT id FROM clients WHERE id=?').bind(deletedClientId).first(),
     ).toBeNull();
@@ -646,8 +813,10 @@ test.each([1, 2] as const)(
         .bind(deletedInvite)
         .first(),
     ).toBeNull();
-    expect.soft((await submit()).status).toBe(409);
-    expect.soft((await submit('u'.repeat(43))).status).toBe(409);
+    await inspect(submittedToken, 'submitted', submittedInvite, expiry);
+    await inspect('u'.repeat(43), 'expired', unconfirmedInvite, closure.toISOString());
+    await inspect('p'.repeat(43), 'pending', pendingInvite, expiry);
+    await inspect('d'.repeat(43), 'deleted', deletedInvite, expiry);
     expect(provider).toHaveBeenCalledTimes(0);
   },
 );

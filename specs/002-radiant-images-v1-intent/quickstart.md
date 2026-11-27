@@ -102,6 +102,19 @@ Run the Worker recovery suites with both an eligible v1 snapshot and a v2 snapsh
 
 **Questionnaires after recovery.** Capture a pending invitation for a surviving synthetic client. Submit it after capture and before closing and draining writes. Pin the last authoritative state before restore. Exercise a v1 and a v2 R2 recovery and a native D1 bookmark rollback. The old link must refuse a second submission. The owner must see the original answers and submission time exactly once. Include a confirmed unused invitation that still works once before its original deadline, an already completed response and a later-deleted client. On an independent run with no trustworthy current source, verify the restored pending invitation shows as expired, with its questions and redacted history intact. Retry reconciliation after restart and verify zero recovery sends. Test owner-initiated reissue separately through the synthetic mailbox. [Questionnaire recovery rules](./data-model.md#questionnaire-invitations-during-recovery)
 
+Run the local questionnaire recovery matrix from the repository root. The second command uses the T019 bundle at its recorded path and the archived 001 application source.
+
+```sh
+pnpm exec vitest run apps/api/tests/recovery-rehearsal.test.ts -t "verify questionnaire handlers"
+pnpm exec vitest run --config scripts/cloudflare-recovery-rehearsal/legacy-questionnaire.config.ts
+```
+
+For the disposable Cloudflare trial, keep the fixture oracle outside D1 before capture. Retain the synthetic client and invite IDs, original token, question snapshot, valid test answers and expected timestamps privately. Include one redacted invitation message in each captured history. After reopening private handler access, create a fresh rehearsal session for the synthetic allowlisted owner. Keep public ingress closed.
+
+1. Set `RI_RECOVERY_RUN` to the existing disposable run. Run `pnpm exec tsx scripts/cloudflare-recovery-rehearsal/prepare-questionnaire.ts 001` or use `V1` for the migrated database. Check the generated configuration against that run's D1 identity. With port 8797 free, start `pnpm exec wrangler dev --config <generated-config>`. Its D1 binding accesses the remote fixture. Each handler call carries the token in process memory behind the single loopback path.
+2. Pipe one UTF-8 JSON fixture into `pnpm exec tsx scripts/cloudflare-recovery-rehearsal/run.ts questionnaire-check`. Supply `ownerToken`, `clientId`, `inviteId`, `token`, `questions`, `answers`, `expiresAt`, `submittedAt` and `caseId`. The case IDs are `submitted`, `expired`, `deleted` and `pending`. Use the original submission time for a completed response and null for an unanswered invitation. For a pending invitation expired by recovery, use the cutoff recorded at closure. Keep the input in private fixture storage. The runner records only the case, HTTP status and outcome.
+3. Run the pending control after the readback checks. It consumes the original invitation once, checks the repeat refusal and reads the saved answer through the owner handler. Respect the questionnaire request limit when running several cases on the same network. Follow the separate owner-reissue step against the synthetic mailbox. Record the restored build, recovery point and source availability with the case outcomes.
+
 The private recovery rehearsal Worker also runs directly against a disposable 0001–0003 database and its bound R2 buckets. With its existing loopback proxy running on port 8797, keep ingress and schedules closed and drain admitted writes. Use one recovery point per attempt. Append `private-only` to the restore-copy or prepare-bookmark command if authoritative live state is unavailable. This expires unverified pending invitations at closure and omits unverified portraits.
 
 - For an eligible R2 copy, run `pnpm exec tsx scripts/cloudflare-recovery-rehearsal/run.ts old-schema restore-copy <backup-key>`.

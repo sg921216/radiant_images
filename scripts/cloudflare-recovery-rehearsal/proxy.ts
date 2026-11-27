@@ -5,7 +5,13 @@ export default {
     const url = new URL(request.url);
     if (
       (request.method === 'POST' &&
-        ['/old-schema', '/v1-bookmark', '/recovery-copy', '/capacity'].includes(url.pathname)) ||
+        [
+          '/old-schema',
+          '/v1-bookmark',
+          '/recovery-copy',
+          '/capacity',
+          '/questionnaire-check',
+        ].includes(url.pathname)) ||
       (request.method === 'GET' &&
         (url.pathname.startsWith('/public/') || url.pathname.startsWith('/images/')))
     )

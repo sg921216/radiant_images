@@ -1,7 +1,7 @@
 {
   "run": "20261126-1a32b1",
   "scope": "Private disposable recovery Worker, D1, MEDIA and RECOVERY buckets",
-  "state": "hosted alarm armed",
+  "state": "verified",
   "scheduledUtc": "2026-11-27T00:10:00Z",
   "historicalVerificationMessages": 9600,
   "peakWeekVerificationMessages": 7000,
@@ -24,5 +24,29 @@
   "controllerVersion": "18d2cdf3-7188-4225-a054-dd398fc939b0",
   "privateResultObject": "radiant-recovery-20261126-1a32b1-recovery/rehearsal/t066-capacity/result.json",
   "localEvidenceRefresh": "python .wrangler/recovery-rehearsal/20261126-1a32b1/collect_hosted.py",
-  "remoteRestore": null
+  "remoteRestore": {
+    "at": "2026-11-27T00:10:05.511Z",
+    "run": "20261126-1a32b1",
+    "githubRun": 45887302363,
+    "state": "verified",
+    "usage": 0,
+    "counts": {
+      "clients": 200,
+      "emails": 17002,
+      "audits": 4800
+    },
+    "day28Refused": true,
+    "matchedPriorNote": true,
+    "revisionRenewed": true,
+    "footprint": {
+      "objects": 42,
+      "bytes": 6206841,
+      "liveMedia": 620,
+      "envelopes": 6194897,
+      "privateMedia": 0,
+      "manifests": 0,
+      "receipts": 80,
+      "other": 11244
+    }
+  }
 }

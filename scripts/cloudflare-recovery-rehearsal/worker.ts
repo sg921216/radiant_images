@@ -1,6 +1,7 @@
 import { oldSchemaRecovery } from '../../apps/api/rehearsal/old-schema';
 import { v1Bookmark } from '../../apps/api/rehearsal/v1-bookmark';
 import { recoveryCopy } from '../../apps/api/rehearsal/copy';
+import questionnaireCheck from '../../apps/api/rehearsal/questionnaire-check';
 import { capacityFixture } from './capacity';
 import type { Env } from '../../apps/api/src/env';
 import type { Runtime } from '../../apps/api/src/services/runtime';
@@ -475,6 +476,7 @@ async function execute(action: string, env: Env) {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const action = new URL(request.url).pathname.slice(1);
+    if (action === 'questionnaire-check') return questionnaireCheck.fetch(request, env);
     if (action === 'capacity') {
       try {
         return await capacityFixture(request, env);

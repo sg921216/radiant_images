@@ -1,4 +1,30 @@
 import { resolve } from 'node:path';
+import { randomBytes } from 'node:crypto';
+
+export function questionnaireConfig(base: ReturnType<typeof recoveryConfig>, main: string) {
+  return {
+    name: base.name + '-questionnaire',
+    main,
+    compatibility_date: base.compatibility_date,
+    compatibility_flags: base.compatibility_flags,
+    workers_dev: false,
+    preview_urls: false,
+    routes: [],
+    dev: { ip: '127.0.0.1', port: 8797 },
+    d1_databases: base.d1_databases.map(({ binding, database_id, database_name }) => ({
+      binding,
+      database_id,
+      database_name,
+      remote: true,
+    })),
+    vars: {
+      ...base.vars,
+      OWNER_ALLOWLIST: 'owner@example.invalid',
+      RATE_LIMIT_KEY: randomBytes(32).toString('hex'),
+    },
+    observability: { enabled: false },
+  };
+}
 
 export function recoveryDirectory(run?: string) {
   if (!run) return '.wrangler/recovery-rehearsal';
