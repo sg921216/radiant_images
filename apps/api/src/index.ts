@@ -94,7 +94,13 @@ export function createApp(
     if (readKey) {
       if (readKey !== 'public')
         await authenticate(c.env, c.req.header('Authorization'), runtime.now());
-      const response = await c.env.BULK_READS.getByName(readKey).fetch(c.req.raw);
+      const reader = c.env.BULK_READS.getByName(readKey);
+      const response =
+        readKey === 'public'
+          ? await reader.publicBootstrap(c.req.raw)
+          : await reader.fetch(c.req.raw);
+      if (readKey === 'public' && response.status === 200)
+        c.header('Cache-Control', response.headers.get('Cache-Control') ?? 'no-store');
       return c.newResponse(response.body, response);
     }
     if (coordinateResources && isGalleryMutation(c.req.method, c.req.path)) {

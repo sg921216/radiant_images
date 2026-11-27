@@ -1,0 +1,180 @@
+{
+  "run": "20261127-a13ee4",
+  "operatorRevision": "2bc70b8825d4e4be0130d7d3ecb2286a0a660b5a",
+  "oldSchemaOperatorSha256": "8bd86115d9b7e4d57087afb4294deb9d0d8f0e0a66289cf07a256eee7ed7a6d6",
+  "migrationSha256": "340695da1597aa0a0e70761ecf7c0d92d33b574a1e59488b157c86bc2ee48948",
+  "retention": {
+    "delayedDay32": {
+      "objects": 15,
+      "bytes": 11178,
+      "liveMedia": 0,
+      "envelopes": 8779,
+      "privateMedia": 12,
+      "manifests": 610,
+      "receipts": 80,
+      "other": 1697
+    },
+    "healthyDay30": {
+      "objects": 5,
+      "bytes": 809,
+      "liveMedia": 0,
+      "envelopes": 0,
+      "privateMedia": 0,
+      "manifests": 0,
+      "receipts": 80,
+      "other": 729
+    },
+    "healthyDay31": {
+      "objects": 4,
+      "bytes": 649,
+      "liveMedia": 0,
+      "envelopes": 0,
+      "privateMedia": 0,
+      "manifests": 0,
+      "receipts": 0,
+      "other": 649
+    }
+  },
+  "questionnaireTrials": [
+    {
+      "build": "001",
+      "point": "copy-v1",
+      "authoritative": true,
+      "checks": {
+        "completed": "submitted",
+        "late": "submitted",
+        "deleted": "deleted",
+        "pending": "pending"
+      },
+      "operatorVersion": "594cbfc7-3f65-4a2e-996a-eef098cc7969",
+      "reconciliations": 2,
+      "explicitReissueSends": 0
+    },
+    {
+      "build": "001",
+      "point": "native",
+      "authoritative": true,
+      "checks": {
+        "completed": "submitted",
+        "late": "submitted",
+        "deleted": "deleted",
+        "pending": "pending"
+      },
+      "operatorVersion": "14b4774e-7fc0-4221-a5f7-ec3e57a3dfcd",
+      "reconciliations": 2,
+      "explicitReissueSends": 0
+    },
+    {
+      "build": "001",
+      "point": "copy-v1",
+      "authoritative": false,
+      "checks": {
+        "completed": "submitted",
+        "late": "expired",
+        "deleted": "deleted",
+        "pending": "expired"
+      },
+      "operatorVersion": "13afff4d-f775-4701-b98a-48c7b0846740",
+      "reconciliations": 2,
+      "explicitReissueSends": 1
+    },
+    {
+      "build": "001",
+      "point": "native",
+      "authoritative": false,
+      "checks": {
+        "completed": "submitted",
+        "late": "expired",
+        "deleted": "deleted",
+        "pending": "expired"
+      },
+      "operatorVersion": "e42dea77-6f62-430e-b701-ee399c1d7b7c",
+      "reconciliations": 2,
+      "explicitReissueSends": 1
+    },
+    {
+      "build": "V1",
+      "point": "copy-v1",
+      "authoritative": true,
+      "checks": {
+        "completed": "submitted",
+        "late": "submitted",
+        "deleted": "deleted",
+        "pending": "pending"
+      },
+      "operatorVersion": "7a08875f-e94f-40c7-bfe7-e4e8e6f6483a",
+      "reconciliations": 2,
+      "explicitReissueSends": 0
+    },
+    {
+      "build": "V1",
+      "point": "copy-v1",
+      "authoritative": false,
+      "checks": {
+        "completed": "submitted",
+        "late": "expired",
+        "deleted": "deleted",
+        "pending": "expired"
+      },
+      "operatorVersion": "ea48afac-7a58-4aa5-8544-090ca83d1631",
+      "reconciliations": 2,
+      "explicitReissueSends": 1
+    },
+    {
+      "build": "V1",
+      "point": "copy-v2",
+      "authoritative": true,
+      "checks": {
+        "completed": "submitted",
+        "late": "submitted",
+        "deleted": "deleted",
+        "pending": "pending"
+      },
+      "operatorVersion": "f12201da-65ca-46fa-af8f-19cda4f1b215",
+      "reconciliations": 2,
+      "explicitReissueSends": 0
+    },
+    {
+      "build": "V1",
+      "point": "native",
+      "authoritative": true,
+      "checks": {
+        "completed": "submitted",
+        "late": "submitted",
+        "deleted": "deleted",
+        "pending": "pending"
+      },
+      "operatorVersion": "6034b301-6d87-4291-819a-b85fe60545bb",
+      "reconciliations": 2,
+      "explicitReissueSends": 0
+    },
+    {
+      "build": "V1",
+      "point": "copy-v2",
+      "authoritative": false,
+      "checks": {
+        "completed": "submitted",
+        "late": "expired",
+        "deleted": "deleted",
+        "pending": "expired"
+      },
+      "operatorVersion": "01c4b205-2e19-46f4-b19f-3af0dbf5be3e",
+      "reconciliations": 2,
+      "explicitReissueSends": 1
+    },
+    {
+      "build": "V1",
+      "point": "native",
+      "authoritative": false,
+      "checks": {
+        "completed": "submitted",
+        "late": "expired",
+        "deleted": "deleted",
+        "pending": "expired"
+      },
+      "operatorVersion": "8da36347-55fd-4d0f-a873-76327532c3e3",
+      "reconciliations": 2,
+      "explicitReissueSends": 1
+    }
+  ]
+}

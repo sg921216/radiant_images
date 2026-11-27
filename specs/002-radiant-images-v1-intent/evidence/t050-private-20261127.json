@@ -1,0 +1,244 @@
+{
+  "task": "T050",
+  "checkedAtUtc": "2026-11-27T04:43:17.047404+00:00",
+  "privateCandidate": "qa1127",
+  "deployed": {
+    "api": {
+      "name": "ri-private-candidate-qa1127-api",
+      "version": "d9271f55-786a-4eb9-85a5-1c0ebc06e333",
+      "moduleSha256": "469ecc1e7bbfebee772dc478ca0129b0ff371d232fcb9b8438dc1de1ec682bea"
+    },
+    "web": {
+      "name": "radiant-images-web-rehearsal",
+      "version": "9c6cd83c-ad63-4b2c-a458-3dbbe3511483",
+      "moduleSha256": "40eb83e1450c950a925adac56e6c9800968da817ef33c604df342328b57c5bbf"
+    },
+    "assets": {
+      "files": 65,
+      "sha256": "ce4c3032634c821992da52716d77323039f5c690c16f5a12acfe83861cf9ff27"
+    },
+    "source": "c1f73343f8a889b676c5b5a4c443a4b61bc2f845",
+    "overlay": {
+      "apps/api/src/index.ts": "1097f2e101a6e1301e427765c9bfc6eae3dcc52e504bc33a36e65a9b53bf8cb5",
+      "apps/api/src/routes/public.ts": "9eee6c045277e486ff2429d89657e2aba7ac416c2db6017c12fec9262b9f60e5",
+      "apps/api/src/services/bulkReads.ts": "bbd6c31c8246db53b9b71f3d33211c0256336b06a9663c352b6c3f62d129ee8b"
+    }
+  },
+  "activeTrafficPercent": 100,
+  "providerReadback": {
+    "moduleHashes": {
+      "api": true,
+      "web": true,
+      "mailbox": true,
+      "tester": true
+    },
+    "customDomains": 0
+  },
+  "webBindsToMatchedApi": true,
+  "privacy": {
+    "web": {
+      "publicSubdomain": false,
+      "versionPreview": false,
+      "customDomains": 0
+    },
+    "api": {
+      "publicSubdomain": false,
+      "versionPreview": false,
+      "customDomains": 0
+    }
+  },
+  "routing": {
+    "methods": [
+      "GET",
+      "HEAD"
+    ],
+    "redirect": 308,
+    "finalStatus": 200,
+    "responseCacheControl": "no-store",
+    "headBodyBytes": 0,
+    "chainsPassed": 46,
+    "aliases": [
+      {
+        "request": "/index.html?qa=alias",
+        "redirectTo": "/?qa=alias"
+      },
+      {
+        "request": "/index?qa=alias",
+        "redirectTo": "/?qa=alias"
+      },
+      {
+        "request": "/maternity/?qa=alias",
+        "redirectTo": "/maternity?qa=alias"
+      },
+      {
+        "request": "/maternity/index.html?qa=alias",
+        "redirectTo": "/maternity?qa=alias"
+      },
+      {
+        "request": "/maternity/index?qa=alias",
+        "redirectTo": "/maternity?qa=alias"
+      },
+      {
+        "request": "/newborn/?qa=alias",
+        "redirectTo": "/newborn?qa=alias"
+      },
+      {
+        "request": "/newborn/index.html?qa=alias",
+        "redirectTo": "/newborn?qa=alias"
+      },
+      {
+        "request": "/newborn/index?qa=alias",
+        "redirectTo": "/newborn?qa=alias"
+      },
+      {
+        "request": "/family/?qa=alias",
+        "redirectTo": "/family?qa=alias"
+      },
+      {
+        "request": "/family/index.html?qa=alias",
+        "redirectTo": "/family?qa=alias"
+      },
+      {
+        "request": "/family/index?qa=alias",
+        "redirectTo": "/family?qa=alias"
+      },
+      {
+        "request": "/about/?qa=alias",
+        "redirectTo": "/about?qa=alias"
+      },
+      {
+        "request": "/about/index.html?qa=alias",
+        "redirectTo": "/about?qa=alias"
+      },
+      {
+        "request": "/about/index?qa=alias",
+        "redirectTo": "/about?qa=alias"
+      },
+      {
+        "request": "/faq/?qa=alias",
+        "redirectTo": "/faq?qa=alias"
+      },
+      {
+        "request": "/faq/index.html?qa=alias",
+        "redirectTo": "/faq?qa=alias"
+      },
+      {
+        "request": "/faq/index?qa=alias",
+        "redirectTo": "/faq?qa=alias"
+      },
+      {
+        "request": "/contact/?qa=alias",
+        "redirectTo": "/contact?qa=alias"
+      },
+      {
+        "request": "/contact/index.html?qa=alias",
+        "redirectTo": "/contact?qa=alias"
+      },
+      {
+        "request": "/contact/index?qa=alias",
+        "redirectTo": "/contact?qa=alias"
+      },
+      {
+        "request": "/portfolio/?category=01K00000000000000000000003&qa=alias",
+        "redirectTo": "/portfolio?category=01K00000000000000000000003&qa=alias"
+      },
+      {
+        "request": "/portfolio/index.html?category=01K00000000000000000000003&qa=alias",
+        "redirectTo": "/portfolio?category=01K00000000000000000000003&qa=alias"
+      },
+      {
+        "request": "/portfolio/index?category=01K00000000000000000000003&qa=alias",
+        "redirectTo": "/portfolio?category=01K00000000000000000000003&qa=alias"
+      }
+    ],
+    "distinctTitles": 8,
+    "distinctDescriptions": 8,
+    "sitemap": [
+      "http://127.0.0.1:4273/",
+      "http://127.0.0.1:4273/maternity",
+      "http://127.0.0.1:4273/newborn",
+      "http://127.0.0.1:4273/family",
+      "http://127.0.0.1:4273/about",
+      "http://127.0.0.1:4273/faq",
+      "http://127.0.0.1:4273/contact",
+      "http://127.0.0.1:4273/portfolio"
+    ],
+    "matchedCanonicalAndSingleStructuredBlock": [
+      "/",
+      "/maternity",
+      "/newborn",
+      "/family",
+      "/about",
+      "/faq",
+      "/contact",
+      "/portfolio"
+    ]
+  },
+  "publicRead": [
+    {
+      "status": 200,
+      "cacheControl": "public, max-age=0, s-maxage=20, must-revalidate",
+      "cacheStatus": "Radiant; fwd=uri-miss",
+      "age": "1"
+    },
+    {
+      "status": 200,
+      "cacheControl": "public, max-age=0, s-maxage=20, must-revalidate",
+      "cacheStatus": "Radiant; hit",
+      "age": "1"
+    },
+    {
+      "status": 200,
+      "cacheControl": "public, max-age=0, s-maxage=20, must-revalidate",
+      "cacheStatus": "Radiant; hit",
+      "age": "2"
+    }
+  ],
+  "quotation": {
+    "publishedWithinMs": 19322,
+    "withdrawnWithinMs": 19849,
+    "confirmedWarmCache": true,
+    "cacheAgeSecondsBeforeWithdrawal": 1,
+    "firstReadStillWarm": true,
+    "restoredInitialState": true,
+    "timing": "Elapsed from immediately before each remote D1 mutation until the first raw Home read with the expected blockquote state."
+  },
+  "instrumentation": {
+    "purpose": "Telemetry readiness only; approved photograph cohort pending",
+    "gatewayElapsedMs": 287,
+    "rows": [
+      {
+        "script": "api",
+        "model": "stateless",
+        "cpuMs": 2,
+        "outcome": "ok",
+        "status": 200,
+        "at": 1795754569012
+      },
+      {
+        "script": "web",
+        "model": "stateless",
+        "cpuMs": 2,
+        "outcome": "ok",
+        "status": 200,
+        "at": 1795754569005
+      }
+    ]
+  },
+  "cpuCohort": {
+    "qualifyingRequests": 0,
+    "availableSet": {
+      "kind": "synthetic-load-only",
+      "approvedPhotos": false,
+      "imagesByService": {
+        "maternity": 20,
+        "newborn": 20,
+        "family": 20
+      },
+      "verifiedVariants": 180
+    },
+    "workerUsageModel": "standard",
+    "configuredCpuLimitMs": null,
+    "billingSubscriptionVerified": false
+  }
+}

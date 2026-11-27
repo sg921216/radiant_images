@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { runInDurableObject } from 'cloudflare:test';
 import { v1BootstrapSchema } from '@radiant/shared';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { createApp } from '../src';
 import { seedLocalDatabase } from '../src/db/seedData';
 import { ownerHeaders } from './helpers/owner';
@@ -22,7 +22,7 @@ test.each([
         headers: { 'X-Bulk-Read': 'delegated', 'Cache-Control': 'no-store' },
       }),
   );
-  const getByName = vi.fn(() => ({ fetch: forward }));
+  const getByName = vi.fn(() => ({ fetch: forward, publicBootstrap: forward }));
   const namespace = new Proxy(env.BULK_READS, {
     get(target, property) {
       return property === 'getByName' ? getByName : Reflect.get(target, property);
@@ -59,6 +59,64 @@ test('missing owner access and restore mode stop reads before delegation', async
   await env.DB.prepare('UPDATE lifecycle_state SET restore_status=1 WHERE id=1').run();
   expect((await app.request('/public/bootstrap', {}, target)).status).toBe(503);
   expect(getByName).not.toHaveBeenCalled();
+});
+
+test.each(['/public/bootstrap', '/public/001/bootstrap', '/public/v1/bootstrap'])(
+  'the front Worker preserves the shared cache policy only for successful reads of %s',
+  async (path) => {
+    const app = createApp({ now, fetch }, true);
+    for (const method of ['GET', 'HEAD']) {
+      const success = await app.request(path, { method }, env);
+      expect(success.status).toBe(200);
+      expect(success.headers.get('Cache-Control')).toBe(
+        'public, max-age=0, s-maxage=20, must-revalidate',
+      );
+      await success.arrayBuffer();
+    }
+    await env.DB.prepare('UPDATE lifecycle_state SET restore_status=1 WHERE id=1').run();
+    const maintenance = await app.request(path, {}, env);
+    expect(maintenance.status).toBe(503);
+    expect(maintenance.headers.get('Cache-Control')).toBe('no-store');
+  },
+);
+
+test('anonymous public reads share only their own representation for at most twenty seconds', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(now().getTime());
+  onTestFinished(() => clock.mockRestore());
+  const app = createApp({ now, fetch }, true);
+  const read = (path: string, init?: RequestInit) => app.request(path, init, env);
+  const path = '/public/v1/bootstrap';
+  const first = await read(path);
+  expect(first.status).toBe(200);
+  const original = await first.text();
+  await env.DB.prepare(
+    "UPDATE site_config SET public_contact_email='changed@example.invalid' WHERE id=1",
+  ).run();
+  clock.mockReturnValue(now().getTime() + 19_999);
+  const warm = await read(path);
+  expect(warm.headers.get('Cache-Status')).toContain('hit');
+  expect(warm.headers.get('Age')).toBe('20');
+  expect(warm.headers.get('X-Request-Id')).not.toBe(first.headers.get('X-Request-Id'));
+  expect(await warm.text()).toBe(original);
+  expect(await (await read('/public/001/bootstrap')).text()).toContain('changed@example.invalid');
+  expect(await (await read('/public/bootstrap')).text()).toContain('changed@example.invalid');
+  expect(
+    (
+      await env.BULK_READS.getByName('public').publicBootstrap(
+        new Request('https://api.example.invalid/admin/clients'),
+      )
+    ).status,
+  ).toBe(404);
+  expect(await (await read(path, { headers: { 'Cache-Control': 'no-store' } })).text()).toContain(
+    'changed@example.invalid',
+  );
+  await env.DB.prepare('UPDATE lifecycle_state SET restore_status=1 WHERE id=1').run();
+  expect((await read(path)).status).toBe(503);
+  await env.DB.prepare('UPDATE lifecycle_state SET restore_status=0 WHERE id=1').run();
+  clock.mockReturnValue(now().getTime() + 20_000);
+  const expired = await read(path);
+  expect(expired.headers.get('Cache-Status') ?? '').not.toContain('hit');
+  expect(await expired.text()).toContain('changed@example.invalid');
 });
 
 test('the real read object rechecks auth/restore state and returns fresh contract-valid data', async () => {

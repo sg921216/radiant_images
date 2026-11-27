@@ -549,7 +549,7 @@ The local Worker tests exercised a configured API origin and a private candidate
 
 On each of the five browser projects, an already-open filtered Portfolio updated its description, structured data and footer on the next 25-second refresh. A fresh script-free GET returned the same new description within the 60-second budget. The archived 001 Contact form also passed on all five projects using its own Worker, asset routing and build scripts against the current API. The two-stack isolation run verified independent publications after peer reset and shutdown. A further 31 desktop Chromium checks passed across pricing, print, PDF, navigation, accessibility, banner scheduling, gallery editing and inquiries.
 
-T050's private deployment still requires T066 and T077. Its artifact digests, runtime version IDs, gateway observations and ten provider CPU samples remain outstanding.
+At the end of the local run, T050 was waiting for T066 and T077. The [November 27 private deployment](#t050--private-discovery-deployment-november-27-utc) records the subsequent gateway and cache checks and the outstanding CPU cohort.
 
 `pnpm check` passed formatting, lint, type checking, 888 tests and the build. The default suite skips one opt-in private diagnostic. The accessibility suite also passed on Chromium desktop and mobile after adding Portfolio to its eight-page navigation and keyboard checks.
 
@@ -630,3 +630,70 @@ The first four V1 cases reached a missing rehearsal endpoint and returned 404. T
 The three focused recovery and CLI suites passed all 40 tests. The archived qualification passed its four additional cases. Workspace lint, type checking, the web build and the source privacy scan passed. Prettier passed with the generated Wrangler and virtual-environment directories excluded explicitly. The unmodified `pnpm check` command stopped while enumerating an inaccessible generated directory. The full Vitest run reported 946 passes, one skipped diagnostic and one failure in the rehearsal-binding test. Its esbuild process could not read a parent directory to resolve the Worker entry point. The API build and both observer packaging dry runs encountered the same sandbox restriction.
 
 T066 remains open for the hosted questionnaire trials, full-size restore receipt and delayed physical cleanup. The last recorded alarm was scheduled for November 27 at 00:10 UTC. During this run Wrangler could not reach the Cloudflare authentication server to refresh its login, and the Cloudflare connector required unavailable approval to read the private receipt. [Hosted capacity record](./evidence/t066-capacity-20261126.json)
+
+### T066 · Hosted capacity restore and retention, November 27 UTC
+
+The private alarm verified the full restore at 00:10:05 UTC. A fresh read of its R2 receipt matched the run ID, GitHub authorization and all three expected counts. The day-28 copy was refused. The eligible copy recovered 200 clients, 17,002 emails and 4,800 audit rows. The prior note returned and its review revision changed. The two buckets held 42 objects totaling 6,206,841 bytes. [Capacity receipt](./evidence/t066-capacity-20261126.json)
+
+A second disposable target, `20261127-a13ee4`, exercised retention with small synthetic records. Both private buckets were inventoried by object key. The maintenance clock simulated the indicated days. At day 32 the injected deletion outage left the overdue objects physically present. From that retained inventory, healthy maintenance at the day-30 and day-31 clocks produced the following readbacks.
+
+| R2 inventory | Objects | Backup bytes | Private photo bytes | Manifest bytes | Deletion receipt bytes | Other bytes | Total bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cleanup unavailable at day 32 | 15 | 8,779 | 12 | 610 | 80 | 1,697 | 11,178 |
+| Healthy maintenance at day 30 | 5 | 0 | 0 | 0 | 80 | 729 | 809 |
+| Healthy maintenance at day 31 | 4 | 0 | 0 | 0 | 0 | 649 | 649 |
+
+For the capacity population, 30 daily envelopes plus the measured 620 bytes of live media, 80 bytes of receipts and 11,244 other bytes total 184,893,094 bytes. With two extra daily copies and one additional withdrawn fixture held through cleanup (12 private photo bytes and a 610-byte manifest), the modeled total is 197,219,126 bytes. The modeled peak leaves over 9.8 GB against the 10 GB-month Standard storage allowance if sustained throughout the month. Other account usage is outside this fixture. [R2 Standard pricing](https://developers.cloudflare.com/r2/pricing/)
+
+### T066 · Hosted questionnaire recovery, November 27 UTC
+
+All ten trials passed on disposable run `20261127-a13ee4`. Each used a real R2 copy or D1 Time Travel bookmark. A synthetic client submitted after capture and the owner deleted a second fixture client. Each trial repeated reconciliation after redeploying the operator, reopened private application access, and verified four cases through the matched questionnaire and owner HTTP handlers. [Per-trial outcomes, operator versions and R2 inventories](./evidence/t066-hosted-20261127.json)
+
+| Restored application | Recovery points | Authoritative source present | Authoritative source unavailable |
+| --- | --- | ---: | ---: |
+| Archived 001 on its original schema | v1 R2 copy, native D1 bookmark | 2 passed | 2 passed |
+| V1 after migration 0004 | converted v1 R2 copy, v2 R2 copy, native D1 bookmark | 3 passed | 3 passed |
+
+With the source present, the late answer returned once at its original submission time. The unused invitation retained its deadline and accepted one submission. Without the source, both pending invitations expired and the old questionnaire stayed closed. The completed response, question snapshot and redacted history survived. The deleted client and invitation stayed unavailable. Recovery dispatched zero messages. After each of the five unavailable-source trials, one explicit owner reissue reached the synthetic mailbox and its new link accepted the answer. The old link still refused it.
+
+The old-schema operator SHA-256 was `8bd86115d9b7e4d57087afb4294deb9d0d8f0e0a66289cf07a256eee7ed7a6d6`. Its reader used archived revision `bfed491b7ad99422e07d10e144a664737dfddd3a`. The V1 operator used revision `2bc70b8` and the 0004 digest recorded above. The workspace check passed formatting, lint, types, 947 tests and both production builds. One opt-in diagnostic was skipped. T066 is complete. [Recovery and readback procedure](./quickstart.md#migration-and-recovery)
+
+### T077 · Private P1 candidate, November 27 UTC
+
+Run `qa1127` used the archived P1 source with SHA-256 `a2da14be9de1e1202b601567c110b3e0465ce65a76536ff410247be6dfb92a19`. Its 0004 migration and backup implementation matched the recovery build. Each version below served 100% of its private Worker deployment. All four had workers.dev and version previews disabled.
+
+| Worker | Active version | Module SHA-256 |
+| --- | --- | --- |
+| Web | `980f0f62-cacc-4063-bbb2-05d7776caba6` | `6e3266c9f557f386b0ab90e5325e5a97c879ad0235c41e911aa24408f1cb42a8` |
+| API | `9138968d-dc1d-4ef0-84f6-133b09e8e6ca` | `88055a223199304787dbec4eb2d619e3427730e37e1606c8a819c28171e688e8` |
+| Synthetic mailbox | `32d502c6-daaa-4f37-8597-274fbf0a260d` | `91f92c1d403cc2949ffa7285cbf4625f3a3305646474b2cc3ae137228af2d9ca` |
+| Fixture runner | `98b74a5f-4dce-4049-a483-e8cd464f9e67` | `4e644292488e26b1a6f7bafd50eb7c6144142c1fc277c2902c205949995bde2d` |
+
+The sorted path and SHA-256 manifest for 65 client assets hashed to `56a7cff4343e46d97f7f6efe9d13cb79e434fcef35d675418b4c8e33af74fb0d`. The API used the run's synthetic mailbox service binding. Its only secrets were the isolated application signing and rate-limit keys and the existing private browser-acceptance Turnstile widget secret. A Chromium client opened the deployed private page, requested one code, verified it and read the expected name and session type. The authenticated tester consumed the single message in memory. Forgetting the browser returned it to the verification prompt and the owner then revoked the share. The Contact inquiry is the remaining T077 journey.
+
+A readback of all four deployed JavaScript modules matched their local bundle hashes. Cloudflare listed no custom domain for any of the four Workers. The loopback web and API gateways each returned 403 to an outside origin. The mailbox sender binding returned 404 for the tester subscription operation. The tester entry point returned 503 to another run attempting to subscribe to the designated fixture recipient.
+
+At 04:15:07 UTC the visitor saw the Contact thank-you screen. The candidate recorded one successful inquiry send with request ID `93f636e9-8444-4e04-ac96-addc24563b79`, and the tester received the message. The tester compared it with predetermined fixture text and reported a mismatch. The comparison retained neither the message nor individual field results. This proves delivery and leaves the field comparison open.
+
+For the independent follow-up case, the loopback tester compares the accepted Contact POST with the message delivered by that same candidate. It uses the selected category's published name and compares both the envelope and all submitted fields, including optional fields and multiline text. Only the status, request ID, field count and match results are retained. Local controls accepted a changed submission with a multiline message and rejected both an altered field and an altered reply address.
+
+At 04:25:18 UTC the follow-up returned HTTP 202. The controlled receiver matched all six submitted fields, sender, recipient, reply address and subject. The candidate database recorded one successful `inquiry.send` audit event for the same request ID, `11e3df1e-4053-4e8e-b98f-a6580ad3a79b`. The comparison finished and its three local gateways stopped. Together with the verified client summary on the same builds, this closes T077 and Checkpoint A.
+
+### T050 · Private discovery deployment, November 27 UTC
+
+Run `qa1127` now serves the US3 web and API pair built from discovery commit `c1f73343f8a889b676c5b5a4c443a4b61bc2f845` with the public-read cache correction below. Both deployed module hashes matched their local bundles. The web service binding reaches this API. The [private deployment record](./evidence/t050-private-20261127.json) includes the changed source file hashes, 65-asset manifest digest, active versions and each observed redirect target.
+
+| Worker | Active version | Module SHA-256 |
+| --- | --- | --- |
+| Web | `9c6cd83c-ad63-4b2c-a458-3dbbe3511483` | `40eb83e1450c950a925adac56e6c9800968da817ef33c604df342328b57c5bbf` |
+| API | `d9271f55-786a-4eb9-85a5-1c0ebc06e333` | `469ecc1e7bbfebee772dc478ca0129b0ff371d232fcb9b8438dc1de1ec682bea` |
+
+All 23 asset aliases passed for GET and HEAD. Each of the 46 requests made one 308 redirect, preserved its complete query and returned 200 on the canonical path. HEAD returned an empty body. The filtered Portfolio kept Family selected. Each of the eight raw documents had a distinct title and description, its own canonical and one JSON-LD block. The deployed sitemap contained exactly those eight canonical URLs.
+
+The original private build returned `Cache-Control: no-store` on successful public reads. All three front-Worker bootstrap tests reproduced the error. Forwarding the coordinator’s successful cache policy corrected the response header. A further test reproduced an immediate reread after a synthetic edit within the cache lifetime. The public-read coordinator now reuses validated public JSON for at most 20 seconds, under the existing admission limit. Separate response keys preserve the archived, 001 and V1 contracts. Tests cover request ID renewal, expiry at 20 seconds, explicit bypass, restore refusal, owner-route exclusion and the existing uncached origin read.
+
+On the corrected private pair, the first bootstrap request missed and the next two hit with reported ages of one and two seconds. From immediately before each D1 mutation, a fresh script-free Home showed a synthetic quotation within 19.322 seconds and removed it within 19.849 seconds. The first read after removal still showed the warm publication. The final read confirmed withdrawal and the fixture returned to its original state.
+
+The 11 bulk-read regression cases passed on both the archived candidate source with the correction and the current workspace. The final workspace check passed formatting, lint, types, 951 tests and both builds. One opt-in diagnostic was skipped. The privacy scan checked 636 files with zero blocked.
+
+One request to Portfolio confirmed that the provider trace could match both deployed versions and distinguish API CPU, web CPU and gateway elapsed time. The qualifying ten-request cohort awaits the approved photograph set. The available load fixture has 20 synthetic textures per service, all 180 variant checksums match, and its manifest records `approvedPhotos: false`. The Workers settings report the Standard usage model and no explicit CPU override. The billing subscription read was denied, so the billed Workers plan still needs confirmation before selecting the cohort budget. T050 and T062 remain open. [Cohort procedure and CPU rule](./quickstart.md#search-accessibility-and-performance-checks)
