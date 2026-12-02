@@ -1,6 +1,7 @@
 import { test, expect } from './fixtures';
 import { syntheticCaptcha, control, sentCount, apiOrigin, signInOwner } from './providers';
 import type { Page } from '@playwright/test';
+import { observeTrialContact } from '../scripts/private-browser/trial-contact';
 test.use({ screenshot: 'off' });
 async function fill(page: Page) {
   await syntheticCaptcha(page);
@@ -94,11 +95,71 @@ test('@smoke inquiry reaches the real Worker once and reports provider acceptanc
   request,
 }) => {
   await fill(page);
-  await page.getByRole('button', { name: 'Send inquiry' }).click();
+  const caseId = 'inquiry-smoke-01';
+  await page.getByLabel('First name', { exact: true }).fill(caseId);
+  const observed = await observeTrialContact(
+    page,
+    { web: new URL(page.url()).origin, api: apiOrigin() },
+    caseId,
+    'local-candidate',
+    () => page.getByRole('button', { name: 'Send inquiry' }).click(),
+  );
+  expect(observed.source).toBe('contact-form');
+  expect(observed.caseId).toBe(caseId);
+  expect(observed.requestId).toMatch(/^[a-f0-9-]{36}$/);
   await expect(page.getByRole('status')).toContainText('accepted for delivery');
   expect(await sentCount(request)).toBe(1);
   await expect(page.getByRole('button', { name: 'Send inquiry' })).toBeDisabled();
 });
+test('matches ten Contact form submissions to ten controlled mailbox arrivals', async ({
+  page,
+  request,
+}) => {
+  test.slow();
+  const requestIds = new Set<string>();
+  for (let i = 0; i < 10; i++) {
+    // The isolated application clock advances past its network cap after five cases.
+    if (i === 5) await control(request, { now: '2026-11-13T12:11:00.000Z' });
+    await fill(page);
+    const caseId = 'trial-form-' + (i + 1);
+    await page.getByLabel('First name', { exact: true }).fill(caseId);
+    const observed = await observeTrialContact(
+      page,
+      { web: new URL(page.url()).origin, api: apiOrigin() },
+      caseId,
+      'controlled-candidate',
+      () => page.getByRole('button', { name: 'Send inquiry' }).click(),
+    );
+    requestIds.add(observed.requestId);
+    const mailbox = await request.get(apiOrigin() + '/__test/messages', {
+      headers: { 'X-Synthetic-Test': 'local-only' },
+    });
+    const { messages, arrivals } = (await mailbox.json()) as {
+      messages: string[];
+      arrivals: string[];
+    };
+    expect(messages.length).toBe(i + 1);
+    const mime = Buffer.from(JSON.parse(messages[i]!).raw, 'base64url').toString('utf8');
+    const [headers, encoded] = mime.split('\r\n\r\n');
+    const lines = Buffer.from(encoded!, 'base64').toString('utf8').trimEnd().split(/\r?\n/);
+    expect(headers!.includes('From: owner@example.invalid')).toBe(true);
+    expect(headers!.includes('To: inquiries@example.invalid')).toBe(true);
+    expect(headers!.includes('Reply-To: avery@example.invalid')).toBe(true);
+    expect(lines).toEqual([
+      'First name: ' + caseId,
+      'Last name: Example',
+      'Email: avery@example.invalid',
+      'Preferred contact: email',
+      'Session type: Family',
+      'Message: A synthetic family inquiry.',
+    ]);
+    const elapsed = Date.parse(arrivals[i]!) - Date.parse(observed.startedAt);
+    expect(elapsed).toBeGreaterThanOrEqual(0);
+    expect(elapsed).toBeLessThanOrEqual(300000);
+  }
+  expect(requestIds.size).toBe(10);
+});
+
 test.describe('inquiry field limits', () => {
   test('submits complete values at the trimmed limits', async ({ page, request }) => {
     await fill(page);

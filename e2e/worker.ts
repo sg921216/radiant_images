@@ -29,6 +29,7 @@ export function createSyntheticHarness(
     now = next;
   }
   let sent: string[] = [];
+  let arrivals: string[] = [];
   let attempts = 0;
   let providerDelay = 0;
   let sharingEnabled: boolean | undefined;
@@ -92,6 +93,7 @@ export function createSyntheticHarness(
           attempts++;
           if (mode === 'rejected') return new Response('', { status: 403 });
           sent.push(String(init?.body));
+          arrivals.push(new Date().toISOString());
           if (mode === 'lost') throw new Error('synthetic response loss');
           return Response.json({ id: `synthetic-${sent.length}` });
         }
@@ -123,6 +125,7 @@ export function createSyntheticHarness(
           providerDelay = 0;
           sharingEnabled = undefined;
           sent = [];
+          arrivals = [];
           attempts = 0;
           await setClock(initialClock);
           return Response.json({ ok: true });
@@ -232,7 +235,7 @@ export function createSyntheticHarness(
           );
         if (url.pathname === '/__test/messages' && request.method === 'GET')
           return Response.json(
-            { count: sent.length, messages: sent, attempts },
+            { count: sent.length, messages: sent, arrivals, attempts },
             { headers: { 'Cache-Control': 'no-store' } },
           );
         return new Response('', { status: 404 });
