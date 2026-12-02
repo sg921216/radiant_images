@@ -698,6 +698,22 @@ The 11 bulk-read regression cases passed on both the archived candidate source w
 
 One request to Portfolio confirmed that the provider trace could match both deployed versions and distinguish API CPU, web CPU and gateway elapsed time. The qualifying ten-request cohort awaits the approved photograph set. The available load fixture has 20 synthetic textures per service, all 180 variant checksums match, and its manifest records `approvedPhotos: false`. The Workers settings report the Standard usage model and no explicit CPU override. The billing subscription read was denied, so the billed Workers plan still needs confirmation before selecting the cohort budget. T050 and T062 remain open. [Cohort procedure and CPU rule](./quickstart.md#search-accessibility-and-performance-checks)
 
+#### T050 · Predeclared Portfolio CPU measurements, December 2
+
+Cloudflare still assigns 100% of traffic to each November 27 version listed above. The web Worker’s private API binding matches the recorded API, and the web Worker has no explicit CPU override. The billing connection and the documented Billing Read fallback returned HTTP 401. The operational connection returned HTTP 403. The November 16 subscription read is historical. The current Workers plan and its applicable budget are pending. [Earlier billing evidence](../001-radiant-images-website/evidence/cloudflare-billing-read-20261116.json) · [Cloudflare CPU limits](https://developers.cloudflare.com/workers/platform/limits/#cpu-time)
+
+Run the five pairs below in order through the private web service binding using `GET /portfolio`. Let the 20-second bootstrap cache expire before the first request of each pair, then send the second immediately after the first response. Match every HTTP 200 raw Portfolio document to its provider invocation and deployed versions. Record the observed cache condition, request identifier, web and API CPU, gateway elapsed time, and the maximum web CPU across the ten requests. A missing sample keeps T050 open. [Measurement procedure](./quickstart.md#search-accessibility-and-performance-checks)
+
+| Pair | After cache expiry | While cache is warm |
+| --- | --- | --- |
+| 1 | `t050-cold-01` | `t050-warm-01` |
+| 2 | `t050-cold-02` | `t050-warm-02` |
+| 3 | `t050-cold-03` | `t050-warm-03` |
+| 4 | `t050-cold-04` | `t050-warm-04` |
+| 5 | `t050-cold-05` | `t050-warm-05` |
+
+The cohort has **0 of 10 qualifying requests**. A fresh check of the available fixture verified 60 distinct synthetic textures and all 180 variant sizes and SHA-256 digests. The manifest records `approvedPhotos: false`. The cohort awaits 60 approved fixture photographs.
+
 ### T079 · Controlled mail trials, December 2
 
 The controlled trial fixture ran the two start orders against its unguarded mode action. In both orders the second run became active while the first still considered itself active. The ownership assertion expected the second run to wait and failed twice. The test used isolated state and the synthetic mailbox. These results establish the behavioral failure before implementing the shared runner.
@@ -746,3 +762,31 @@ Live sending and GitHub dispatch are dormant. A future live cohort requires its 
 The controlled-provider and configuration suites passed 66 focused cases. In the first browser run, eight checks passed, a WebKit desktop cohort timed out and a WebKit mobile synthetic receipt lacked the optional message. Both ten-case WebKit cohorts passed on an isolated rerun with the same code and assertions. All browser submissions used the local controlled mailbox.
 
 An initial concurrent run also timed out in a recovery-rehearsal test. The final standalone `pnpm check` passed formatting, lint, type checks, both builds and 1,006 tests, with one skipped. The privacy scan checked 653 files with zero blocked. T080 is complete under its controlled-sender criterion.
+
+### T071 · Predeclared inquiry cases, December 2
+
+The ten case IDs below identify synthetic inquiries for the candidate Contact form. Each ID goes in the first-name field so the assigned tester can match the corresponding arrival in the designated business mailbox. The runner supplies the same five other synthetic fields for each case. Each started case counts toward the requirement that all ten matching messages arrive within five minutes of submission. Keep rejection and uncertainty exercises separate. [Receipt observation contract](./contracts/README.md#live-mail-receipt-observations)
+
+| First group, in order | Second group, in order |
+| --- | --- |
+| `t071-20261202-01` | `t071-20261202-06` |
+| `t071-20261202-02` | `t071-20261202-07` |
+| `t071-20261202-03` | `t071-20261202-08` |
+| `t071-20261202-04` | `t071-20261202-09` |
+| `t071-20261202-05` | `t071-20261202-10` |
+
+The cohort has **zero live starts and zero observed mailbox arrivals**. The private run plan still needs its approved candidate manifests, assigned tester, destination mailbox profile and verified sender. A December 2 settings read confirmed that the trial API has sending disabled and no Gmail refresh-token binding, and the operator allowlist is empty. T071 remains open.
+
+### T072 · Approved Gmail-use wording, December 2
+
+Rebekah approved this replacement sentence under “Google sign-in and Gmail access” on December 2, 2026.
+
+> The owner authorizes `gmail.send` so the application can use the connected business Gmail account to forward inquiries, send owner-initiated client messages and questionnaire invitations, and send verification codes that clients request for their own shared session links.
+
+The branding regression test failed against the November 17 policy on both the sentence and the date. All 11 branding tests passed after updating the copy and date. The branding build, Wrangler upload dry run and six local browser checks passed. A SHA-256 comparison of the 12 generated files showed that only `privacy.html` changed. [Branding PR #3](https://github.com/sg921216/radiant_images/pull/3)
+
+The PR’s Quality check failed during the dependency audit. The production dependency audit passed. The development audit reported `cross-spawn@7.0.6` and `ws@8.21.0` from the same lockfile as `main`. [Quality run](https://github.com/sg921216/radiant_images/actions/runs/46996933174)
+
+The 002 branch now includes the approved wording, date and regression test. Its generated `privacy.html` matches the approved PR build byte for byte. The test failed on the previous sentence and date, then all 11 branding tests and six local browser checks passed. The feature branch pins ESLint’s `cross-spawn` to 7.1.1 and Miniflare’s `ws` to 8.23.1. A frozen install succeeded, both dependency audits reported zero vulnerabilities and Wrangler’s branding upload dry run passed. The full `pnpm check` passed formatting, lint, types, both builds and 1,006 tests, with one skipped.
+
+The public policy returned HTTP 200 with the November 17 wording at 23:39 UTC on December 2. T072 stays open until the published page shows the approved sentence and date, and the reviewer has been notified if Google’s review is still open at publication.

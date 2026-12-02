@@ -19,6 +19,8 @@ strictPeerDependencies: true
 overrides:
   '@esbuild-kit/core-utils>esbuild': 0.25.12
   '@typescript-eslint/typescript-estree>minimatch': 11.0.8
+  'eslint@10.15.0>cross-spawn': 7.1.1
+  'miniflare@5.20261113.0-beta>ws': 8.23.1
 allowBuilds:
   esbuild: true
   workerd: true
