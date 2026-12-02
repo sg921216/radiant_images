@@ -22,6 +22,13 @@ test('privacy explains the actual Gmail use, lifecycle, revocation and separate 
   const html = renderBrandingPage('/privacy', config);
   const document = new DOMParser().parseFromString(html, 'text/html');
   expect(document.querySelector('h1')?.textContent).toBe('Privacy policy');
+  const paragraphs = Array.from(document.querySelectorAll('p'), (p) => p.textContent);
+  expect
+    .soft(paragraphs.find((text) => text?.startsWith('The owner authorizes gmail.send')))
+    .toContain(
+      'The owner authorizes gmail.send so the application can use the connected business Gmail account to forward inquiries, send owner-initiated client messages and questionnaire invitations, and send verification codes that clients request for their own shared session links.',
+    );
+  expect(paragraphs).toContain('Last updated December 2, 2026');
   for (const text of [
     'gmail.send',
     'gmail.settings.basic',
