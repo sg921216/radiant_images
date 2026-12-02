@@ -2,7 +2,47 @@ import { test, expect } from './fixtures';
 import { syntheticCaptcha, control, sentCount, apiOrigin, signInOwner } from './providers';
 import type { Page } from '@playwright/test';
 import { observeTrialContact } from '../scripts/private-browser/trial-contact';
+import { submitTrialContact } from '../scripts/private-browser/live-trial-contact';
 test.use({ screenshot: 'off' });
+test('the private target browser relays one candidate form POST and binds the observed response', async ({
+  page,
+  stack,
+  request,
+}) => {
+  const versions: string[] = [];
+  const submits: string[] = [];
+  const target = {
+    web: stack.web,
+    api: stack.api,
+    webVersion: 'controlled-web',
+    readApi: (r: Request) => fetch(r),
+    async readWeb(r: Request) {
+      const response = await fetch(r);
+      if (new URL(r.url).pathname !== '/contact') return response;
+      versions.push(target.webVersion);
+      const headers = new Headers(response.headers);
+      headers.set('X-Trial-Web-Version', target.webVersion);
+      return new Response(response.body, { status: response.status, headers });
+    },
+    async submit(r: Request) {
+      const response = await fetch(r);
+      submits.push(response.headers.get('X-Request-Id') ?? '');
+      return response;
+    },
+  };
+  const [observed] = await Promise.all([
+    submitTrialContact(page, target, 'controlled-candidate', 'trial-browser-01'),
+    page.getByRole('button', { name: 'Complete test verification' }).click(),
+  ]);
+  expect(versions).toEqual(['controlled-web']);
+  expect(submits).toEqual([observed.requestId]);
+  expect(observed).toMatchObject({
+    source: 'contact-form',
+    caseId: 'trial-browser-01',
+    candidateId: 'controlled-candidate',
+  });
+  expect(await sentCount(request)).toBe(1);
+});
 async function fill(page: Page) {
   await syntheticCaptcha(page);
   await page.goto('/contact');

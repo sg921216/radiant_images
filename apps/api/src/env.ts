@@ -1,4 +1,9 @@
 export interface Env extends ApiBindings {
+  TRIAL_TARGET?: string;
+  TRIAL_LIVE_SENDING?: string;
+  TRIAL_VERSION?: WorkerVersionMetadata;
+  trialDispatchId?: string;
+  trialIssuanceId?: string;
   SESSION_SHARING_ENABLED?: string;
   VERIFICATION_DELIVERY_DIGEST?: string;
 }

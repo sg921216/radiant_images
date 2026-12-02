@@ -1,7 +1,12 @@
 import type { TrialPort, TrialStore } from './live-mail-trial';
 
 type Change = 'settings' | 'sender' | 'binding';
-type State = { edits: Record<string, Change>; hold: { runId: string; id: string } | null };
+type State = {
+  edits: Record<string, Change>;
+  hold: { runId: string; id: string } | null;
+  enabledRun?: string;
+  cleanedRun?: string;
+};
 const key = 'live-mail-trials/live-mail-trial/configuration';
 
 // The operator and every trial-only writer share this record in the recovery bucket.
@@ -24,6 +29,20 @@ export class TrialConfiguration {
       return id;
     });
   }
+  async admitDeployment(id: string, kind: 'sender' | 'binding', restoreRun?: string) {
+    return this.update((s) => {
+      if (s.edits[id] === kind) return false;
+      const restoring =
+        restoreRun && s.hold?.runId === restoreRun && s.cleanedRun === restoreRun && !s.enabledRun;
+      if (
+        (restoreRun ? !restoring : s.hold) ||
+        Object.values(s.edits).some((edit) => edit !== 'settings')
+      )
+        throw Error('Trial configuration held');
+      s.edits[id] = kind;
+      return true;
+    });
+  }
   async endEdit(id: string) {
     await this.update((s) => {
       delete s.edits[id];
@@ -42,11 +61,32 @@ export class TrialConfiguration {
     const s: State = JSON.parse(row.value);
     return s.hold?.runId === runId && !Object.keys(s.edits).length ? s.hold.id : null;
   }
+  async enabled() {
+    const row = await this.store.read(key);
+    if (!row) return false;
+    const state: State = JSON.parse(row.value);
+    return Boolean(state.enabledRun && state.enabledRun === state.hold?.runId);
+  }
+  async setMode(runId: string, on: boolean) {
+    await this.update((s) => {
+      if ((s.hold && s.hold.runId !== runId) || (s.enabledRun && s.enabledRun !== runId))
+        throw Error('Different run owns the mode');
+      if (on) {
+        if (!s.hold || Object.keys(s.edits).length) throw Error('Configuration is not held');
+        s.enabledRun = runId;
+        delete s.cleanedRun;
+      } else {
+        delete s.enabledRun;
+        s.cleanedRun = runId;
+      }
+    });
+  }
   async release(runId: string) {
     await this.update((s) => {
-      if (s.hold && (s.hold.runId !== runId || Object.keys(s.edits).length))
+      if (s.enabledRun || (s.hold && (s.hold.runId !== runId || Object.keys(s.edits).length)))
         throw Error('Configuration hold cannot be released');
       s.hold = null;
+      delete s.cleanedRun;
     });
   }
 }

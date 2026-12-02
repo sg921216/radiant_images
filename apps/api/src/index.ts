@@ -36,6 +36,15 @@ import { scheduled } from './scheduled';
 import { authenticate } from './services/session';
 import { isGalleryMutation } from './services/galleryMutations';
 import { bulkReadKey } from './services/bulkReads';
+import { TrialConfiguration } from '../../../scripts/live-mail-trial-configuration';
+import { trialStore } from '../../../scripts/live-mail-trial-store';
+import { WorkerEntrypoint } from 'cloudflare:workers';
+import type { Env } from './env';
+import { readConfig } from './services/config';
+import { inspectSender } from './services/email';
+import { sha256 } from './services/crypto';
+import { senderProfileId } from './services/verificationDelivery';
+import { ulid } from 'ulid';
 export { JpegValidator } from './services/jpegValidator';
 export { GalleryMutations } from './services/galleryMutations';
 export { ScheduledOperations } from './services/scheduledOperations';
@@ -49,7 +58,7 @@ export function createApp(
   // every route on the first request, consuming the Free Worker's CPU headroom.
   const app = new Hono<AppEnv>({ router: new TrieRouter() });
   app.use('*', async (c, next) => {
-    c.set('requestId', crypto.randomUUID());
+    c.set('requestId', c.env.trialDispatchId ?? crypto.randomUUID());
     c.header('X-Request-Id', c.get('requestId'));
     c.header('X-Content-Type-Options', 'nosniff');
     c.header('Referrer-Policy', 'no-referrer');
@@ -239,6 +248,27 @@ export function createApp(
     );
   });
   app.use('/admin/*', requireOwner(runtime, true));
+  app.use('/admin/*', async (c, next) => {
+    if (
+      c.env.TRIAL_TARGET !== 'live-mail-trial' ||
+      ['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)
+    )
+      return next();
+    const gate = new TrialConfiguration(trialStore(c.env.RECOVERY));
+    const edit = await gate.beginEdit('settings').catch(() => {
+      c.header('Retry-After', '60');
+      throw new ApiFault(
+        503,
+        'maintenance',
+        'The trial is holding settings. Try again after handoff.',
+      );
+    });
+    try {
+      await next();
+    } finally {
+      await gate.endEdit(edit);
+    }
+  });
   app.use('/admin/gallery', async (c, next) => {
     if (c.req.method === 'POST' && reserveGalleryUpload) {
       const retryAfter = await reserveGalleryUpload();
@@ -281,4 +311,89 @@ export function createApp(
   return app;
 }
 const app = createApp(productionRuntime, true);
-export default { fetch: app.fetch, scheduled };
+async function serve(request: Request, env: Env, ctx: ExecutionContext) {
+  if (env.TRIAL_TARGET !== 'live-mail-trial') return app.fetch(request, env, ctx);
+  const path = new URL(request.url).pathname;
+  if (
+    request.method === 'POST' &&
+    ['/inquiries', '/client-session/request-code'].includes(path) &&
+    !env.trialDispatchId
+  )
+    return new Response(null, { status: 403 });
+  const gate = new TrialConfiguration(trialStore(env.RECOVERY));
+  return app.fetch(request, { ...env, SESSION_SHARING_ENABLED: String(await gate.enabled()) }, ctx);
+}
+
+// Only an explicit private service binding can call these methods.
+export class TrialApi extends WorkerEntrypoint<Env> {
+  async version() {
+    if (this.env.TRIAL_TARGET !== 'live-mail-trial' || !this.env.TRIAL_VERSION?.id)
+      throw Error('Unavailable trial API');
+    return this.env.TRIAL_VERSION.id;
+  }
+  async profiles() {
+    await this.version();
+    const config = await readConfig(this.env.DB);
+    const sender = await inspectSender(this.env, productionRuntime, config.senderAddress);
+    if (sender.status !== 'verified' || !sender.primaryAddress) throw Error('Sender unavailable');
+    return {
+      sender: await senderProfileId(sender.primaryAddress, config.senderAddress),
+      destination: await sha256(config.inquiryRecipient.trim().toLowerCase()),
+    };
+  }
+  async submit(request: Request, version: string, id: string) {
+    if (
+      version !== (await this.version()) ||
+      request.method !== 'POST' ||
+      !['/inquiries', '/client-session/request-code'].includes(new URL(request.url).pathname)
+    )
+      throw Error('Unexpected trial submission');
+    const key = 'live-mail-trials/live-mail-trial/responses/' + id;
+    const store = trialStore(this.env.RECOVERY);
+    const issuance =
+      new URL(request.url).pathname === '/client-session/request-code' ? ulid() : null;
+    if (!(await store.write(key + '/admission', null, JSON.stringify({ issuance }))))
+      return new Response(null, { status: 409 });
+    const response = await serve(
+      request,
+      { ...this.env, trialDispatchId: id, ...(issuance ? { trialIssuanceId: issuance } : {}) },
+      this.ctx,
+    );
+    await this.env.RECOVERY.put(
+      key,
+      JSON.stringify({ status: response.status, requestId: response.headers.get('X-Request-Id') }),
+      { onlyIf: new Headers({ 'If-None-Match': '*' }) },
+    );
+    return response;
+  }
+  async settled(id: string) {
+    await this.version();
+    const key = 'live-mail-trials/live-mail-trial/responses/' + id;
+    const store = trialStore(this.env.RECOVERY);
+    if (await store.write(key + '/admission', null, 'null')) return 409;
+    const admission = await store.read(key + '/admission');
+    if (!admission) throw Error('Unreadable API admission');
+    const attempt = JSON.parse(admission.value) as { issuance: string | null } | null;
+    if (!attempt) return 409;
+    const response = await this.env.RECOVERY.get(key);
+    if (response) {
+      const result = await response.json<{ status: number; requestId: string | null }>();
+      return result.requestId === id ? result.status : 502;
+    }
+    if (attempt.issuance) {
+      const accepted = await this.env.DB.prepare(
+        'SELECT 1 FROM verification_history_receipts WHERE issuance_id=?1 AND accepted_at IS NOT NULL UNION ALL SELECT 1 FROM client_emails WHERE id=?1 AND gmail_message_id IS NOT NULL LIMIT 1',
+      )
+        .bind(attempt.issuance)
+        .first();
+      if (accepted) return 202;
+    }
+    const audit = await this.env.DB.prepare(
+      "SELECT outcome FROM audit_events WHERE request_id=? AND action IN ('inquiry.send','delivery.failed') LIMIT 1",
+    )
+      .bind(id)
+      .first<{ outcome: string }>();
+    return audit ? (audit.outcome === 'ok' ? 202 : 502) : null;
+  }
+}
+export default { fetch: serve, scheduled };

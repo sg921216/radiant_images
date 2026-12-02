@@ -709,3 +709,40 @@ Three local R2 integration checks passed. Conditional writes rejected stale owne
 Chromium desktop and mobile, Firefox desktop, and WebKit desktop and mobile each submitted ten cases through the actual Contact form. Every browser project recorded ten distinct response request IDs and ten controlled mailbox arrivals. The test checked all six submitted fields, sender, destination, reply address and the five-minute interval for every case. T079 is complete.
 
 T080 has a tested runner, private recovery store, operator endpoint and a manual GitHub workflow. The remaining integration is the live-mail target control binding, including the actual Settings, sender and deployment write paths and browser-backed dispatch and reconciliation. The operator tests supplied that binding with a controlled provider. No live trial was dispatched.
+
+### T080 · Private target integration, December 2
+
+The protected operator now binds a target control Worker. It reads the web version from the served Contact document, the API version from Worker version metadata, the effective mode from the authenticated session-share route and the sender from Gmail's verified send-as configuration. The version pair selects the registered upload manifests. The browser submits the candidate form through the private web and API service bindings. Both the authenticated Settings route and activation of a staged sender or deployment version participate in the recovery bucket's configuration hold.
+
+| Regression and command | Observed before correction | Verified with the controlled sender |
+| --- | --- | --- |
+| Held Settings write · `pnpm exec vitest run apps/api/tests/config.test.ts -t "private trial hold"` | The owner PUT returned 200 during the hold. | The PUT returned 503 before sender lookup and succeeded after release. |
+| Interrupted before API admission · `pnpm exec vitest run apps/api/tests/live-mail-trial-target.test.ts -t "before API admission"` | Recovery returned an unknown outcome when the request had yet to reach the API. | Recovery closed the admission. A delayed submission returned 409 with zero sends. |
+| Corrective deployment · `pnpm exec vitest run apps/api/tests/live-mail-trial-target.test.ts -t "original version can be restored"` | The configuration hold rejected restoration of the failed owner's original API version after off cleanup. | The hold blocked a change while on and a different version while off. The original version was restored with the hold intact. |
+
+The private verification adapter completed ten distinct cases across two designated synthetic addresses. One response and its R2 acknowledgement were lost after provider acceptance. Recovery matched the recorded issuance in D1, the cohort counted exactly ten sends, and replay returned the same passing result after verified off cleanup. An incorrect verification mailbox produced zero sends. An accepted inquiry whose browser observation was lost produced one send and a failed cohort. The sender and deployment tests each interrupted the provider acknowledgement and verified a single version activation across recovery.
+
+All ten browser checks passed across Chromium desktop and mobile, Firefox desktop, and WebKit desktop and mobile. Each project exercised the private browser transport and also matched ten form submissions to ten synthetic mailbox arrivals. Wrangler packaged all four configurations in dry runs. In a local multi-Worker run an actual service binding returned the candidate API version, the control Worker refused a hold from an unregistered owner and the unconfigured operator returned 503. The workspace check passed formatting, lint, type checks, 1,002 tests and all builds. One test was skipped. The privacy scan checked 652 files with zero blocked.
+
+The December 2 read-only Cloudflare inventory returned ten Workers and zero Pages projects. None of the ten Workers had a `TRIAL_TARGET`, `TRIAL_CONTROL` or `API_CONTROL` binding. The acceptance API `radiant-images-api` had the Gmail credential binding and used `radiant-images-recovery`. The web Worker `radiant-images-web-rehearsal` called `ri-private-candidate-qa1127-api`, whose mail service was `ri-private-candidate-qa1127-mailbox`. The dedicated T080 target was absent. GitHub listed only the `branding-production` environment and the trial workflow was absent from `main`. Validation used local isolated resources. No hosted deployment, Gmail trial or policy publication took place. T080 remains open for hosted setup. T072 awaits Rebekah's approval of the Gmail-use sentence. [Private target setup](./quickstart.md#connecting-the-private-mail-target)
+
+#### Dedicated private T080 target
+
+On December 2, the dedicated Cloudflare deployment used four Workers. Cloudflare reported one version serving 100% of traffic for each.
+
+| Worker | Active version | Verified binding |
+| --- | --- | --- |
+| `ri-t080-live-mail-web` | `0826262b-b091-4160-88f3-e9670b6f632e` | Static assets and the dedicated API |
+| `ri-t080-live-mail-api` | `02825544-c054-4919-9061-ee18712f06e6` | D1 `ri-t080-live-mail` and R2 `ri-t080-live-mail-media` and `ri-t080-live-mail-recovery` |
+| `ri-t080-live-mail-control` | `16af4667-f690-4c68-93ba-b40f43f77dce` | Browser Run, web, API, the API’s `TrialApi` entry point and recovery |
+| `ri-t080-live-mail-operator` | `9b8575f2-7e8e-406f-81bc-99a49cad6768` | Target control and recovery |
+
+Cloudflare reported zero public routes, custom domains, schedules and Worker secret bindings across the four Workers. All four had workers.dev and preview URLs disabled. Both R2 buckets had public access disabled and zero objects. The operator allowlist was empty. The API reported `TRIAL_LIVE_SENDING=disabled`. Configuration generation defaults to disabled, and the trial API requires an explicit enabled value before invoking a sender. Tests for a missing or invalid setting first reproduced a call to the synthetic sender. The corrected cases and explicit-off case each made zero transport calls.
+
+An authenticated Wrangler service binding fetched the deployed Contact form and public bootstrap with HTTP 200. The Contact response header and the private API version method matched the active versions above. A session view with an empty JSON object returned HTTP 404 with `not_available` before input validation, confirming sharing was off. The private operator returned HTTP 503 to a request without credentials. D1 had four migrations, one synthetic client, zero mail rows, zero verification receipts and zero codes. Its sole audit event recorded the denied sharing probe.
+
+Live sending and GitHub dispatch are dormant. A future live cohort requires its approved candidate and roster, protected operator access and sender credentials. T071 and T073 have no new mailbox evidence from this setup. T072 still awaits Rebekah’s wording approval.
+
+The controlled-provider and configuration suites passed 66 focused cases. In the first browser run, eight checks passed, a WebKit desktop cohort timed out and a WebKit mobile synthetic receipt lacked the optional message. Both ten-case WebKit cohorts passed on an isolated rerun with the same code and assertions. All browser submissions used the local controlled mailbox.
+
+An initial concurrent run also timed out in a recovery-rehearsal test. The final standalone `pnpm check` passed formatting, lint, type checks, both builds and 1,006 tests, with one skipped. The privacy scan checked 653 files with zero blocked. T080 is complete under its controlled-sender criterion.

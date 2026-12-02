@@ -117,6 +117,7 @@ test('protected trial HTTP operations use the registered roster, tester identity
     actor: string,
     receipt?: unknown,
     token = bindings.TRIAL_TOKEN,
+    step?: { step: 'open' | 'dispatch'; index?: number },
   ) =>
     gateway.fetch(
       new Request('https://trial.example.invalid/trial', {
@@ -129,6 +130,7 @@ test('protected trial HTTP operations use the registered roster, tester identity
           candidateId: plan.candidateId,
           runId: plan.runId,
           receipt,
+          ...step,
         }),
       }),
       bindings,
@@ -136,7 +138,18 @@ test('protected trial HTTP operations use the registered roster, tester identity
   expect((await invoke('start', '900', undefined, 'unrecognized')).status).toBe(403);
   expect((await invoke('start', '100')).status).toBe(403);
   expect(await env.RECOVERY.get(path + 'owner')).toBeNull();
-  expect(await (await invoke('start', '900')).json()).toEqual({ outcome: 'active' });
+  const step = (actor: string, step: 'open' | 'dispatch', index?: number) =>
+    invoke('start', actor, undefined, bindings.TRIAL_TOKEN, {
+      step,
+      ...(index === undefined ? {} : { index }),
+    });
+  expect(await (await step('900', 'open')).json()).toEqual({ outcome: 'active', count: 10 });
+  expect(await (await step('900', 'open')).json()).toEqual({ outcome: 'active', count: 0 });
+  expect((await step('100', 'dispatch', 0)).status).toBe(403);
+  expect((await step('900', 'dispatch', 10)).status).toBe(400);
+  for (const index of plan.cases.keys())
+    expect((await step('900', 'dispatch', index)).status).toBe(200);
+  expect((await step('900', 'dispatch', 0)).status).toBe(200);
   expect(arrivals.size).toBe(10);
   for (const c of plan.cases) {
     const r = {

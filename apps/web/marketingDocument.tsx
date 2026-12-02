@@ -14,6 +14,7 @@ import Faq from './app/routes/public/faq';
 
 type Binding = { fetch(request: Request): Promise<Response> };
 export type WebEnvironment = {
+  TRIAL_VERSION?: { id: string };
   ASSETS: Binding;
   API?: Binding;
   API_ORIGIN?: string;

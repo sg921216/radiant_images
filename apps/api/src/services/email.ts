@@ -70,6 +70,8 @@ export async function sendEmail(
   runtime: Runtime,
   message: EmailMessage,
 ): Promise<EmailOutcome> {
+  if (env.TRIAL_TARGET === 'live-mail-trial' && env.TRIAL_LIVE_SENDING !== 'enabled')
+    return { kind: 'not_sent' };
   const deadline = performance.now() + 4000;
   let mime: string;
   try {

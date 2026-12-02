@@ -128,7 +128,9 @@ function validate(p: TrialPlan) {
   if (
     p.cases.length < 10 ||
     new Set(p.cases.map((c) => c.id)).size !== p.cases.length ||
-    !p.cases.every((c) => opaque(c.id) && opaque(c.tester) && digest(c.mailbox))
+    !p.cases.every(
+      (c) => opaque(c.id) && c.id.length <= 80 && opaque(c.tester) && digest(c.mailbox),
+    )
   )
     throw Error('Invalid original roster');
   if (

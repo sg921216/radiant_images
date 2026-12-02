@@ -45,6 +45,14 @@ function plan(key: TrialKey, count = 10): TrialPlan {
   };
 }
 
+test('a case ID must fit the synthetic first name before the cohort starts', async () => {
+  const f = fixture(),
+    p = plan(inquiry);
+  p.cases[9]!.id = 'a'.repeat(81);
+  await expect(f.open(p)).rejects.toThrow('roster');
+  expect(f.counts().sends).toBe(0);
+});
+
 function fixture() {
   const objects = new Map<string, { version: string; value: string }>();
   let generation = 0;

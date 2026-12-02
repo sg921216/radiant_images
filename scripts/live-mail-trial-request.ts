@@ -41,17 +41,40 @@ if (process.env.TRIAL_ACCESS_ID && process.env.TRIAL_ACCESS_SECRET) {
   headers['CF-Access-Client-Id'] = process.env.TRIAL_ACCESS_ID;
   headers['CF-Access-Client-Secret'] = process.env.TRIAL_ACCESS_SECRET;
 }
-const response = await fetch(new URL('/trial', url), {
-  method: 'POST',
-  redirect: 'error',
-  headers,
-  body: JSON.stringify({ actor, operation, trial, runId, candidateId, receipt }),
-});
-if (!response.ok) throw Error('Protected trial returned HTTP ' + response.status);
-const { outcome } = (await response.json()) as { outcome: string };
-if (
-  !['active', 'preparing', 'closing', 'waiting', 'observed', 'passed', 'failed'].includes(outcome)
-)
-  throw Error('Unexpected trial response');
+async function invoke(extra: Record<string, unknown> = {}) {
+  const response = await fetch(new URL('/trial', url), {
+    method: 'POST',
+    redirect: 'error',
+    headers,
+    body: JSON.stringify({ actor, operation, trial, runId, candidateId, receipt, ...extra }),
+  });
+  if (!response.ok) throw Error('Protected trial returned HTTP ' + response.status);
+  const result = (await response.json()) as { outcome: string; count?: number };
+  const { outcome } = result;
+  if (
+    ![
+      'active',
+      'preparing',
+      'closing',
+      'waiting',
+      'observed',
+      'passed',
+      'failed',
+      'deployed',
+    ].includes(outcome)
+  )
+    throw Error('Unexpected trial response');
+  return result;
+}
+const { outcome, count } = await invoke(operation === 'start' ? { step: 'open' } : {});
+if (operation === 'start' && outcome === 'active') {
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0)
+    throw Error('Invalid roster size');
+  for (let index = 0; index < count; index++) {
+    // Both inquiry and verification paths permit five requests per network per ten minutes.
+    if (index && index % 5 === 0) await new Promise((resolve) => setTimeout(resolve, 601000));
+    await invoke({ step: 'dispatch', index });
+  }
+}
 console.log('Trial outcome:', outcome);
 if (outcome === 'failed') process.exitCode = 1;

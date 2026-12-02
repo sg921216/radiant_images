@@ -35,6 +35,23 @@ test('one dispatch returns acceptance only with an accepted Gmail response', asy
   expect(await sendEmail(env, r, message)).toEqual({ kind: 'accepted', providerId: 'message-id' });
   expect(r.fetch).toHaveBeenCalledTimes(2);
 });
+test.each(['disabled', undefined, 'invalid'])(
+  'trial mail with setting %s stops before any sender can dispatch',
+  async (setting) => {
+    const trial = { ...env, TRIAL_TARGET: 'live-mail-trial' };
+    if (setting === undefined) delete trial.TRIAL_LIVE_SENDING;
+    else trial.TRIAL_LIVE_SENDING = setting;
+    const r = runtime(async () => Response.json({ id: 'unexpected' }));
+    const deliverEmail = vi.fn(async () => ({
+      kind: 'accepted' as const,
+      providerId: 'unexpected',
+    }));
+    expect(await sendEmail(trial, r, message)).toEqual({ kind: 'not_sent' });
+    expect(await sendEmail(trial, { ...r, deliverEmail }, message)).toEqual({ kind: 'not_sent' });
+    expect(r.fetch).not.toHaveBeenCalled();
+    expect(deliverEmail).not.toHaveBeenCalled();
+  },
+);
 test('refresh failure is definite non-delivery without dispatch', async () => {
   const r = runtime(
     async () => Response.json({ id: 'unused' }),

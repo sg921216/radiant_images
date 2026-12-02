@@ -62,7 +62,7 @@ export async function requestSessionCode(
   now: Date,
   networkWait = 0,
 ) {
-  const issuance = ulid();
+  const issuance = env.trialIssuanceId ?? ulid();
   const code = newCode();
   const db = env.DB;
   let link;

@@ -6,6 +6,8 @@ import { ownerHeaders } from './helpers/owner';
 import { seedLocalDatabase } from '../src/db/seedData';
 import { sha256 } from '../src/services/crypto';
 import type { Runtime } from '../src/services/runtime';
+import { TrialConfiguration } from '../../../scripts/live-mail-trial-configuration';
+import { trialStore } from '../../../scripts/live-mail-trial-store';
 let headers: Record<string, string>;
 beforeEach(async () => {
   await seedLocalDatabase(env.DB, true);
@@ -62,6 +64,18 @@ function fixture(verified = true) {
       ),
   };
 }
+test('a private trial hold refuses an authenticated Settings save before sender lookup and drains on release', async () => {
+  const target = { ...env, TRIAL_TARGET: 'live-mail-trial', SESSION_SHARING_ENABLED: 'false' };
+  const f = fixture();
+  const gate = new TrialConfiguration(trialStore(env.RECOVERY));
+  await gate.hold('trial-settings');
+  const save = () =>
+    f.app.request('/admin/config', { method: 'PUT', headers, body: JSON.stringify(draft) }, target);
+  expect((await save()).status).toBe(503);
+  expect(f.runtime.fetch).not.toHaveBeenCalled();
+  await gate.release('trial-settings');
+  expect((await save()).status).toBe(200);
+});
 test('settings save atomically, keep public contact independent and direct subsequent inquiries to the new private recipient', async () => {
   const f = fixture();
   expect((await f.save()).status).toBe(200);

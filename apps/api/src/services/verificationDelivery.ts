@@ -1,5 +1,7 @@
 import type { Env } from '../env';
 import { sha256 } from './crypto';
+export const senderProfileId = (primaryAddress: string, senderAddress: string) =>
+  sha256(JSON.stringify([primaryAddress.toLowerCase(), senderAddress.toLowerCase()]));
 
 export async function hasVerificationDeliveryEvidence(
   env: Env,
@@ -8,9 +10,7 @@ export async function hasVerificationDeliveryEvidence(
 ): Promise<boolean> {
   const digest = env.VERIFICATION_DELIVERY_DIGEST;
   if (!digest || !/^[0-9a-f]{64}$/.test(digest) || !primaryAddress) return false;
-  const profile = await sha256(
-    JSON.stringify([primaryAddress.toLowerCase(), senderAddress.toLowerCase()]),
-  );
+  const profile = await senderProfileId(primaryAddress, senderAddress);
   try {
     const record = await env.RECOVERY.get(`verification-delivery/${digest}/${profile}.json`);
     if (!record) return false;

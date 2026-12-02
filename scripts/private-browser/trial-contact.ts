@@ -1,8 +1,9 @@
-import type { Page } from '@playwright/test';
+import type { Page, Request as BrowserRequest } from '@playwright/test';
+import type { Page as WorkerPage, Request as WorkerRequest } from '@cloudflare/playwright';
 import type { Dispatch } from '../live-mail-trial';
 
 export async function observeTrialContact(
-  page: Page,
+  page: Page | WorkerPage,
   origins: { web: string; api: string },
   caseId: string,
   candidateId: string,
@@ -16,7 +17,7 @@ export async function observeTrialContact(
   };
   if (!onContact()) throw Error('The protected browser must be on the candidate Contact form');
   const [request] = await Promise.all([
-    page.waitForRequest((request) => {
+    page.waitForRequest((request: BrowserRequest | WorkerRequest) => {
       if (
         !onContact() ||
         request.url() !== target.href ||

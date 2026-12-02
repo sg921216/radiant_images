@@ -5,17 +5,17 @@ on:
       operation:
         type: choice
         required: true
-        options: [start, observe-receipt, recover, finish]
+        options: [start, observe-receipt, recover, finish, deploy-version]
       trial:
         type: choice
         required: true
         options: [T071, T073]
       runId:
-        description: Registered private trial run ID
+        description: Registered trial run ID or deployment change ID
         required: true
         type: string
       candidateId:
-        description: Approved candidate manifest ID
+        description: Approved candidate manifest ID or staged Worker version for deploy-version
         required: true
         type: string
       receipt:
@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-26.04
     environment: live-mail-trial
     concurrency:
-      group: private-mail-trial-${{ inputs.operation == 'observe-receipt' && github.run_id || 'operator' }}
+      group: private-mail-trial-${{ inputs.operation == 'observe-receipt' && github.run_id || inputs.operation == 'deploy-version' && 'deployment' || 'operator' }}
       cancel-in-progress: false
     timeout-minutes: 45
     steps:

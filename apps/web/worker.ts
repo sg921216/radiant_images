@@ -28,7 +28,13 @@ export default {
         url.pathname = canonical;
         return Response.redirect(url.href, 308);
       }
-      return marketingResponse(request, env);
+      const response = await marketingResponse(request, env);
+      if (canonical === '/contact' && env.TRIAL_VERSION) {
+        const observed = new Response(response.body, response);
+        observed.headers.set('X-Trial-Web-Version', env.TRIAL_VERSION.id);
+        return observed;
+      }
+      return response;
     }
     if (isPrivatePath(url.pathname)) {
       // Static Assets canonicalizes .html paths; the extensionless asset resolves the generated file.
