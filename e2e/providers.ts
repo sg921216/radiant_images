@@ -55,3 +55,24 @@ export async function signInOwner(page: Page, request: APIRequestContext) {
   await page.goto(`/admin/callback#code=${encodeURIComponent(code)}`);
   await page.waitForURL('**/admin');
 }
+
+export async function syntheticSessionCode(r: APIRequestContext, email: string) {
+  const response = await r.get(apiOrigin() + '/__test/messages', {
+    headers: { 'X-Synthetic-Test': 'local-only' },
+  });
+  const { messages } = (await response.json()) as { messages: string[] };
+  for (const entry of messages.reverse()) {
+    const raw: string = JSON.parse(entry).raw;
+    const mime: string = Buffer.from(raw, 'base64url').toString('utf8');
+    const [headers, body] = mime.split('\r\n\r\n');
+    if (
+      !headers?.split('\r\n').some((h) => h.toLowerCase() === 'to: ' + email.toLowerCase()) ||
+      !body
+    )
+      continue;
+    const plain = Buffer.from(body.replace(/\s/g, ''), 'base64').toString('utf8');
+    const code = plain.match(/\b[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}\b/)?.[0];
+    if (code) return code;
+  }
+  throw new Error('Expected a code in the intended synthetic mailbox');
+}

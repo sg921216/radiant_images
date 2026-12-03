@@ -119,6 +119,59 @@ test('the rehearsal API delivers once through its private binding and only the r
     });
     expect(created.status).toBe(201);
     const { id } = (await created.json()) as { id: string };
+    const operationId = crypto.randomUUID();
+    const barrier = (action: string) =>
+      tester.fetch('/write-barrier/' + action, {
+        method: 'POST',
+        body: JSON.stringify({ operationId }),
+      });
+    const arm = await barrier('hold');
+    const clientPath = '/admin/clients/' + id;
+    const detail = (await (await api.fetch(clientPath, { headers })).json()) as {
+      sharingRevision: string;
+    };
+    let saved = false;
+    const editing = api
+      .fetch(clientPath, {
+        method: 'PUT',
+        headers: { ...headers, 'X-Rehearsal-Operation': operationId },
+        body: JSON.stringify({
+          firstName: 'Fixture',
+          lastName: 'Portrait',
+          email: recipient,
+          sessionTypeId: SERVICE_CATEGORY_IDS.family,
+          expectedRevision: detail.sharingRevision,
+          sessionDate: '2027-01-03',
+        }),
+      })
+      .then((reply) => {
+        saved = reply.ok;
+        return reply;
+      });
+    try {
+      await expect.poll(async () => saved || (await barrier('held')).status === 204).toBe(true);
+      expect(
+        (
+          (await (await api.fetch(clientPath, { headers })).json()) as {
+            sessionDate: string | null;
+          }
+        ).sessionDate,
+      ).toBeNull();
+      expect(arm.status).toBe(204);
+      expect(
+        (
+          await env.REHEARSAL_MAILBOX.fetch('https://fixture.invalid/write-barrier/release', {
+            method: 'POST',
+            headers: scoped,
+            body: JSON.stringify({ operationId }),
+          })
+        ).status,
+      ).toBe(404);
+    } finally {
+      await barrier('release');
+    }
+    expect((await editing).status).toBe(200);
+    expect((await barrier('release')).status).toBe(409);
     const message = { subject: 'Fixture', body: 'Synthetic delivery' };
     const deliver = () =>
       api.fetch('/admin/clients/' + id + '/emails', {

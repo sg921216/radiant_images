@@ -12,11 +12,11 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: ${{ (github.event_name == 'push' || github.event_name == 'pull_request') && 30 || 180 }}
     env:
       CI: 'true'
       WRANGLER_SEND_METRICS: 'false'
-      RI_GET_PROFILE: ${{ github.event_name == 'pull_request' && 'us1' || 'release' }}
+      RI_GET_PROFILE: release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,12 +37,16 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: Verify the controlled diagnostic retry
+        run: pnpm exec vitest run scripts/tests/diagnostic-trial.test.ts
+        env:
+          RI_VERIFY_DIAGNOSTIC: '1'
       - run: pnpm e2e:isolation
-      - name: Main branch Chromium smoke
-        if: github.event_name == 'push'
+      - name: Pull request and main branch Chromium smoke
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
         run: pnpm e2e:smoke
-      - name: Pull request, nightly and release browser matrix
-        if: github.event_name != 'push'
+      - name: Nightly and release browser matrix
+        if: github.event_name != 'push' && github.event_name != 'pull_request'
         run: pnpm e2e
       - name: Verify diagnostic privacy
         id: diagnostic_privacy

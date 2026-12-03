@@ -3,6 +3,7 @@ import type { Env } from '../../apps/api/src/env';
 import { productionRuntime, type Runtime } from '../../apps/api/src/services/runtime';
 import type { EmailOutcome } from '../../apps/api/src/services/email';
 import { scopeKey, type Scope } from './rehearsal-state';
+import { rehearsalWriteDatabase } from './write-barrier';
 export { JpegValidator, GalleryMutations, BulkReads } from '../../apps/api/src';
 
 import { ScheduledOperations as BaseScheduledOperations } from '../../apps/api/src/services/scheduledOperations';
@@ -66,6 +67,17 @@ export default {
     } catch {
       return new Response(null, { status: 503 });
     }
-    return createApp(runtime, true).fetch(request, env);
+    const DB = rehearsalWriteDatabase(request, env.DB, (operationId) =>
+      env.REHEARSAL_MAILBOX.fetch('https://fixture.invalid/write-barrier/arrive', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Rehearsal-Run': env.REHEARSAL_RUN,
+          'X-Rehearsal-Target': env.REHEARSAL_TARGET,
+        },
+        body: JSON.stringify({ operationId }),
+      }),
+    );
+    return createApp(runtime, true).fetch(request, { ...env, DB });
   },
 };

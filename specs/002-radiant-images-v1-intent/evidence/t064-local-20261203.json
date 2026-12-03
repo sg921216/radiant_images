@@ -1,0 +1,147 @@
+{
+  "scope": "Local synthetic fixtures, 60 images, 200 clients, controlled mail provider",
+  "runner": {
+    "os": "win32 10.0.26200",
+    "cpu": "12th Gen Intel(R) Core(TM) i9-12900K",
+    "logicalCpus": 24,
+    "memoryGiB": 64,
+    "playwright": "1.65.1",
+    "fixture": "synthetic-load-only; approved-photo gate OPEN",
+    "captcha": "deterministic adapter; 200 ms readiness; not live Turnstile",
+    "fixtureClock": "API date fixed to runner time at each reset; native browser clocks"
+  },
+  "browser": "159.0.8154.6",
+  "apiSampling": {
+    "warmups": 10,
+    "measured": 100,
+    "concurrency": 5,
+    "percentile": "nearest rank"
+  },
+  "getP95Ms": {
+    "/public/bootstrap": 26.21,
+    "/pricing": 31.03,
+    "/auth/session": 34.9,
+    "/admin/gallery": 35.66,
+    "/admin/banners": 39.18,
+    "/admin/pricing": 34.31,
+    "/admin/config": 35.56,
+    "/admin/clients": 42.43,
+    "/admin/clients/{id}": 42.55,
+    "/admin/templates": 48.29,
+    "/admin/checklist": 45.79,
+    "/admin/questionnaire": 42.39,
+    "/questionnaire/{token}": 37.93,
+    "/public/001/bootstrap": 53.66,
+    "/public/v1/bootstrap": 51.58,
+    "/admin/faq": 44.58,
+    "/admin/pages/about": 45.76,
+    "/admin/pages/maternity": 44.26,
+    "/admin/pages/newborn": 50.19,
+    "/admin/pages/family": 46.71,
+    "/admin/clients/{id}/session-share": 52.61,
+    "/admin/categories": 115.03,
+    "/admin/testimonials": 59.48,
+    "/admin/site-content": 156.61
+  },
+  "sessionP95Ms": {
+    "view": 40.79,
+    "verify": 42.94,
+    "forget": 36.35
+  },
+  "inquiries": {
+    "count": 20,
+    "maximumMs": 932.11
+  },
+  "coldMobile": [
+    {
+      "route": "/",
+      "visits": 5,
+      "medianUsableMs": 2381.54,
+      "maxLcpMs": 2100,
+      "maxCls": 0,
+      "maxJsBytes": 217436,
+      "maxAboveFoldImageBytes": 46302
+    },
+    {
+      "route": "/maternity",
+      "visits": 5,
+      "medianUsableMs": 2929.39,
+      "maxLcpMs": 896,
+      "maxCls": 0,
+      "maxJsBytes": 218555,
+      "maxAboveFoldImageBytes": 65172
+    },
+    {
+      "route": "/newborn",
+      "visits": 5,
+      "medianUsableMs": 2909.39,
+      "maxLcpMs": 876,
+      "maxCls": 0,
+      "maxJsBytes": 218578,
+      "maxAboveFoldImageBytes": 63180
+    },
+    {
+      "route": "/family",
+      "visits": 5,
+      "medianUsableMs": 2901.43,
+      "maxLcpMs": 936,
+      "maxCls": 0,
+      "maxJsBytes": 218575,
+      "maxAboveFoldImageBytes": 65404
+    },
+    {
+      "route": "/about",
+      "visits": 5,
+      "medianUsableMs": 1855.47,
+      "maxLcpMs": 824,
+      "maxCls": 0,
+      "maxJsBytes": 215750,
+      "maxAboveFoldImageBytes": 5600
+    },
+    {
+      "route": "/faq",
+      "visits": 5,
+      "medianUsableMs": 1831.79,
+      "maxLcpMs": 820,
+      "maxCls": 0,
+      "maxJsBytes": 215650,
+      "maxAboveFoldImageBytes": 5600
+    },
+    {
+      "route": "/contact",
+      "visits": 5,
+      "medianUsableMs": 2057.95,
+      "maxLcpMs": 876,
+      "maxCls": 0,
+      "maxJsBytes": 190602,
+      "maxAboveFoldImageBytes": 5600
+    },
+    {
+      "route": "/portfolio",
+      "visits": 5,
+      "medianUsableMs": 2748.5,
+      "maxLcpMs": 2312,
+      "maxCls": 0,
+      "maxJsBytes": 181345,
+      "maxAboveFoldImageBytes": 65172
+    },
+    {
+      "route": "/q/{token}",
+      "visits": 5,
+      "medianUsableMs": 2146.84,
+      "maxLcpMs": 1816,
+      "maxCls": 0.005908903394889466,
+      "maxJsBytes": 153059,
+      "maxAboveFoldImageBytes": 0
+    },
+    {
+      "route": "/s/{token}",
+      "visits": 5,
+      "medianUsableMs": 2214.67,
+      "maxLcpMs": 1836,
+      "maxCls": 0.010471001480259166,
+      "maxJsBytes": 153790,
+      "maxAboveFoldImageBytes": 0
+    }
+  ]
+}

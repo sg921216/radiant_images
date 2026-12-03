@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
-import { readFile, readdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
 import { archiveTexts, privateText } from '../privacy-gates';
@@ -91,12 +91,18 @@ async function inspectTimeline(archive: string) {
 test.runIf(process.env.RI_VERIFY_DIAGNOSTIC === '1')(
   'normal diagnostic retry retains a readable failed step and masks its private field',
   async () => {
+    const parent = resolve('.wrangler/diagnostic-trials');
+    await mkdir(parent, { recursive: true });
+    const trialDirectory = await mkdtemp(join(parent, 'run-'));
+    const resultsDirectory = join(trialDirectory, 'test-results');
     const trial = spawnSync(
       process.execPath,
       [
         require.resolve('@playwright/test/cli'),
         'test',
         'e2e/private-diagnostic.spec.ts',
+        '--output',
+        resultsDirectory,
         '--project',
         'chromium-desktop',
         '--retries',
@@ -110,6 +116,7 @@ test.runIf(process.env.RI_VERIFY_DIAGNOSTIC === '1')(
           CI: 'true',
           RI_DIAGNOSTIC_TRIAL: '1',
           PLAYWRIGHT_HTML_OPEN: 'never',
+          PLAYWRIGHT_HTML_OUTPUT_DIR: join(trialDirectory, 'playwright-report'),
         },
         encoding: 'utf8',
         maxBuffer: 4 * 1024 * 1024,
@@ -124,7 +131,7 @@ test.runIf(process.env.RI_VERIFY_DIAGNOSTIC === '1')(
         '--artifacts',
         '--require-diagnostic',
       ],
-      { stdio: 'pipe' },
+      { stdio: 'pipe', cwd: trialDirectory },
     );
     if (gate.error) throw gate.error;
     expect(gate.status).toBe(0);
@@ -135,7 +142,7 @@ test.runIf(process.env.RI_VERIFY_DIAGNOSTIC === '1')(
     const marker = ['private-diagnostic', 'answer-fixture'].join('-');
     expect(output.includes(marker)).toBe(false);
     expect(output.includes(['trace-source', 'example.invalid'].join('@'))).toBe(false);
-    const artifacts = await files('test-results');
+    const artifacts = await files(resultsDirectory);
     const retry = artifacts.filter((path) => path.includes('retry1'));
     const trace = retry.find((path) => basename(path) === 'trace.zip'),
       screenshot = retry.find((path) => extname(path) === '.png');

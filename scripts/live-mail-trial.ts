@@ -167,7 +167,11 @@ function caseKey(p: TrialKey, id: string) {
 function parseClaim(raw: { value: string } | null): Claim | null {
   return raw ? JSON.parse(raw.value) : null;
 }
-function qualified(p: TrialPlan, c: TrialCase, row: RunCase | undefined) {
+function qualified(
+  p: Pick<TrialPlan, 'candidateId' | 'trial'>,
+  c: Pick<TrialCase, 'id'>,
+  row: RunCase | undefined,
+) {
   const d = row?.dispatch,
     r = row?.receipt;
   if (
@@ -177,16 +181,58 @@ function qualified(p: TrialPlan, c: TrialCase, row: RunCase | undefined) {
     d.caseId !== c.id ||
     d.candidateId !== p.candidateId ||
     !opaque(d.requestId) ||
+    !utc(row.startedAt) ||
+    !utc(d.startedAt) ||
+    !utc(r.receivedAt) ||
     Date.parse(d.startedAt) < Date.parse(row.startedAt) ||
     d.source !== (p.trial === 'T071' ? 'contact-form' : 'code-request') ||
     r.caseId !== c.id ||
-    !r.senderMatches ||
-    !r.mailboxMatches ||
+    r.senderMatches !== true ||
+    r.mailboxMatches !== true ||
     (p.trial === 'T071' && r.fieldsMatch !== true)
   )
     return false;
   const elapsed = Date.parse(r.receivedAt) - Date.parse(d.startedAt);
   return elapsed >= 0 && elapsed <= 300000;
+}
+// Recheck the individual observations exported by finish before promoting the archive.
+export function hasInquiryReceipts(
+  result: Pick<TrialKey, 'trial' | 'candidateId'> & {
+    started: number;
+    startedAt: string;
+    finishedAt: string;
+    cases: { id: string; admittedAt: string; dispatch?: Dispatch; receipt?: Receipt }[];
+  },
+) {
+  if (
+    result.trial !== 'T071' ||
+    !opaque(result.candidateId) ||
+    !utc(result.startedAt) ||
+    !utc(result.finishedAt) ||
+    !Array.isArray(result.cases) ||
+    result.cases.length !== result.started ||
+    result.started < 10
+  )
+    return false;
+  const ids = new Set<string>(),
+    requests = new Set<string>();
+  for (const row of result.cases) {
+    if (
+      !row ||
+      !opaque(row.id) ||
+      !row.dispatch ||
+      !row.receipt ||
+      !qualified(result, row, { ...row, startedAt: row.admittedAt }) ||
+      row.admittedAt < result.startedAt ||
+      row.receipt.receivedAt > result.finishedAt ||
+      ids.has(row.id) ||
+      requests.has(row.dispatch.requestId)
+    )
+      return false;
+    ids.add(row.id);
+    requests.add(row.dispatch.requestId);
+  }
+  return true;
 }
 export class TrialRunner {
   constructor(private readonly env: Environment) {}

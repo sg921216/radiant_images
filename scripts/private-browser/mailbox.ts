@@ -1,4 +1,5 @@
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
+import { barrierControls, WriteBarrier } from './write-barrier';
 import {
   createMailbox,
   fixtureAddress,
@@ -32,8 +33,8 @@ function forward(request: Request, env: MailboxEnv, role: 'sender' | 'tester') {
   const path = new URL(request.url).pathname;
   const allowed =
     role === 'sender'
-      ? ['GET /clock', 'POST /deliver']
-      : ['GET /clock', 'POST /clock', 'POST /subscribe'];
+      ? ['GET /clock', 'POST /deliver', 'POST /write-barrier/arrive']
+      : ['GET /clock', 'POST /clock', 'POST /subscribe', ...barrierControls];
   if (!allowed.includes(request.method + ' ' + path)) return new Response(null, { status: 404 });
   const scope = authorized(request, env);
   if (!scope || !env.INBOX || !env.REHEARSAL_CLOCK) return new Response(null, { status: 503 });
@@ -48,10 +49,14 @@ export class FixtureRunner extends WorkerEntrypoint<MailboxEnv> {
 export default { fetch: (request: Request, env: MailboxEnv) => forward(request, env, 'sender') };
 export class Inbox extends DurableObject<MailboxEnv> {
   private mailbox = createMailbox();
+  private barrier = new WriteBarrier();
   async fetch(request: Request) {
     const scope = authorized(request, this.env);
     if (!scope) return new Response(null, { status: 403 });
     try {
+      const path = new URL(request.url).pathname;
+      if (path.startsWith('/write-barrier/'))
+        return this.barrier.fetch(path.slice('/write-barrier/'.length), request);
       const clock = {
         get: async (key: string) => (await this.env.REHEARSAL_CLOCK.get(key))?.text() ?? null,
         put: async (key: string, value: string) => {

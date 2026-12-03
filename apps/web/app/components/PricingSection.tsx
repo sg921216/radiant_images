@@ -1,4 +1,5 @@
-import { SHOOT_TYPES, type PricingRevision, type ShootType } from '@radiant/shared';
+import { SHOOT_TYPES } from '@radiant/shared/constants';
+import type { PricingRevision, ShootType } from '@radiant/shared';
 import { useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { formatPrice, packagesFor, titleCase } from '../lib/pricing';

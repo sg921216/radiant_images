@@ -1,9 +1,16 @@
 import { test, expect } from './fixtures';
 import { readFile, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
 import { cpus, totalmem, platform, release } from 'node:os';
 import { parse } from 'yaml';
-import { preparePerformance, mobileProfile, publicUsable } from './performance-helpers';
-import { syntheticCaptcha, apiOrigin, webOrigin } from './providers';
+import {
+  preparePerformance,
+  mobileProfile,
+  publicUsable,
+  performanceSessionCode,
+  performanceSessionGrant,
+} from './performance-helpers';
+import { syntheticCaptcha, apiOrigin, webOrigin, control } from './providers';
 import { selectPerformanceReads } from './performance-inventory';
 import { assertContract, type ContractDocument } from '../apps/api/tests/helpers/contracts';
 test.use({ screenshot: 'off', trace: 'off' });
@@ -78,6 +85,75 @@ test('all JSON GETs meet nearest-rank p95 with full synthetic content and 200 cl
     contentType: 'application/json',
   });
 });
+for (const operation of ['view', 'verify', 'forget'] as const) {
+  test(`independent session ${operation} requests meet the release p95`, async ({
+    request,
+  }, info) => {
+    test.skip(
+      info.project.name !== 'chromium-desktop',
+      'Runner-independent API profile runs once.',
+    );
+    test.setTimeout(300000);
+    const fixture = await preparePerformance(request);
+    const contract = parse(
+      await readFile('specs/002-radiant-images-v1-intent/contracts/openapi.yaml', 'utf8'),
+    ) as ContractDocument;
+    const samples: number[] = [];
+    for (let start = 0; start < 110; start += 5) {
+      // Each group has a fresh network quota window and each request a distinct client.
+      await control(request, {
+        now: new Date(Date.parse(fixture.fixtureAt) + (start / 5) * 600001).toISOString(),
+        sharingEnabled: true,
+        providerDelay: 0,
+      });
+      const clients = fixture.clientIds.slice(start, start + 5);
+      const inputs = await Promise.all(
+        clients.map(async (client) => {
+          const proof = await performanceSessionCode(request, fixture.ownerToken, client);
+          if (operation === 'verify') return proof;
+          const { token, rememberedAccess } = await performanceSessionGrant(request, proof);
+          return { token, rememberedAccess };
+        }),
+      );
+      const batch = await Promise.all(
+        inputs.map(async (data) => {
+          const began = performance.now();
+          const reply = await request.post(apiOrigin() + '/client-session/' + operation, { data });
+          const bytes = await reply.body();
+          const elapsed = performance.now() - began;
+          expect(reply.status()).toBe(operation === 'forget' ? 204 : 200);
+          await assertContract(
+            contract,
+            '/client-session/' + operation,
+            'post',
+            new Response(reply.status() === 204 ? null : new Uint8Array(bytes), {
+              status: reply.status(),
+              headers: reply.headers(),
+            }),
+          );
+          if (operation !== 'forget') {
+            const body = JSON.parse(bytes.toString());
+            expect(body.status).toBe('verified');
+            expect(body.summary.firstName).toBe('Synthetic');
+          } else {
+            const check = await request.post(apiOrigin() + '/client-session/view', { data });
+            expect(check.status()).toBe(200);
+            expect((await check.json()).status).toBe('verification_required');
+          }
+          return elapsed;
+        }),
+      );
+      if (start >= 10) samples.push(...batch);
+    }
+    const p95 = [...samples].sort((a, b) => a - b)[94]!;
+    await info.attach('session-latency.json', {
+      body: Buffer.from(JSON.stringify({ runner, operation, p95, samples })),
+      contentType: 'application/json',
+    });
+    expect(samples).toHaveLength(100);
+    expect(p95).toBeLessThan(500);
+  });
+}
 test('five cold mobile runs per public route record visible usable, LCP, CLS and transfer budgets', async ({
   browser,
   request,
@@ -103,16 +179,36 @@ test('five cold mobile runs per public route record visible usable, LCP, CLS and
     '/about',
     '/faq',
     '/contact',
+    '/portfolio',
     '/q/{token}',
+    '/s/{token}',
   ]) {
     const samples: number[] = [];
     for (let run = 0; run < 5; run++) {
       const fixture = await preparePerformance(request);
+      let path = route.replace('{token}', fixture.questionnaireToken);
+      let localStorage: { name: string; value: string }[] = [];
+      if (route === '/s/{token}') {
+        await control(request, { sharingEnabled: true });
+        const proof = await performanceSessionCode(request, fixture.ownerToken, fixture.clientId);
+        const { token, rememberedAccess, expiresAt } = await performanceSessionGrant(
+          request,
+          proof,
+        );
+        path = '/s/' + token;
+        localStorage = [
+          {
+            name: 'radiant.session.' + createHash('sha256').update(token).digest('hex'),
+            value: JSON.stringify({ generation: randomUUID(), rememberedAccess, expiresAt }),
+          },
+        ];
+      }
       const context = await browser.newContext({
           viewport: { width: 375, height: 812 },
           deviceScaleFactor: 1,
           baseURL: webOrigin(),
           serviceWorkers: 'block',
+          storageState: { cookies: [], origins: [{ origin: webOrigin(), localStorage }] },
         }),
         page = await context.newPage();
       const imageResponses = new Map<string, Promise<number>>();
@@ -128,11 +224,10 @@ test('five cold mobile runs per public route record visible usable, LCP, CLS and
       });
       await mobileProfile(page);
       await syntheticCaptcha(page, 200);
-      const path = route.replace('{token}', fixture.questionnaireToken);
       const started = performance.now();
       await page.goto(path, { waitUntil: 'domcontentloaded' });
-      const interactionMs = await publicUsable(page, route);
-      const usable = performance.now() - started;
+      const { interactionMs, confirmedAt } = await publicUsable(page, route);
+      const usable = confirmedAt - started;
       samples.push(usable);
       const metrics = await page.evaluate(() => {
         const resources = performance.getEntriesByType('resource') as PerformanceResourceTiming[];

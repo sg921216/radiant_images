@@ -22,8 +22,8 @@ function portfolioGallery(images: V1Bootstrap['gallery']) {
   const preloads = new Map<string, string>();
   const figures = images.map((photo, index) => {
     const sources = escapeHtml(gallerySources(photo));
-    const priority = index === 0 ? 'high' : 'auto';
-    const loading = index < 2 ? 'eager' : 'lazy';
+    const priority = index === 0 ? 'high' : 'low';
+    const loading = index === 0 ? 'eager' : 'lazy';
     if (loading === 'eager' && !preloads.has(sources)) {
       preloads.set(
         sources,

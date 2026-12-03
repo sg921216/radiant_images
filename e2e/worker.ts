@@ -5,6 +5,11 @@ import type { Env } from '../apps/api/src/env';
 import { resetSynthetic } from './adapter';
 import { changeDiscovery } from './discovery-data';
 import { assertLocalTarget } from '../scripts/local-target';
+import {
+  barrierControls,
+  rehearsalWriteDatabase,
+  WriteBarrier,
+} from '../scripts/private-browser/write-barrier';
 import { sha256 } from '../apps/api/src/services/crypto';
 import { InvalidImage, type VerifiedImages } from '../apps/api/src/services/imageProvider';
 import { seedPerformanceData } from './performance-data';
@@ -22,6 +27,7 @@ export function createSyntheticHarness(
   persistClock?: (instant: string) => Promise<void>,
 ) {
   let mode: Mode = 'accepted';
+  const barrier = new WriteBarrier();
   let now = new Date(initial);
   async function setClock(value: string) {
     const next = new Date(value);
@@ -117,6 +123,8 @@ export function createSyntheticHarness(
         assertLocalTarget(url.href);
         if (request.headers.get('X-Synthetic-Test') !== 'local-only')
           return new Response('', { status: 403 });
+        if (barrierControls.includes(request.method + ' ' + url.pathname.slice('/__test'.length)))
+          return barrier.fetch(url.pathname.split('/').pop()!, request);
         if (url.pathname === '/__test/discovery' && request.method === 'POST')
           return changeDiscovery(env, await request.json());
         if (url.pathname === '/__test/reset' && request.method === 'POST') {
@@ -242,6 +250,15 @@ export function createSyntheticHarness(
       }
       const bindings = {
         ...env,
+        DB: rehearsalWriteDatabase(request, env.DB, (operationId) =>
+          barrier.fetch(
+            'arrive',
+            new Request('https://fixture.invalid/write-barrier/arrive', {
+              method: 'POST',
+              body: JSON.stringify({ operationId }),
+            }),
+          ),
+        ),
         SESSION_SHARING_ENABLED: String(sharingEnabled ?? env.SESSION_SHARING_ENABLED === 'true'),
         VERIFICATION_DELIVERY_DIGEST: trialDigest,
       };

@@ -6,19 +6,17 @@ import { createInvitation } from '../apps/api/src/services/questionnaire';
 import { SERVICE_CATEGORY_IDS, SHOOT_TYPES } from '../packages/shared/src';
 const fixtureId = (prefix: string, n: number) =>
   `${prefix}${String(n).padStart(26 - prefix.length, '0')}`;
-export async function seedPerformanceData(
-  env: Env,
-  now: Date,
-): Promise<{ ownerToken: string; questionnaireToken: string; clientId: string }> {
+export async function seedPerformanceData(env: Env, now: Date) {
   assertLocalTarget(env.WEB_ORIGIN);
   assertLocalTarget(env.API_ORIGIN);
   const statements: D1PreparedStatement[] = [];
-  for (let index = 0; index < 200; index++)
+  const clientIds = Array.from({ length: 200 }, (_, index) => fixtureId('01C', index));
+  for (const [index, clientId] of clientIds.entries())
     statements.push(
       env.DB.prepare(
         "INSERT INTO clients(id,first_name,last_name,email,session_type_id,notes) VALUES (?,'Synthetic',?,?,?,'Performance fixture only')",
       ).bind(
-        fixtureId('01C', index),
+        clientId,
         `Client ${index}`,
         `fixture-${index}@example.invalid`,
         SERVICE_CATEGORY_IDS[SHOOT_TYPES[index % SHOOT_TYPES.length]!],
@@ -116,7 +114,7 @@ export async function seedPerformanceData(
     )
     .run();
   const session = await redeemGrant(env, code, now),
-    clientId = fixtureId('01C', 0),
+    clientId = clientIds[0]!,
     invite = await createInvitation(env.DB, clientId, now);
-  return { ownerToken: session.token, questionnaireToken: invite.token, clientId };
+  return { ownerToken: session.token, questionnaireToken: invite.token, clientId, clientIds };
 }

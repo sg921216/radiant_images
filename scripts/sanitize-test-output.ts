@@ -12,7 +12,7 @@ export function sanitizeTestOutput(value: string) {
     .replace(/((?:#|[?&])code=)[A-Za-z0-9_%.-]+/gi, '$1[redacted]')
     .replace(/(Bearer\s+)[A-Za-z0-9._~-]+/gi, '$1[redacted]')
     .replace(
-      /("(?:token|questionnaireToken|code|rememberedAccess|grant|email|phone|message|answers|clientMessage)"\s*:\s*)"(?:[^"\\]|\\.)+"/gi,
+      /("(?:token|questionnaireToken|code|rememberedAccess|grant|email|phone|message|answers|clientMessage|firstName|lastName|sessionType|sessionDate)"\s*:\s*)"(?:[^"\\]|\\.)+"/gi,
       '$1"[redacted]"',
     )
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[redacted]')

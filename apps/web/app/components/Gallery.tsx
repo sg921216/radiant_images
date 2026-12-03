@@ -18,8 +18,8 @@ function Picture({ image, index }: { image: GalleryImage; index: number }) {
           width={image.width}
           height={image.height}
           alt={image.altText}
-          loading={index < 2 ? 'eager' : 'lazy'}
-          fetchPriority={index === 0 ? 'high' : 'auto'}
+          loading={index === 0 ? 'eager' : 'lazy'}
+          fetchPriority={index === 0 ? 'high' : 'low'}
           decoding="async"
           onError={() => setFailed(true)}
         />

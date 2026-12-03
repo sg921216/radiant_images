@@ -203,6 +203,14 @@ test('performance content uses 200 clients, complete pricing, an active banner a
   const now = new Date('2026-11-13T12:00:00Z');
   const result = await seedPerformanceData(env, now);
   expect((await env.DB.prepare('SELECT id FROM clients').all()).results).toHaveLength(200);
+  // Stateful latency samples require independently addressable clients from this reset.
+  expect(new Set(result.clientIds)).toEqual(
+    new Set(
+      (await env.DB.prepare('SELECT id FROM clients').all<{ id: string }>()).results.map(
+        ({ id }) => id,
+      ),
+    ),
+  );
   expect((await env.DB.prepare('SELECT id FROM pricing_packages').all()).results).toHaveLength(9);
   expect(
     (await env.DB.prepare('SELECT id FROM questionnaire_questions').all()).results,

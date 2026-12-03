@@ -1,4 +1,4 @@
-import { v1BootstrapSchema, type V1Bootstrap } from '@radiant/shared';
+import { v1BootstrapSchema, type V1Bootstrap } from '@radiant/shared/schemas/content';
 import {
   createContext,
   createElement,

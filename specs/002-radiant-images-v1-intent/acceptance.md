@@ -850,7 +850,7 @@ The ten case IDs below identify synthetic inquiries for the candidate Contact fo
 | `t071-20261202-04` | `t071-20261202-09` |
 | `t071-20261202-05` | `t071-20261202-10` |
 
-The cohort has **zero live starts and zero observed mailbox arrivals**. The private run plan still needs its approved candidate manifests, assigned tester, destination mailbox profile and verified sender. A December 2 settings read confirmed that the trial API has sending disabled and no Gmail refresh-token binding, and the operator allowlist is empty. T071 remains open.
+The cohort has **zero live starts and zero observed mailbox arrivals**. The destination mailbox was approved on December 2. On December 3 the tester identified their GitHub account. Its numeric actor ID and the approved mailbox profile hash were verified on all ten cases in the local private roster draft. Approved candidate manifests, a verified sender and protected operator setup are still pending. A December 2 settings read confirmed that the trial API has sending disabled and no Gmail refresh-token binding, and the operator allowlist is empty. T071 remains open.
 
 ### T072 · Approved Gmail-use wording, December 2
 
@@ -865,3 +865,59 @@ The PR’s Quality check failed during the dependency audit. The production depe
 The 002 branch now includes the approved wording, date and regression test. Its generated `privacy.html` matches the approved PR build byte for byte. The test failed on the previous sentence and date, then all 11 branding tests and six local browser checks passed. The feature branch pins ESLint’s `cross-spawn` to 7.1.1 and Miniflare’s `ws` to 8.23.1. A frozen install succeeded, both dependency audits reported zero vulnerabilities and Wrangler’s branding upload dry run passed. The full `pnpm check` passed formatting, lint, types, both builds and 1,006 tests, with one skipped.
 
 The public policy returned HTTP 200 with the November 17 wording at 23:39 UTC on December 2. T072 stays open until the published page shows the approved sentence and date, and the reviewer has been notified if Google’s review is still open at publication.
+
+The branding PR received the two dependency fixes in `642b42f`. The production and development audits passed. All five browser projects then failed the Contact test because its preferred day was fixed at December 1. At `3b862b7` that fixture chooses a date seven days ahead. The same test passed on all five local browser projects. [Quality run](https://github.com/sg921216/radiant_images/actions/runs/47037263226)
+
+On December 3 the studio confirmed that Google's data-access review is still open. Notification in the existing reviewer thread remains a separate step after publication.
+
+The corrected PR passed Quality and merged into `main` at `ca225a7d459f22d5dba96ef4154bcae5c853ad4a`. The branding workflow published the change successfully. An independent public GET on December 3 returned HTTP 200 with the full approved sentence and “Last updated December 2, 2026.” T072 remains open for the reviewer notification. [Passing PR checks](https://github.com/sg921216/radiant_images/actions/runs/47039924383) · [Branding deployment](https://github.com/sg921216/radiant_images/actions/runs/47042539873) · [Published policy](https://radiantimagesct.com/privacy)
+
+### T078 · Holding a single authenticated client date edit
+
+Before the fixture change, the ordinary owner PUT on both 001 and V1 returned success and the subsequent owner GET read January 3 while the requested hold was outstanding. The expected date was January 2. The private Workers binding test also observed the new date before release.
+
+The same tests now read the original date after the tester confirms arrival at the D1 batch. An unrelated client's PUT completes during the hold. A release for a different operation is refused. Releasing the selected operation allows one acknowledged change, and the success audit contains the request ID from that response. A second release is refused. The private Workers integration also verifies that only the tester facet can release the hold. The production API dry-run module and bindings contain no write-barrier endpoint, header or fixture service.
+
+| Local verification | Result |
+| --- | --- |
+| `pnpm exec vitest run --project api apps/api/tests/recovery-rehearsal.test.ts -t "the selected owner date edit"` | V1 red then green on migrations through 0004 |
+| `pnpm exec vitest run --config scripts/cloudflare-recovery-rehearsal/legacy-write.config.ts` | 001 red then green on migrations 0001–0003 using application revision `bfed491b7ad99422e07d10e144a664737dfddd3a` |
+| `pnpm exec vitest run scripts/tests/rehearsal-bindings.test.ts` | Private service binding red then green in local workerd |
+| `pnpm --filter @radiant/api build` | Production entry point bundled successfully. Scanned the emitted JavaScript for the control path, operation header and fixture service binding. |
+
+### T064 · Local release acceptance, December 3 UTC
+
+The original performance fixture omitted the identifiers required to address 200 independent clients. The fixture test first failed on that omission. Each session operation now uses 110 distinct synthetic clients, with ten warm-ups and 100 measured requests in groups of five. Each verification redeems its own code. Each forget invalidates its own grant, and a subsequent view requires verification. All measured operations passed their OpenAPI response checks. The highest p95 among 24 JSON reads was 156.61 ms. Session view, verification and forget p95 were 40.79, 42.94 and 36.35 ms. All 20 mobile inquiries reached the synthetic provider acceptance screen within 933 ms. [Per-route results and runner](./evidence/t064-local-20261203.json)
+
+The first five-visit profile exceeded the 3,000 ms median on all three service pages and Portfolio. Portfolio also exceeded the 2,500 ms LCP limit. After narrowing public imports, prioritizing the first gallery image and sampling the enabled menu at animation-frame frequency, a fresh set of five cold visits passed on each of ten routes. Median usable time was 2,748 ms for the 60-image Portfolio and 2,215 ms for the remembered session. These timings use the synthetic photo set and local Workers. T068 still requires the specified production-representative measurements.
+
+Automated accessibility checks passed on the public pages, owner content editors, questionnaire and client detail in desktop Chromium. The session diagnostic test first detected readable summary values in a retained attachment. The normal reporter sanitizer now removes those fields along with the shared link, code and remembered credential. The same test passed, as did the artifact scans for the first run, cold repeat and session confirmation. Physical-device and participant observations remain open under T067 and T075.
+
+### T063a–b / T065a–b · Local release preparation, in progress
+
+The gate tests first accepted a missing 002 list, colliding task IDs, incomplete lettered tasks and changes to qualified artifacts or delivery evidence. The tests now check both lists independently. The normal preparation command compares the API modules, web modules and static assets with the saved T071 and T074 evidence, and checks the sender and destination profiles. An additional failing case showed that receipt counts alone allowed missing, duplicated or late arrivals. Preparation now checks each recorded inquiry submission and matching receipt. The generated private-by-default configurations use the archived files and bind the web Worker to the selected API. Historical serving evidence, the coordinated target workflow and its deployed rehearsals remain open.
+
+With both task lists checked in an isolated fixture, both sharing modes initially accepted the current open exposure inventory. Preparation also accepted fabricated closures with a missing permission review, a short soak or renewed service. The same tests now refuse each case. A complete fixture records its exception separately from a measured deadline. Pinned Wrangler dry runs of both generated configurations reproduced the entry module and a nested ES module byte for byte in the multipart upload. These were local preparation checks.
+
+### T067 / T069 · Browser and pricing verification, December 3 UTC
+
+All 40 selected checks passed across desktop and mobile Chromium, desktop Firefox and desktop and mobile WebKit. They cover automated WCAG checks on the public and owner routes, private summary and questionnaire, keyboard navigation, private diagnostics, security headers and overflow at 320, 768 and 1280 px. The two-stack isolation check passed. Eight desktop/mobile Chromium checks passed for the sender-evidence Settings journey, service pricing, owner publication, browser print and downloadable PDF. Visual inspection of the three-page printout and three-page download found one service per page, readable package and price, matching revision footers and no clipping. Physical devices, representative screen readers and prior major browser versions still need observations.
+
+The isolated diagnostic exercise produced the expected failure twice. The outer test verified the failed step in the trace viewer, the screenshot mask at the field coordinates and the artifact scan. The ordinary suite passed 1,017 tests and skipped this opt-in test, which passed separately. Formatting, lint, types and both production builds passed. Both dependency audits reported zero vulnerabilities. The GitHub workflow now runs the opt-in diagnostic explicitly, Chromium smoke on PRs and pushes, and the release inventory in the nightly and release matrix.
+
+The first full Chromium smoke run passed 22 of 24 checks. Adding the sharing panel had made the existing owner's checklist assertion match two live regions. Scoping the assertion to the visible checklist acknowledgement fixed the failure on both devices. A fresh run of all 24 smoke checks then passed.
+
+### T075 · Private Checkpoint B deployment, December 3 UTC
+
+Both Workers were built from Checkpoint B revision `85cc63a13049038ffa9eb57d2642c7d829b7da29`. The deployed modules matched the exact archived upload bytes. Each version served 100% on the existing private `qa1127` target.
+
+| Worker | Serving version | SHA-256 of module bytes |
+| --- | --- | --- |
+| Web | `42ab032d-42d3-45ed-a903-7924dfa94a9f` | `9b29d89091daf1aecfa8121474b5a0bea7e78af6af539c77898e500034267b8c` |
+| API | `8f780222-3369-4b00-83ea-7f61c890d9fc` | `e6f526db889e33f5f2b47fbd79c50f10b695da6f99bf2ea378651964f414ce97` |
+
+The 69-file static manifest digest was `600b1cf3acc8d3163c44a942fe94669329b02c3bf6a36614fd1444327f434b2c` using sorted relative path, tab, file digest and LF. All 59 directly served non-HTML assets matched the archived bytes. The remaining inputs were HTML and the header configuration. Home, Portfolio and the public bootstrap returned HTTP 200 through private bindings. The unauthenticated Admin read returned 401. The API had migration 0004, sharing enabled and its synthetic mailbox binding. Neither Worker had a public subdomain, preview URL, custom domain or zone route.
+
+The hosted API allowlists a synthetic owner and has no Google sign-in credentials. An authenticated owner edit, separate visitor observation, fixture restoration and the unassisted owner and visitor cohorts remain outstanding. Zero participants have started in this run. T075 remains open.
+
+T063d separately exercises recovery capture with a held save after T065c supplies scheduled pause.

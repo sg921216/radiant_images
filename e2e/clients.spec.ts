@@ -100,7 +100,9 @@ test('@smoke complete owner workflow preserves per-client progress and immutable
   await expect(page.getByRole('status')).toHaveText('Templates saved.');
   const avery = await createClient(page, 'Avery');
   await page.getByLabel('Planning', { exact: true }).check();
-  await expect(page.getByRole('status')).toContainText('Checklist progress saved');
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Checklist progress saved.' }),
+  ).toBeVisible();
   const blake = await createClient(page, 'Blake');
   await expect(page.getByLabel('Planning', { exact: true })).not.toBeChecked();
   await page.goto('/admin/checklist');

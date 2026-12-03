@@ -3,6 +3,7 @@ import { env } from 'cloudflare:workers';
 import type { PricingRevision } from '@radiant/shared';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { parse } from 'yaml';
+import { createSyntheticHarness } from '../../../e2e/worker';
 import publication from '../../../e2e/fixtures/recovered-publication.json';
 import contractSource from '../../../specs/002-radiant-images-v1-intent/contracts/openapi.yaml?raw';
 import rehearsal from '../../../scripts/cloudflare-recovery-rehearsal/worker';
@@ -30,6 +31,93 @@ const variants = ['full', 'card', 'thumb'] as const;
 type Snapshot = Awaited<ReturnType<typeof recoverySnapshot>>;
 type Photo = typeof publication.photos.approved;
 const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+
+test('the selected owner date edit stays uncommitted until the tester releases it once', async () => {
+  const legacy = (
+    await env.DB.prepare('PRAGMA table_info(clients)').all<{ name: string }>()
+  ).results.some(({ name }) => name === 'shoot_type');
+  await seedLocalDatabase(env.DB, true, legacy ? '001' : 'V1');
+  const harness = createSyntheticHarness();
+  const local = {
+    ...env,
+    WEB_ORIGIN: 'http://127.0.0.1:4173',
+    API_ORIGIN: 'http://127.0.0.1:8787',
+  };
+  const headers = await ownerHeaders(local);
+  const id = crypto.randomUUID();
+  const call = (path: string, init: RequestInit) =>
+    harness.fetch(new Request(local.API_ORIGIN + path, init), local);
+  const control = (action: string, operationId: string = id) =>
+    call('/__test/write-barrier/' + action, {
+      method: 'POST',
+      headers: { 'X-Synthetic-Test': 'local-only', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ operationId }),
+    });
+  const original = '2027-01-02',
+    changed = '2027-01-03';
+  async function fixture(firstName: string) {
+    const input = {
+      firstName,
+      lastName: 'Example',
+      email: 'portrait@example.invalid',
+      sessionDate: original,
+      ...(legacy ? { shootType: 'family' } : { sessionTypeId: '01K00000000000000000000003' }),
+    };
+    const created = await call('/admin/clients', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(input),
+    });
+    expect(created.status).toBe(201);
+    const { id: client } = await created.json<{ id: string }>();
+    const path = '/admin/clients/' + client;
+    const read = async () => {
+      const response = await call(path, { headers });
+      expect(response.status).toBe(200);
+      return response.json<{ sessionDate: string; sharingRevision?: string }>();
+    };
+    const { sharingRevision } = await read();
+    const edit = (selected?: string) =>
+      call(path, {
+        method: 'PUT',
+        headers: { ...headers, ...(selected ? { 'X-Rehearsal-Operation': selected } : {}) },
+        body: JSON.stringify({ ...input, sessionDate: changed, expectedRevision: sharingRevision }),
+      });
+    return { read, edit, client };
+  }
+  const selected = await fixture('Selected'),
+    independent = await fixture('Independent');
+  const arm = await control('hold');
+  let acknowledged = false;
+  const saving = selected.edit(id).then((response) => {
+    acknowledged = response.ok;
+    return response;
+  });
+  try {
+    await expect
+      .poll(async () => acknowledged || (await control('held')).status === 204)
+      .toBe(true);
+    expect((await selected.read()).sessionDate, 'date visible before release').toBe(original);
+    expect(arm.status).toBe(204);
+    expect((await control('release', crypto.randomUUID())).status).toBe(409);
+    expect((await independent.edit()).status).toBe(200);
+    expect((await independent.read()).sessionDate).toBe(changed);
+    expect((await selected.read()).sessionDate).toBe(original);
+  } finally {
+    await control('release');
+  }
+  const reply = await saving;
+  expect(reply.status).toBe(200);
+  expect((await reply.json<{ sessionDate: string }>()).sessionDate).toBe(changed);
+  expect((await selected.read()).sessionDate).toBe(changed);
+  expect((await control('release')).status).toBe(409);
+  const audits = await env.DB.prepare(
+    "SELECT request_id FROM audit_events WHERE action='client.edited' AND outcome='ok' AND entity_id=?",
+  )
+    .bind(selected.client)
+    .all();
+  expect(audits.results).toEqual([{ request_id: reply.headers.get('X-Request-Id') }]);
+});
 
 function insertFixtureRow(
   table:

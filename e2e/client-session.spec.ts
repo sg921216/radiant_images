@@ -1,7 +1,14 @@
 import type { APIRequestContext, APIResponse, Page, Response } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from './fixtures';
-import { apiOrigin, control, sentCount, signInOwner, webOrigin } from './providers';
+import {
+  apiOrigin,
+  control,
+  sentCount,
+  signInOwner,
+  syntheticSessionCode,
+  webOrigin,
+} from './providers';
 
 const baseTime = Date.parse('2026-11-13T12:00:00.000Z');
 const day = 86400000;
@@ -94,26 +101,6 @@ async function revoke(p: Page, id: string) {
     expectedRevision: v.sharingRevision,
   });
 }
-async function mailbox(r: APIRequestContext, email: string) {
-  const response = await r.get(apiOrigin() + '/__test/messages', {
-    headers: { 'X-Synthetic-Test': 'local-only' },
-  });
-  const { messages } = (await response.json()) as { messages: string[] };
-  for (const entry of messages.reverse()) {
-    const raw: string = JSON.parse(entry).raw;
-    const mime: string = Buffer.from(raw, 'base64url').toString('utf8');
-    const [headers, body] = mime.split('\r\n\r\n');
-    if (
-      !headers?.split('\r\n').some((h) => h.toLowerCase() === 'to: ' + email.toLowerCase()) ||
-      !body
-    )
-      continue;
-    const plain = Buffer.from(body.replace(/\s/g, ''), 'base64').toString('utf8');
-    const code = plain.match(/\b[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}\b/)?.[0];
-    if (code) return code;
-  }
-  throw new Error('Expected a code in the intended synthetic mailbox');
-}
 async function open(p: Page, path: string) {
   await p.goto(webOrigin());
   await p.evaluate((value) => location.assign(value), path);
@@ -128,7 +115,7 @@ async function noSummary(p: Page, s: Share) {
 }
 async function enter(p: Page, r: APIRequestContext, s: Share) {
   const field = p.getByRole('textbox', { name: /code/i });
-  await field.fill(await mailbox(r, s.email));
+  await field.fill(await syntheticSessionCode(r, s.email));
   await p.getByRole('button', { name: /^verify|confirm code/i }).click();
 }
 async function verify(p: Page, r: APIRequestContext, s: Share) {

@@ -2,7 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
-import { control, apiOrigin } from './providers';
+import type { OwnerSessionShare } from '../packages/shared/src';
+import { control, apiOrigin, syntheticSessionCode } from './providers';
 type Image = {
   id: string;
   tag: string;
@@ -24,6 +25,7 @@ export async function preparePerformance(request: APIRequestContext) {
     ownerToken: string;
     questionnaireToken: string;
     clientId: string;
+    clientIds: string[];
   };
   const manifest = JSON.parse(
     await readFile('e2e/fixtures/performance/manifest.json', 'utf-8'),
@@ -65,6 +67,50 @@ export async function preparePerformance(request: APIRequestContext) {
     kind: manifest.kind,
     fixtureAt,
   };
+}
+export async function performanceSessionCode(
+  request: APIRequestContext,
+  ownerToken: string,
+  clientId: string,
+) {
+  const endpoint = apiOrigin() + '/admin/clients/' + clientId + '/session-share';
+  const headers = { Authorization: 'Bearer ' + ownerToken };
+  const current = await request.get(endpoint, { headers });
+  expect(current.status()).toBe(200);
+  const row = (await current.json()) as OwnerSessionShare;
+  const share = await request.put(endpoint, {
+    headers,
+    data: {
+      shared: true,
+      addressConfirmed: true,
+      confirmedAddress: row.verificationAddress,
+      reviewedOtherClientCount: row.otherClientCount,
+      expectedRevision: row.sharingRevision,
+    },
+  });
+  expect(share.status()).toBe(200);
+  const { shareUrl } = (await share.json()) as OwnerSessionShare;
+  if (!shareUrl) throw Error('The performance client has no active share.');
+  const token = new URL(shareUrl).pathname.slice(3);
+  const response = await request.post(apiOrigin() + '/client-session/request-code', {
+    data: { token },
+  });
+  expect(response.status()).toBe(202);
+  return { token, code: await syntheticSessionCode(request, row.verificationAddress) };
+}
+export async function performanceSessionGrant(
+  request: APIRequestContext,
+  proof: { token: string; code: string },
+) {
+  const response = await request.post(apiOrigin() + '/client-session/verify', { data: proof });
+  expect(response.status()).toBe(200);
+  const { rememberedAccess, expiresAt, status } = (await response.json()) as {
+    rememberedAccess: string;
+    expiresAt: string;
+    status: string;
+  };
+  expect(status).toBe('verified');
+  return { token: proof.token, rememberedAccess, expiresAt };
 }
 export async function mobileProfile(page: Page) {
   const cdp = await page.context().newCDPSession(page);
@@ -115,8 +161,14 @@ export async function publicUsable(page: Page, path: string) {
   if (path === '/q/{token}') {
     await expect(page.getByLabel('Session preference 10', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Submit questionnaire' })).toBeEnabled();
+  } else if (path === '/s/{token}') {
+    await expect(page.getByText('Synthetic', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Forget this browser' })).toBeEnabled();
   } else {
     const menu = page.getByRole('button', { name: 'Menu', exact: true });
+    // Observe hydration on the next animation frame. Locator assertion backoff can
+    // add a full second after the initially disabled server-rendered menu is enabled.
+    await page.waitForFunction(() => document.querySelector('button.menu-toggle:enabled'));
     await expect(menu).toBeEnabled();
     await expect(page.getByRole('region', { name: 'Announcement' })).toContainText(
       'Plan a relaxed session',
@@ -130,6 +182,14 @@ export async function publicUsable(page: Page, path: string) {
     if (path === '/' || ['/maternity', '/newborn', '/family'].includes(path))
       await expect(page.locator('.gallery img')).toHaveCount(path === '/' ? 60 : 20);
     if (path === '/faq') await expect(page.locator('.faq-list summary')).toHaveCount(4);
+    if (path === '/portfolio') {
+      await expect(page.locator('.gallery img')).toHaveCount(60);
+      await expect(
+        page
+          .getByRole('navigation', { name: 'Portfolio categories' })
+          .getByRole('link', { name: 'Family' }),
+      ).toBeVisible();
+    }
     if (['/about', '/maternity', '/newborn', '/family'].includes(path))
       await expect(page.locator('.service-intro .prose')).toContainText(
         'A relaxed photography experience',
@@ -150,6 +210,10 @@ export async function publicUsable(page: Page, path: string) {
   if (path === '/q/{token}') {
     await page.getByLabel('Session preference 1', { exact: true }).fill('Ready');
     interactionMs = performance.now() - started;
+  } else if (path === '/s/{token}') {
+    await page.getByRole('button', { name: 'Forget this browser' }).click();
+    await expect(page.getByRole('status')).toHaveText('Browser access cleared.');
+    interactionMs = performance.now() - started;
   } else {
     const menu = page.getByRole('button', { name: 'Menu', exact: true });
     await menu.click();
@@ -157,5 +221,5 @@ export async function publicUsable(page: Page, path: string) {
     interactionMs = performance.now() - started;
     await menu.click();
   }
-  return interactionMs;
+  return { interactionMs, confirmedAt: started + interactionMs };
 }
