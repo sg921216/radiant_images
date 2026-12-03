@@ -33,7 +33,7 @@ export function PrivacyPolicy({ contactEmail }: { contactEmail: string }) {
     <>
       <p className="eyebrow">Your information, handled with care</p>
       <h1>Privacy policy</h1>
-      <p>Last updated November 17, 2026</p>
+      <p>Last updated December 2, 2026</p>
       <p>
         Radiant Images is Rebekah’s maternity, newborn and family photography business. This policy
         explains how Radiant Images handles information through its website and private business
@@ -66,9 +66,10 @@ export function PrivacyPolicy({ contactEmail }: { contactEmail: string }) {
           not need to connect a Google account.
         </p>
         <p>
-          The owner authorizes <code>gmail.send</code> so the application can forward inquiries and
-          send owner-initiated client messages and questionnaire invitations through the connected
-          business Gmail account. It receives Gmail message identifiers to record accepted client
+          The owner authorizes <code>gmail.send</code> so the application can use the connected
+          business Gmail account to forward inquiries, send owner-initiated client messages and
+          questionnaire invitations, and send verification codes that clients request for their own
+          shared session links. It receives Gmail message identifiers to record accepted client
           sends.
         </p>
         <p>
