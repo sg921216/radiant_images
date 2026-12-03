@@ -44,7 +44,7 @@ export function PricingSection({ revision, type }: { revision: PricingRevision; 
     setError('');
     try {
       if (import.meta.env.SSR && typeof window === 'undefined') return;
-      const { createPricingPdf } = await import('../lib/PricingPdf');
+      const { createPricingPdf } = await import('#pricing-pdf');
       const blob = await createPricingPdf(snapshot);
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');

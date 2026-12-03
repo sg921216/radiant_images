@@ -5,6 +5,7 @@ import {
   idSchema,
   moneySchema,
   shootTypeSchema,
+  timezoneSchema,
 } from '../src/schemas/common';
 import { galleryImageSchema, publicConfigSchema } from '../src/schemas/content';
 test.each(['short', '01K0000000000000000000000I', '../client'])('IDs reject %s', (value) =>
@@ -50,6 +51,18 @@ test('bootstrap config includes a public contact address and rejects private set
     false,
   );
 });
+test.each(['America/New_York', 'UTC', 'US/Eastern', 'america/new_york', 'Not/A_Timezone'])(
+  'timezone validation agrees with the runtime for %s',
+  (timeZone) => {
+    let supported = true;
+    try {
+      new Intl.DateTimeFormat('en', { timeZone });
+    } catch {
+      supported = false;
+    }
+    expect(timezoneSchema.safeParse(timeZone).success).toBe(supported);
+  },
+);
 test('portfolio images require descriptive alternatives and bounded dimensions', () => {
   const image = {
     id: '01K00000000000000000000001',

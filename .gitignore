@@ -42,6 +42,9 @@ Thumbs.db
 ._*
 
 # Local source/reference materials; portfolio uploads are managed through R2
+/fixtures/family/
+/fixtures/maternity/
+/fixtures/newborn/
 /apps/web/assets/Portfolio/
 /apps/web/assets/Business card.pdf
 /apps/web/assets/Monochrome Lavender Sprig Sketch.png

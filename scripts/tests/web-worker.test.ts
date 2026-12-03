@@ -141,6 +141,80 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
+test('repeated Portfolio reads respect the selected category, current publication and upstream failures', async () => {
+  const family = discovery.categories.find((category) => category.serviceKey === 'family')!;
+  const photo = {
+    id: '01K00000000000000000000071',
+    categoryId: family.id,
+    altText: 'Family portrait',
+    width: 800,
+    height: 600,
+    sortOrder: 0,
+    urls: { card: origin + '/card', thumb: origin + '/thumb', full: origin + '/full' },
+  };
+  const published = { ...discovery, gallery: [photo] };
+  const read = vi.fn(async () => Response.json(published));
+  const page = (query: string) => renderDocument('binding', read, 'GET', '/portfolio' + query);
+  for (const query of ['', '?utm_source=studio', '?category=' + family.id]) {
+    const result = await page(query);
+    const html = await result.text();
+    expect(result.status).toBe(200);
+    expect(html).toContain('alt="Family portrait"');
+    expect(html.includes('href="/contact?sessionTypeId=' + family.id + '"')).toBe(
+      query.includes('category='),
+    );
+  }
+  const other = discovery.categories.find((category) => category.serviceKey === 'newborn')!;
+  expect(await (await page('?category=' + other.id)).text()).not.toContain('alt="Family portrait"');
+  published.gallery = [];
+  expect(await (await page('')).text()).not.toContain('Family portrait');
+  read.mockResolvedValueOnce(Response.json({ ...published, categories: null }));
+  expect((await page('')).status).toBe(503);
+  read.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  expect((await page('')).status).toBe(503);
+  expect(read).toHaveBeenCalledTimes(7);
+});
+test('Portfolio escapes a published description in the head and preserves its literal hydration value', async () => {
+  const description =
+    'Family "portraits" & studio memories with <natural> light for every family’s story.';
+  const response = await renderDocument(
+    'binding',
+    async () =>
+      Response.json({
+        ...discovery,
+        pageDescriptions: { ...discovery.pageDescriptions, portfolio: description },
+      }),
+    'GET',
+    '/portfolio',
+  );
+  expect(response.status).toBe(200);
+  const html = await response.text();
+  expect(html).toContain(
+    'content="Family &quot;portraits&quot; &amp; studio memories with &lt;natural&gt;',
+  );
+  const hydration = html.match(/<script id="studio-publication"[^>]*>([\s\S]*?)<\/script>/)![1]!;
+  expect(JSON.parse(hydration).pageDescriptions.portfolio).toBe(description);
+});
+test('Portfolio observes a banner expiring between reads of identical publication bytes', async () => {
+  vi.useFakeTimers();
+  const endsAt = Date.parse('2026-12-03T01:00:00Z');
+  vi.setSystemTime(endsAt - 1);
+  const read = async () =>
+    Response.json({
+      ...discovery,
+      banner: {
+        id: '01K00000000000000000000072',
+        message: 'Studio opening',
+        linkUrl: null,
+        startsAt: '2026-12-02T01:00:00Z',
+        endsAt: new Date(endsAt).toISOString(),
+      },
+    });
+  const page = () => renderDocument('binding', read, 'GET', '/portfolio');
+  expect(await (await page()).text()).toContain('aria-label="Announcement"');
+  vi.setSystemTime(endsAt);
+  expect(await (await page()).text()).not.toContain('aria-label="Announcement"');
+});
 for (const transport of ['origin', 'binding'] as const) {
   test(
     'renders the current publication from one credential-free ' +

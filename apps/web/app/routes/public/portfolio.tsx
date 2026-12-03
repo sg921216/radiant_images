@@ -1,7 +1,8 @@
 import { Gallery } from '../../components/Gallery';
 import { usePublicContent } from '../../lib/publicContent';
 import { Link, useLocation } from 'react-router';
-import { PortfolioFilter, portfolioSelection } from '../../components/PortfolioFilter';
+import { PortfolioFilter } from '../../components/PortfolioFilter';
+import { portfolioSelection } from '../../lib/portfolioSelection';
 
 export default function Portfolio() {
   const { data } = usePublicContent();

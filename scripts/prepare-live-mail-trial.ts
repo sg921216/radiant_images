@@ -90,6 +90,7 @@ export function trialConfigs(i: Inventory) {
       ...closed,
       name: i.webWorker,
       main: resolve('apps/web/worker.ts'),
+      minify: true,
       vars: origins,
       version_metadata,
       services: [api],

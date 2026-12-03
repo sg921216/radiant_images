@@ -614,7 +614,7 @@ The two-share Chromium journey passed again against the same local build. Two sy
 
 All 24 GET operations selected by the release inventory passed their response contracts and the 500 ms p95 limit on the local Worker stack with 200 synthetic clients and 60 fixture photographs. Each operation had 10 warm-ups and 100 measured requests at concurrency five. The measured p95 values were 213.37 ms for `/admin/categories`, 60.32 ms for `/admin/testimonials` and 58.98 ms for `/admin/site-content`. The highest p95 across the complete inventory was 288.15 ms. To reproduce, set `RI_GET_PROFILE=release` and run `pnpm exec playwright test e2e/client-session.spec.ts e2e/performance.spec.ts --project=chromium-desktop -g "two shares retain separate summaries|all JSON GETs"`.
 
-These measurements record local HTTP elapsed time. T062 and Checkpoint B remain open pending T050's private candidate verification and provider CPU cohort. The 7:10 p.m. Eastern rehearsal gates that deployment sequence through T066 and T077.
+These measurements record local HTTP elapsed time. At this checkpoint T062 and Checkpoint B were waiting for T050's private candidate verification and provider CPU cohort. The 7:10 p.m. Eastern rehearsal gated that deployment sequence through T066 and T077.
 
 ### T066 · Questionnaire recovery through the restored handlers, November 26
 
@@ -696,7 +696,7 @@ On the corrected private pair, the first bootstrap request missed and the next t
 
 The 11 bulk-read regression cases passed on both the archived candidate source with the correction and the current workspace. The final workspace check passed formatting, lint, types, 951 tests and both builds. One opt-in diagnostic was skipped. The privacy scan checked 636 files with zero blocked.
 
-One request to Portfolio confirmed that the provider trace could match both deployed versions and distinguish API CPU, web CPU and gateway elapsed time. The qualifying ten-request cohort awaits the approved photograph set. The available load fixture has 20 synthetic textures per service, all 180 variant checksums match, and its manifest records `approvedPhotos: false`. The Workers settings report the Standard usage model and no explicit CPU override. The November 27 billing subscription read was denied, leaving the plan unconfirmed at that checkpoint. T050 and T062 remain open. [Cohort procedure and CPU rule](./quickstart.md#search-accessibility-and-performance-checks)
+One request to Portfolio confirmed that the provider trace could match both deployed versions and distinguish API CPU, web CPU and gateway elapsed time. At the November 27 checkpoint, the qualifying ten-request cohort was waiting for the fixture photographs. The available load fixture had 20 synthetic textures per service, all 180 variant checksums matched, and its manifest recorded `approvedPhotos: false`. The Workers settings reported the Standard usage model and no explicit CPU override. The November 27 billing subscription read was denied, leaving the plan unconfirmed at that checkpoint. T050 and T062 were still open. [Cohort procedure and CPU rule](./quickstart.md#search-accessibility-and-performance-checks)
 
 #### T050 · Predeclared Portfolio CPU measurements, December 2
 
@@ -714,7 +714,80 @@ Run the five pairs below in order through the private web service binding using 
 | 4 | `t050-cold-04` | `t050-warm-04` |
 | 5 | `t050-cold-05` | `t050-warm-05` |
 
-The cohort has **0 of 10 qualifying requests**. A fresh check of the available fixture verified 60 distinct synthetic textures and all 180 variant sizes and SHA-256 digests. The manifest records `approvedPhotos: false`. The cohort awaits 60 approved fixture photographs.
+The owner accepted **38 photographs** as sufficient for T050. The local fixture inventory contains 18 family PNGs in `fixtures/family`, 11 maternity PNGs in `fixtures/maternity`, and 9 newborn PNGs in `fixtures/newborn`. All 38 have distinct SHA-256 digests. All five cohorts used this set. T068 retains its 60-photo release fixture.
+
+#### T050 · Private Portfolio CPU results, December 3 UTC
+
+**The first two cohorts exceeded the Workers Free limit.** The original maximum was **29 ms** and the optimized maximum was **24 ms**, against the 10 ms limit. Eight of ten requests met the limit in each cohort. All 20 returned HTTP 200 and identical raw HTML, with all 38 photos verified in order both in the visible figures and in the embedded publication. Each cold request followed at least 21.5 seconds without a bootstrap read. Each warm request followed its cold response immediately. The direct readbacks after all ten pairs returned a cache hit. [Per-request provider evidence and artifact hashes](./evidence/t050-portfolio-cpu-20261203.json)
+
+| Request | Original web CPU (ms) | Optimized web CPU (ms) | Original API CPU (ms) | Optimized API CPU (ms) | Original gateway (ms) | Optimized gateway (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `t050-cold-01` | 29 | 24 | 4 | 3 | 506 | 397 |
+| `t050-warm-01` | 9 | 2 | 3 | 2 | 104 | 134 |
+| `t050-cold-02` | 15 | 2 | 3 | 3 | 383 | 204 |
+| `t050-warm-02` | 7 | 2 | 3 | 2 | 112 | 145 |
+| `t050-cold-03` | 4 | 18 | 2 | 3 | 189 | 345 |
+| `t050-warm-03` | 4 | 2 | 2 | 2 | 136 | 92 |
+| `t050-cold-04` | 5 | 2 | 1 | 2 | 202 | 201 |
+| `t050-warm-04` | 5 | 2 | 1 | 1 | 108 | 93 |
+| `t050-cold-05` | 8 | 2 | 2 | 2 | 235 | 181 |
+| `t050-warm-05` | 8 | 2 | 2 | 1 | 100 | 92 |
+
+Both runs used the private `qa1127` target, the archived US3 source and the API version recorded above. The fixture loader stripped metadata, read back and hashed all 152 private R2 objects, and verified the three D1 category counts. The optimized web version was `5fdb615c-5d3a-4469-8a27-f38c95a8bc94`. Cloudflare's web and API module hashes matched the local artifacts before the repeat. Each version carried 100% of its Worker's traffic. The web Worker had no configured CPU override. Workers.dev and version preview URLs were disabled. Wrangler reported zero changed static assets. [Original deployment and source overlays](./evidence/t050-private-20261127.json)
+
+The renderer read the full public bootstrap on every request. An exact match let an isolate reuse the validated data and escaped hydration payload. The second build also reused the Portfolio body for the same effective category when there was no scheduled banner. The response remained `no-store`. All 42 focused Worker and Portfolio tests passed, including category changes, withdrawal, invalid or unavailable bootstrap and banner expiry. All 15 selected Playwright checks passed across five Chromium, Firefox and WebKit projects, covering script-free and hydrated category selection, failed saves and hero replacement. On the optimized deployment, all 46 GET and HEAD alias chains redirected once with HTTP 308 to the expected canonical URL and query, then returned HTTP 200. HEAD bodies were empty, all eight routes had distinct metadata and the filtered Family Portfolio contained 18 figures.
+
+`pnpm check` passed formatting, lint, type checking, 1,008 tests and the production builds. One opt-in test was skipped. The source privacy check passed with 654 files checked.
+
+After the second cohort, T062 and Checkpoint B still depended on a passing T050 cohort. Under the plan's paid fallback, the modeled renderer workload projects a **$5 USD monthly Workers account charge** if other usage fits the included allowances. At 5,000 visits and three documents per visit, charging every render at the observed 24 ms maximum gives 15,000 document requests and 360,000 CPU ms per month. Even 30 days at the busy-day estimate gives 45,090 documents and 1,082,160 CPU ms. Workers Paid includes 10 million requests and 30 million CPU ms per month. This estimate covers the renderer. T068 measures the full application workload. A paid rerun requires Rebekah's recorded approval and must meet the lower of 25 ms and the configured limit on that deployment. [Project CPU rule](./plan.md#renderer-cpu-and-included-usage) · [Cloudflare Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/)
+
+#### T050 · Workers Free follow-up, December 3 UTC
+
+**The final private cohort passed all ten predeclared requests on Workers Free.** The maximum web CPU was **8 ms** against the 10 ms limit. All five warm requests took 1 ms. All 30 scored responses across these three builds returned HTTP 200 with the 38 expected figures and matching embedded gallery in order. The separate readiness GET before each cohort took 22, 11 and 11 ms respectively. The last readiness GET exceeded 10 ms. Each cohort used the same predeclared IDs, fixture and 20-second upstream cache conditions. [Provider observations, deployment versions and digests](./evidence/t050-portfolio-cpu-free-20261203.json)
+
+| Request | Time-zone and head changes, web CPU (ms) | Prerendered shell, web CPU (ms) | Final web CPU (ms) | Final API CPU (ms) | Final gateway elapsed (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `t050-cold-01` | 1 | 17 | 8 | 3 | 301 |
+| `t050-warm-01` | 1 | 2 | 1 | 2 | 89 |
+| `t050-cold-02` | 17 | 10 | 2 | 2 | 216 |
+| `t050-warm-02` | 1 | 1 | 1 | 2 | 89 |
+| `t050-cold-03` | 2 | 3 | 8 | 2 | 256 |
+| `t050-warm-03` | 1 | 2 | 1 | 3 | 88 |
+| `t050-cold-04` | 1 | 2 | 2 | 2 | 165 |
+| `t050-warm-04` | 1 | 1 | 1 | 1 | 84 |
+| `t050-cold-05` | 23 | 3 | 3 | 2 | 237 |
+| `t050-warm-05` | 1 | 1 | 1 | 1 | 129 |
+
+Three fresh local workerd processes spent 10 ms each constructing a date formatter to validate the time zone. The shared validator now uses the runtime's primary time-zone list, with the existing formatter for aliases and other accepted forms. The web Worker escapes metadata directly and fills the built Portfolio shell from the validated public snapshot. A parity test compares its output byte for byte with React across category choices, empty galleries, scheduled announcements, quotations in alt text and social links. The Worker bundle excludes the browser PDF engine, uses minification and reads the cancellable bootstrap stream directly. The compressed web upload fell from 931.99 KiB after the time-zone change to 257.04 KiB. Chromium also downloaded the winning pricing PDF after a stale owner save.
+
+The final private deployment served web version `e1690ec9-59d9-4335-8a2c-46acea75ae1c` and API version `a2f9b0bf-f422-4887-9a61-bb0eeb3f0529`, each at 100% traffic. The provider's module byte hashes matched the archived US3 source plus the recorded overlays. All 55 directly served static files matched their local hashes in the 65-file build manifest. The API used its isolated storage and rehearsal mailbox. The web Worker had no explicit CPU override.
+
+On this pair, all 46 GET and HEAD alias requests redirected once with HTTP 308 to the canonical path and original query, then returned HTTP 200. Each HEAD body was empty. All eight routes had distinct titles and descriptions, and the filtered Family Portfolio showed 18 figures. After warming the cache, a conditional fixture edit appeared in the Family photo's visible alt text and embedded publication within 10,548 ms. Restoring the original took 20,362 ms. A synthetic quotation appeared in script-free Home and its embedded publication within 20,254 ms and disappeared from both within 20,322 ms of withdrawal. The private database readback verified the original alt text and testimonial count.
+
+All 110 Portfolio and SEO browser checks passed on the final branch build across the five Chromium, Firefox and WebKit projects. Each verified script-free and hydrated content, portrait withdrawal after a stalled refresh or return to a suspended tab, private sitemap exclusion, and recovery after a failed publication read. `pnpm check` passed formatting, lint, type checking, 1,015 tests and the production builds. One opt-in diagnostic was skipped. The source privacy scan passed across 660 files.
+
+#### T062 · Owner publication on the optimized renderer, December 3 UTC
+
+All 85 local browser checks passed on desktop and mobile Chromium, desktop Firefox, and desktop and mobile WebKit. Each project exercised two independent client shares, revocation, category renaming, withdrawal and re-offering, failed or stale saves, explicit retry and an independent visitor's view of the committed publication. The real local API handled the owner saves. The Worker audit assertions checked the action, outcome and request ID and excluded submitted content from failure records.
+
+The table shows the slowest observation across the five projects for each edit, measured from immediately before Save. The fresh visitor loaded raw HTML with scripts disabled. The already-open visitor advanced one 25-second refresh on the controlled browser clock. All edits met the 60-second deadline.
+
+| Owner edit | Fresh script-free page (ms) | Already-open visitor (ms) |
+| --- | ---: | ---: |
+| Home introduction, service area and selected hero | 254 | 25,348 |
+| Clear the Home hero | 343 | 25,421 |
+| Social links | 274 | 25,346 |
+| Page descriptions | 263 | 25,311 |
+| Publish a testimonial | 217 | 25,261 |
+| Remove a testimonial | 254 | 25,263 |
+| Category withdrawal and rename | 229 | 25,264 |
+| Re-offer a category | 227 | 25,240 |
+| Newborn page copy | 226 | 25,218 |
+| Family page copy | 190 | 25,189 |
+| FAQ | 340 | 25,395 |
+| Pricing | 219 | 25,237 |
+
+The local release inventory exercised all 24 JSON GET operations with 200 synthetic clients and 60 fixture photos. Each operation passed its response contract on 10 warm-up and 100 measured requests at concurrency five. The p95 elapsed times were 55.66 ms for `/admin/categories`, 54.75 ms for `/admin/testimonials` and 51.22 ms for `/admin/site-content`. The highest p95 was 208.18 ms for `/public/001/bootstrap`, within the 500 ms limit. With the private T050 CPU cohort and these owner-publication checks complete, T033, T041, T050 and T062 satisfy automated Checkpoint B. T075 tracks the participant walkthrough.
 
 ### T079 · Controlled mail trials, December 2
 

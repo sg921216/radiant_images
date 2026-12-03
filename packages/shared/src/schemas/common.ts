@@ -15,7 +15,10 @@ export const emailSchema = z
   .refine((value) => !/[\r\n]/.test(value));
 export const isoTimeSchema = z.iso.datetime({ offset: true });
 export const moneySchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const primaryTimeZones = new Set(Intl.supportedValuesOf?.('timeZone') ?? []);
 export const timezoneSchema = z.string().refine((value) => {
+  if (primaryTimeZones.has(value) || value === 'UTC') return true;
+  // DateTimeFormat also accepts aliases and case variants outside supportedValuesOf.
   try {
     new Intl.DateTimeFormat('en', { timeZone: value });
     return true;

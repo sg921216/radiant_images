@@ -1,5 +1,6 @@
 name = "radiant-images-web"
 main = "worker.ts"
+minify = true
 compatibility_date = "2026-11-13"
 workers_dev = true
 [vars]

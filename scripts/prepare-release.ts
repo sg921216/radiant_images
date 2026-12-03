@@ -59,6 +59,7 @@ const config =
     : {
         ...base,
         main: resolve('apps/web/worker.ts'),
+        minify: true,
         vars: {
           API_ORIGIN: required('API_ORIGIN'),
           WEB_ORIGIN: required('WEB_ORIGIN'),

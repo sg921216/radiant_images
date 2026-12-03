@@ -3,6 +3,12 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "imports": {
+    "#pricing-pdf": {
+      "workerd": "./app/lib/PricingPdf.worker.ts",
+      "default": "./app/lib/PricingPdf.tsx"
+    }
+  },
   "scripts": {
     "dev": "react-router dev --host 127.0.0.1 --port 5173",
     "build": "react-router build && tsx scripts/sitemap.ts && tsx scripts/security.ts",

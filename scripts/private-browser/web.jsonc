@@ -3,6 +3,7 @@
   // Local use only. Build the web app with the documented acceptance origins first.
   "name": "radiant-images-browser-web-local",
   "main": "web.ts",
+  "minify": true,
   "compatibility_date": "2026-11-16",
   "workers_dev": false,
   "preview_urls": false,

@@ -78,6 +78,7 @@ export function rehearsalConfigs(
     ...closed,
     name: prefix + '-web',
     main: resolve('apps/web/worker.ts'),
+    minify: true,
     vars: { WEB_ORIGIN: webOrigin, API_ORIGIN: apiOrigin },
     assets: {
       directory: resolve('apps/web/build/client'),

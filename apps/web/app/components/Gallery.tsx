@@ -1,6 +1,6 @@
 import type { V1GalleryImage as GalleryImage } from '@radiant/shared';
 import { useState } from 'react';
-import { gallerySources } from '../lib/galleryImage';
+import { emptyGallery, gallerySizes, gallerySources, visibleImages } from '../lib/galleryImage';
 function Picture({ image, index }: { image: GalleryImage; index: number }) {
   const [failed, setFailed] = useState(false);
   return (
@@ -14,7 +14,7 @@ function Picture({ image, index }: { image: GalleryImage; index: number }) {
         <img
           src={image.urls.card}
           srcSet={gallerySources(image)}
-          sizes="(max-width: 600px) 90vw, (max-width: 1000px) 45vw, 30vw"
+          sizes={gallerySizes}
           width={image.width}
           height={image.height}
           alt={image.altText}
@@ -42,9 +42,7 @@ export function Gallery({
         Loading photographs…
       </div>
     );
-  const visible = images
-    .filter((image) => categoryId === undefined || image.categoryId === categoryId)
-    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const visible = visibleImages(images, categoryId);
   return visible.length ? (
     <div className="gallery">
       {visible.map((image, index) => (
@@ -52,6 +50,6 @@ export function Gallery({
       ))}
     </div>
   ) : (
-    <p className="gallery-empty">Photographs will appear here as the collection is published.</p>
+    <p className="gallery-empty">{emptyGallery}</p>
   );
 }
