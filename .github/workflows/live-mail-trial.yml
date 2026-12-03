@@ -1,0 +1,52 @@
+name: Private mail trial
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        required: true
+        options: [start, observe-receipt, recover, finish, deploy-version]
+      trial:
+        type: choice
+        required: true
+        options: [T071, T073]
+      runId:
+        description: Registered trial run ID or deployment change ID
+        required: true
+        type: string
+      candidateId:
+        description: Approved candidate manifest ID or staged Worker version for deploy-version
+        required: true
+        type: string
+      receipt:
+        description: Receipt JSON for the assigned case
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  trial:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-26.04
+    environment: live-mail-trial
+    concurrency:
+      group: private-mail-trial-${{ inputs.operation == 'observe-receipt' && github.run_id || inputs.operation == 'deploy-version' && 'deployment' || 'operator' }}
+      cancel-in-progress: false
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.14.0'
+          package-manager-cache: false
+      - name: Invoke the protected trial operator
+        env:
+          TRIAL_ACTOR_ID: ${{ github.actor_id }}
+          TRIAL_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          LIVE_TRIAL_ORIGIN: ${{ vars.LIVE_TRIAL_ORIGIN }}
+          LIVE_TRIAL_TOKEN: ${{ secrets.LIVE_TRIAL_TOKEN }}
+          TRIAL_ACCESS_ID: ${{ secrets.TRIAL_ACCESS_ID }}
+          TRIAL_ACCESS_SECRET: ${{ secrets.TRIAL_ACCESS_SECRET }}
+        run: node scripts/live-mail-trial-request.ts
