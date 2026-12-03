@@ -112,7 +112,8 @@ test('all contact fields survive an in-flight send and unavailable API keeps the
   await fill(page);
   await page.getByLabel('Phone number', { exact: true }).fill('5551234567');
   await page.getByLabel('Postal code', { exact: true }).fill('10001');
-  await page.getByLabel('Preferred day', { exact: true }).fill('2026-12-01');
+  const nextWeek = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  await page.getByLabel('Preferred day', { exact: true }).fill(nextWeek);
   await page.getByLabel('Special requests', { exact: true }).fill('Synthetic outdoor preference');
   await page.getByLabel('Session length (hours)', { exact: true }).fill('2');
   await page.getByLabel('Number of people', { exact: true }).fill('4');
