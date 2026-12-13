@@ -171,6 +171,9 @@ overrides:
 patchedDependencies:
   picomatch@4.0.7: b87ae23dd308addb842ad0f950fcd9d96b0c2e98e8ed2e9246b592787fd85d02
 
+patchedDependencies:
+  picomatch@4.0.7: b87ae23dd308addb842ad0f950fcd9d96b0c2e98e8ed2e9246b592787fd85d02
+
 importers:
 
   .:
