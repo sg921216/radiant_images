@@ -7,7 +7,10 @@ import { join, resolve, dirname, basename } from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { marketingPaths, documentAliases } from '../../e2e/marketing-routes';
-import { qualifiedArchive } from '../release-artifacts';
+import { qualifiedArchive, releaseManifests } from '../release-artifacts';
+import { readDescriptionSnapshot } from '../release-descriptions';
+import { defaultDescriptions } from '../../packages/shared/src/schemas/siteContent';
+import { DatabaseSync } from 'node:sqlite';
 
 function checkWorkerRoutes(rules: string[]) {
   const routed = (path: string) =>
@@ -35,15 +38,301 @@ test('local Worker-first routes cover all document aliases and private paths whi
   checkWorkerRoutes([...rules!.matchAll(/"([^"]+)"/g)].map((match) => match[1]!));
 });
 
+async function withRelease(
+  run: (fixture: ReturnType<typeof releaseFixture>) => void | Promise<void>,
+) {
+  const parent = realpathSync(tmpdir());
+  const directory = realpathSync(mkdtempSync(join(parent, 'radiant-release-test-')));
+  if (dirname(directory) !== parent || !basename(directory).startsWith('radiant-release-test-'))
+    throw Error('Unsafe temporary cleanup path');
+  try {
+    await run(releaseFixture(directory));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+function releaseFixture(directory: string) {
+  const archive = join(directory, 'archive');
+  const evidencePath = join(directory, 'qualification.json');
+  const home = 'Explore family portraits made at the Café and in our Connecticut studio.';
+  const html = (text: string) =>
+    '<!doctype html><head><meta name="description" content="' + text + '"></head>';
+  const files = {
+    api: ['index.js', 'export default {};'],
+    web: ['worker.js', 'export default {};'],
+    assets: ['index.html', html(home.replace('é', '&#233;'))],
+  } as const;
+  const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+  const digests: Record<string, string> = {};
+  for (const [group, [name, contents]] of Object.entries(files)) {
+    mkdirSync(join(archive, group), { recursive: true });
+    writeFileSync(join(archive, group, name), contents);
+    const prefix = group === 'assets' ? '' : 'entry\t' + name + '\n';
+    let manifest = name + '\t' + hash(contents) + '\n';
+    if (group === 'assets') {
+      const entries = [manifest];
+      for (const [key, description] of Object.entries(defaultDescriptions)) {
+        if (key === 'home') continue;
+        mkdirSync(join(archive, group, key));
+        const body = html(description);
+        writeFileSync(join(archive, group, key, name), body);
+        entries.push(key + '/' + name + '\t' + hash(body) + '\n');
+      }
+      manifest = entries.sort().join('');
+    } else {
+      const chunk = 'export const value = 1;\n';
+      mkdirSync(join(archive, group, 'modules'));
+      writeFileSync(join(archive, group, 'modules/chunk.mjs'), chunk);
+      manifest = [manifest, 'modules/chunk.mjs\t' + hash(chunk) + '\n'].sort().join('');
+    }
+    digests[group] = hash(prefix + manifest);
+  }
+  const sender = hash('sender'),
+    destination = hash('destination');
+  const candidateInfo = {
+    candidateId: 'fixture-build',
+    ...digests,
+    apiVersion: 'private-api-version',
+    webVersion: 'private-web-version',
+  };
+  const candidateProof = {
+    ...candidateInfo,
+    target: 'private-candidate',
+    status: 'passed',
+    finalMode: 'off',
+    checkedAt: '2026-11-28T12:00:00.000Z',
+  };
+  const inquiry = {
+    ...candidateInfo,
+    target: 'live-mail-trial',
+    trial: 'T071',
+    status: 'passed',
+    runId: 'inquiry-run',
+    started: 10,
+    receivedWithinFiveMinutes: 10,
+    startMode: 'off',
+    endMode: 'off',
+    senderProfileId: sender,
+    destinationProfileId: destination,
+    startedAt: '2026-11-28T12:00:00.000Z',
+    finishedAt: '2026-11-28T12:05:00.000Z',
+    cases: Array.from({ length: 10 }, (_, index) => {
+      const id = 'case-' + index;
+      const startedAt = '2026-11-28T12:01:00.000Z';
+      return {
+        id,
+        admittedAt: startedAt,
+        dispatch: {
+          caseId: id,
+          requestId: 'req-' + index,
+          startedAt,
+          candidateId: candidateInfo.candidateId,
+          source: 'contact-form',
+        },
+        receipt: {
+          caseId: id,
+          receivedAt: '2026-11-28T12:02:00.000Z',
+          senderMatches: true,
+          mailboxMatches: true,
+          fieldsMatch: true,
+        },
+      };
+    }),
+  };
+  const evidence = { t074: candidateProof, t071: inquiry };
+  const snapshotPath = join(directory, 'descriptions.json');
+  const closureRead = {
+    releaseId: 'release-one',
+    pauseId: 'closure-one',
+    webOrigin: 'https://web.release-fixture.dev',
+    apiOrigin: 'https://api.release-fixture.dev',
+    databaseId: 'fixture-id',
+    webBlocked: true,
+    apiBlocked: true,
+    state: 'paused',
+    queued: 0,
+    active: 0,
+    scheduledRuns: [],
+    writes: { state: 'closed', active: 0, outstanding: [] },
+    schema: '0004',
+    overrides: {},
+  };
+  writeFileSync(snapshotPath, JSON.stringify(closureRead));
+  const qualification = {
+    RELEASE_ARCHIVE: archive,
+    RELEASE_QUALIFICATION: evidencePath,
+    RELEASE_SENDER_PROFILE: sender,
+    RELEASE_DESTINATION_PROFILE: destination,
+    RELEASE_DESCRIPTION_SNAPSHOT: snapshotPath,
+    RELEASE_ID: closureRead.releaseId,
+    RELEASE_PAUSE_ID: closureRead.pauseId,
+    WEB_ORIGIN: closureRead.webOrigin,
+    API_ORIGIN: closureRead.apiOrigin,
+    D1_DATABASE_ID: closureRead.databaseId,
+  };
+  const checkDescriptions = (change: object, pause = closureRead.pauseId) => {
+    const original = JSON.stringify({ ...closureRead, ...change });
+    writeFileSync(snapshotPath, original);
+    try {
+      return qualifiedArchive({ ...qualification, RELEASE_PAUSE_ID: pause });
+    } finally {
+      expect(readFileSync(snapshotPath, 'utf8')).toBe(original);
+    }
+  };
+  return {
+    directory,
+    archive,
+    home,
+    html,
+    hash,
+    files,
+    qualification,
+    evidencePath,
+    evidence,
+    closureRead,
+    checkDescriptions,
+  };
+}
+
+test('release qualification compares all eight saved and packaged descriptions under the same closure', () =>
+  withRelease((fixture) => {
+    const { archive, home, evidencePath, evidence, checkDescriptions, qualification } = fixture;
+    writeFileSync(evidencePath, JSON.stringify(evidence));
+    expect(() =>
+      qualifiedArchive({ ...qualification, RELEASE_DESCRIPTION_SNAPSHOT: undefined }),
+    ).toThrow(/description/i);
+    expect(checkDescriptions({ schema: '0003', overrides: null })).toBe(archive);
+    expect(checkDescriptions({ overrides: { family: home.replace('family', 'maternity') } })).toBe(
+      archive,
+    );
+    for (const family of [
+      home + ' ',
+      home.replace(' at the ', '\tat the\u00a0'),
+      home.toUpperCase().normalize('NFD'),
+    ])
+      expect.soft(() => checkDescriptions({ overrides: { family } })).toThrow(/home.*family/);
+    expect
+      .soft(() => checkDescriptions({ overrides: { faq: defaultDescriptions.family + ' ' } }))
+      .toThrow(/family.*faq/);
+    for (const change of [
+      { overrides: null },
+      { overrides: { contact: 123 } },
+      { overrides: { missing: home } },
+      { schema: '0003', overrides: { about: home } },
+      { schema: 'unknown' },
+      { apiBlocked: false },
+      { webBlocked: false },
+      { databaseId: 'other' },
+      { webOrigin: 'https://other.dev' },
+      { apiOrigin: 'https://other.dev' },
+      { pauseId: 'stale' },
+      { releaseId: 'other' },
+      { state: 'running' },
+      { active: 1 },
+      { queued: 1 },
+      { scheduledRuns: [{ runId: 'outstanding' }] },
+      { writes: { state: 'closed', active: 0, outstanding: [{ operationId: 'owner-edit' }] } },
+      { writes: { state: 'closed', active: 0 } },
+      { writes: { state: 'closed', active: 1 } },
+    ])
+      expect.soft(() => checkDescriptions(change)).toThrow(/description/i);
+  }));
+
+test('a failed private probe keeps the retained Family edit and both hosts closed during V1 rollback', () =>
+  withRelease(async (fixture) => {
+    const { archive, home, html, files, evidencePath, evidence, closureRead, checkDescriptions } =
+      fixture;
+    using db = new DatabaseSync(':memory:');
+    let pauseId = closureRead.pauseId;
+    let running = false;
+    const operator = {
+      readClosure: async () => ({ ...closureRead, pauseId, state: running ? 'running' : 'paused' }),
+      first: async (sql: string) => db.prepare(sql).get(),
+    };
+    const inspect = async (target = operator) =>
+      checkDescriptions(await readDescriptionSnapshot(target), pauseId);
+    const oldSchema = {
+      ...operator,
+      readClosure: async () => ({ ...(await operator.readClosure()), schema: '0003' }),
+    };
+    writeFileSync(evidencePath, JSON.stringify(evidence));
+    expect(await inspect(oldSchema)).toBe(archive);
+    await expect(inspect()).rejects.toThrow(/closure/i);
+    db.exec(
+      'CREATE TABLE site_content(id INTEGER PRIMARY KEY, description_overrides TEXT NOT NULL)',
+    );
+    await expect(inspect(oldSchema)).rejects.toThrow(/closure/i);
+    await expect(inspect()).rejects.toThrow(/closure/i);
+    db.prepare('INSERT INTO site_content VALUES(1, ?)').run('{}');
+
+    // The next release has a different Home default. Resume only internal writes.
+    const homePath = join(archive, 'assets/index.html');
+    const newHome = home.replace('family', 'newborn');
+    writeFileSync(homePath, html(newHome));
+    const assets = releaseManifests(archive).assets.sha256;
+    writeFileSync(
+      evidencePath,
+      JSON.stringify({
+        t071: { ...evidence.t071, assets },
+        t074: { ...evidence.t074, assets },
+      }),
+    );
+    expect(await inspect()).toBe(archive);
+    const saveFamily = (value: string) => {
+      if (!running) throw Error('Writes closed');
+      return db
+        .prepare('UPDATE site_content SET description_overrides=? WHERE id=1')
+        .run(JSON.stringify({ family: value })).changes;
+    };
+    const retained = { family: home };
+    expect(checkDescriptions({ overrides: retained })).toBe(archive);
+    running = true;
+    expect(saveFamily(home)).toBe(1);
+    await expect(inspect()).rejects.toThrow(/closure/i);
+
+    // Simulate a failed private probe after resume. Restore code only, preserving D1.
+    const probe = new Response(null, { status: 503 });
+    if (!probe.ok) {
+      running = false;
+      pauseId = 'rollback-drain';
+      writeFileSync(homePath, files.assets[1]);
+      writeFileSync(evidencePath, JSON.stringify(evidence));
+    }
+    await expect(inspect()).rejects.toThrow(/home.*family/);
+    expect(await operator.readClosure()).toMatchObject({
+      state: 'paused',
+      webBlocked: true,
+      apiBlocked: true,
+    });
+    expect(
+      db.prepare('SELECT description_overrides FROM site_content').get()?.description_overrides,
+    ).toBe(JSON.stringify(retained));
+    let reads = 0;
+    await expect(
+      inspect({
+        ...operator,
+        readClosure: async () => ({ ...(await operator.readClosure()), apiBlocked: ++reads === 1 }),
+      }),
+    ).rejects.toThrow(/closure/i);
+
+    // Clear the override through the authorized fixture edit and require a fresh drain.
+    const recovery = await readDescriptionSnapshot(operator);
+    running = true;
+    expect(saveFamily('')).toBe(1);
+    running = false;
+    pauseId = 'fresh-drain';
+    expect(() => checkDescriptions(recovery, pauseId)).toThrow(/description/i);
+    expect(await inspect()).toBe(archive);
+  }));
+
 test(
   'prepared configs keep credentials in Worker secrets and upload the qualified modules byte for byte',
   { timeout: 20000 },
-  async () => {
-    const parent = realpathSync(tmpdir());
-    const directory = realpathSync(mkdtempSync(join(parent, 'radiant-release-test-')));
-    if (dirname(directory) !== parent || !basename(directory).startsWith('radiant-release-test-'))
-      throw Error('Unsafe temporary cleanup path');
-    try {
+  () =>
+    withRelease(async (fixture) => {
+      const { directory, archive, hash, files, qualification, evidencePath, evidence } = fixture;
+      const { t071: inquiry, t074: candidateProof } = evidence;
       for (const feature of ['001-radiant-images-website', '002-radiant-images-v1-intent']) {
         const path = 'specs/' + feature;
         mkdirSync(join(directory, path), { recursive: true });
@@ -52,81 +341,6 @@ test(
           readFileSync(join(path, 'tasks.md'), 'utf8').replaceAll('- [ ] T', '- [X] T'),
         );
       }
-      const archive = join(directory, 'archive');
-      const evidencePath = join(directory, 'qualification.json');
-      const files = {
-        api: ['index.js', 'export default {};'],
-        web: ['worker.js', 'export default {};'],
-        assets: ['index.html', '<main>Studio</main>'],
-      } as const;
-      const hash = (value: string) => createHash('sha256').update(value).digest('hex');
-      const digests: Record<string, string> = {};
-      for (const [group, [name, contents]] of Object.entries(files)) {
-        mkdirSync(join(archive, group), { recursive: true });
-        writeFileSync(join(archive, group, name), contents);
-        const prefix = group === 'assets' ? '' : 'entry\t' + name + '\n';
-        let manifest = name + '\t' + hash(contents) + '\n';
-        if (group !== 'assets') {
-          const chunk = 'export const value = 1;\n';
-          mkdirSync(join(archive, group, 'modules'));
-          writeFileSync(join(archive, group, 'modules/chunk.mjs'), chunk);
-          manifest = [manifest, 'modules/chunk.mjs\t' + hash(chunk) + '\n'].sort().join('');
-        }
-        digests[group] = hash(prefix + manifest);
-      }
-      const sender = hash('sender'),
-        destination = hash('destination');
-      const candidateInfo = {
-        candidateId: 'fixture-build',
-        ...digests,
-        apiVersion: 'private-api-version',
-        webVersion: 'private-web-version',
-      };
-      const candidateProof = {
-        ...candidateInfo,
-        target: 'private-candidate',
-        status: 'passed',
-        finalMode: 'off',
-        checkedAt: '2026-11-28T12:00:00.000Z',
-      };
-      const inquiry = {
-        ...candidateInfo,
-        target: 'live-mail-trial',
-        trial: 'T071',
-        status: 'passed',
-        runId: 'inquiry-run',
-        started: 10,
-        receivedWithinFiveMinutes: 10,
-        startMode: 'off',
-        endMode: 'off',
-        senderProfileId: sender,
-        destinationProfileId: destination,
-        startedAt: '2026-11-28T12:00:00.000Z',
-        finishedAt: '2026-11-28T12:05:00.000Z',
-        cases: Array.from({ length: 10 }, (_, index) => {
-          const id = 'case-' + index;
-          const startedAt = '2026-11-28T12:01:00.000Z';
-          return {
-            id,
-            admittedAt: startedAt,
-            dispatch: {
-              caseId: id,
-              requestId: 'req-' + index,
-              startedAt,
-              candidateId: candidateInfo.candidateId,
-              source: 'contact-form',
-            },
-            receipt: {
-              caseId: id,
-              receivedAt: '2026-11-28T12:02:00.000Z',
-              senderMatches: true,
-              mailboxMatches: true,
-              fieldsMatch: true,
-            },
-          };
-        }),
-      };
-      const evidence = { t074: candidateProof, t071: inquiry };
       const acceptancePath = join(directory, 'specs/002-radiant-images-v1-intent/acceptance.md');
       const priorWeb = hash('legacy'),
         nextWeb = hash('bounded');
@@ -188,12 +402,6 @@ test(
         ].join('\n');
       };
       const exposure = { history, closures: [] };
-      const qualification = {
-        RELEASE_ARCHIVE: archive,
-        RELEASE_QUALIFICATION: evidencePath,
-        RELEASE_SENDER_PROFILE: sender,
-        RELEASE_DESTINATION_PROFILE: destination,
-      };
       const prepare = (kind: 'api' | 'web', flag = 'false') =>
         execFileSync(
           process.execPath,
@@ -208,14 +416,11 @@ test(
             stdio: 'pipe',
             env: {
               ...process.env,
-              WEB_ORIGIN: 'https://web.release-fixture.dev',
-              API_ORIGIN: 'https://api.release-fixture.dev',
               PUBLIC_CONTACT_EMAIL: 'hello@release-fixture.dev',
               TURNSTILE_SITE_KEY: 'fixture-approved-site-key',
               WEB_WORKER_NAME: 'fixture-web',
               API_WORKER_NAME: 'fixture-api',
               D1_DATABASE_NAME: 'fixture-db',
-              D1_DATABASE_ID: 'fixture-id',
               MEDIA_BUCKET: 'fixture-media',
               RECOVERY_BUCKET: 'fixture-recovery',
               OWNER_ALLOWLIST: 'owner@example.test',
@@ -419,8 +624,5 @@ test(
           );
         }
       }
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-  },
+    }),
 );

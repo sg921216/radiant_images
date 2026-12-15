@@ -1,6 +1,7 @@
 import type { TrialApi } from '../apps/api/src';
 import { sha256 } from '../apps/api/src/services/crypto';
 import type { TrialKey, TrialPort, TargetState, Dispatch, TrialPlan } from './live-mail-trial';
+import { TrialReadApprovalRequired } from './live-mail-trial';
 import { TrialConfiguration } from './live-mail-trial-configuration';
 import { trialStore } from './live-mail-trial-store';
 import type { submitTrialContact } from './private-browser/live-trial-contact';
@@ -11,18 +12,30 @@ export type TargetBindings = {
   TRIAL_TARGET: string;
   WEB: Pick<Fetcher, 'fetch'>;
   API: Pick<Fetcher, 'fetch'>;
-  API_CONTROL: Pick<TrialApi, 'version' | 'profiles' | 'submit' | 'settled'>;
+  API_CONTROL: Pick<TrialApi, 'version' | 'profiles' | 'submit' | 'settled' | 'inquirySharingMode'>;
   WEB_ORIGIN: string;
   API_ORIGIN: string;
   TRIAL_PROBE_CLIENT: string;
-  TRIAL_OWNER_TOKEN: string;
+  TRIAL_OWNER_TOKEN?: string;
 };
+
+export async function readTrialSharing(env: TargetBindings, key: TrialKey) {
+  try {
+    return await env.API_CONTROL.inquirySharingMode(key, env.TRIAL_PROBE_CLIENT);
+  } catch (error) {
+    // The pinned API returns this message across RPC when its owner grant expires
+    // or is revoked. A scope change or a different serving version is still drift.
+    if (error instanceof Error && error.message.endsWith('Trial authorization is unavailable.'))
+      throw new TrialReadApprovalRequired('Renew the read-only approval in trial Admin.');
+    throw error;
+  }
+}
 
 type Contact = (
   target: Parameters<typeof submitTrialContact>[1],
   candidate: string,
   caseId: string,
-) => Promise<Dispatch>;
+) => Promise<Dispatch | null>;
 export function privateTrialPort(env: TargetBindings, contact: Contact): TrialPort {
   if (env.TRIAL_TARGET !== 'live-mail-trial') throw Error('Invalid trial environment');
   const store = trialStore(env.RECOVERY);
@@ -63,7 +76,9 @@ export function privateTrialPort(env: TargetBindings, contact: Contact): TrialPo
     const [web, apiVersion, share, profiles, hold] = await Promise.all([
       env.WEB.fetch(env.WEB_ORIGIN + '/contact', { method: 'HEAD', redirect: 'manual' }),
       env.API_CONTROL.version(),
-      ownerRead<Share>(env.TRIAL_PROBE_CLIENT, '/session-share'),
+      key.trial === 'T071' && !env.TRIAL_OWNER_TOKEN
+        ? readTrialSharing(env, key)
+        : ownerRead<Share>(env.TRIAL_PROBE_CLIENT, '/session-share'),
       env.API_CONTROL.profiles().catch(() => ({ sender: '', destination: '' })),
       gate.current(key.runId),
     ]);
@@ -131,15 +146,19 @@ export function privateTrialPort(env: TargetBindings, contact: Contact): TrialPo
       }
       const state = await verify();
       let attempt: Attempt | undefined;
-      async function submit(request: Request) {
+      async function submit(request: Request, browserStartedAt?: string) {
         await verify();
-        const reserved = { requestId: crypto.randomUUID(), startedAt: new Date().toISOString() };
+        const reserved = {
+          requestId: crypto.randomUUID(),
+          startedAt: new Date().toISOString(),
+          ...(browserStartedAt && { browserStartedAt }),
+        };
         if (!(await store.write(path, null, JSON.stringify(reserved))))
           throw Error('Attempt already closed or forwarded');
         attempt = reserved;
         return env.API_CONTROL.submit(request, state.artifacts.apiVersion, reserved.requestId);
       }
-      let observation: Dispatch;
+      let observation: Dispatch | null;
       if (key.trial === 'T071') {
         observation = await contact(
           {
@@ -185,7 +204,9 @@ export function privateTrialPort(env: TargetBindings, contact: Contact): TrialPo
           ...attempt!,
         };
       }
-      if (!attempt || observation.requestId !== attempt.requestId)
+      // The tester browser acknowledges the actual response in a separate request.
+      if (key.trial === 'T071' && observation === null && attempt) return null;
+      if (!attempt || !observation || observation.requestId !== attempt.requestId)
         throw Error('Browser and API observations disagree');
       if (!(await store.write(path + '/observed', null, JSON.stringify(observation))))
         throw Error('Conflicting dispatch observation');

@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Inbox check · Radiant Images</title>
+    <style>
+      :root {
+        font:
+          17px/1.5 system-ui,
+          sans-serif;
+        color: #352e30;
+        background: #f7f4ee;
+        accent-color: #783c4e;
+      }
+      body {
+        max-width: 1050px;
+        margin: 0 auto;
+        padding: 2rem 5vw;
+      }
+      header,
+      .line {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        flex-wrap: wrap;
+      }
+      header {
+        padding-bottom: 0.95rem;
+        border-bottom: 1px solid #cfc4ba;
+        font:
+          1.35rem Georgia,
+          serif;
+      }
+      header small {
+        color: #71354a;
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+        font: 600 0.77rem system-ui;
+      }
+      h1,
+      h2 {
+        font:
+          normal 2.55rem/1.16 Georgia,
+          serif;
+        margin: 1.25rem 0 0.6rem;
+        color: #4e2631;
+      }
+      h2 {
+        font-size: 1.55rem;
+        margin: 0;
+      }
+      p {
+        margin: 0.5rem 0 1rem;
+      }
+      button,
+      .file {
+        display: inline-block;
+        border: 1px solid #77394f;
+        background: #77394f;
+        color: white;
+        padding: 0.6rem 1rem;
+        border-radius: 0.4rem;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover,
+      .file:hover {
+        filter: brightness(0.9);
+      }
+      button.secondary {
+        background: transparent;
+        color: #733449;
+      }
+      button:disabled,
+      .file:has(:disabled) {
+        opacity: 0.48;
+        cursor: default;
+      }
+      button:focus-visible,
+      .file:focus-within,
+      textarea:focus-visible {
+        outline: 3px solid #145664;
+        outline-offset: 3px;
+      }
+      input {
+        position: absolute;
+        clip-path: inset(50%);
+        height: 1px;
+        width: 1px;
+      }
+      #panel {
+        padding: 1.15rem 1.35rem;
+        background: white;
+        border: 1px dashed #ad8c94;
+        border-radius: 12px;
+        margin: 1rem 0 1.7rem;
+      }
+      #panel.drag {
+        background: #f3e2e6;
+      }
+      details {
+        margin-top: 0.9rem;
+      }
+      summary {
+        cursor: pointer;
+        color: #70314b;
+      }
+      textarea {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 0.8rem;
+        margin-top: 0.7rem;
+        border-radius: 0.4rem;
+      }
+      small {
+        font-size: 0.88rem;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        margin: 1rem 0;
+      }
+      td,
+      th {
+        padding: 0.7rem;
+        text-align: left;
+        border-bottom: 1px solid #dccfc8;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      th {
+        font-weight: 600;
+        font-size: 0.87rem;
+        background: #eee6df;
+      }
+      td:first-child {
+        font-family: monospace;
+      }
+      td details {
+        font-size: 0.86rem;
+        margin-top: 0.25rem;
+        font-weight: 400;
+        white-space: normal;
+        min-width: 9rem;
+        max-width: 26rem;
+      }
+      .table {
+        overflow: auto;
+      }
+      .good {
+        color: #1d583e;
+        font-weight: 600;
+      }
+      .error {
+        color: #872543;
+        font-weight: 600;
+      }
+      #summary {
+        padding: 0.75rem 1rem;
+        border-left: 4px solid #804557;
+        background: #eee5df;
+        margin: 1rem 0;
+      }
+      #summary.good {
+        background: #e1eee5;
+        border-color: #30614c;
+      }
+      #status {
+        overflow-wrap: anywhere;
+      }
+      footer {
+        color: #59484c;
+        font-size: 0.88rem;
+      }
+      @media (max-width: 600px) {
+        body {
+          padding: 1rem 4vw;
+        }
+        h1 {
+          font-size: 2rem;
+        }
+        td,
+        th {
+          font-size: 0.84rem;
+          padding: 0.5rem;
+        }
+      }
+    </style>
+    <script src="/review.js" defer></script>
+  </head>
+  <body>
+    <header>Radiant Images <small>Private trial &nbsp; · &nbsp; T071</small></header>
+    <main>
+      <h1>Check the inquiry emails</h1>
+      <p id="instructions">
+        Use the originals from the <b>Private inquiry recipient</b> inbox for the cases below. You
+        can add the messages together. Keep this page open until review is complete.
+      </p>
+      <section id="panel" aria-label="Import messages">
+        <div class="line">
+          <label class="file"
+            ><input
+              type="file"
+              multiple
+              accept=".eml,.txt,message/rfc822,text/plain"
+              id="files"
+              disabled
+            />Choose .eml or .txt files</label
+          ><span>or drop the original files here</span>
+        </div>
+        <p>
+          <small
+            >For .txt files, save the full original message source as UTF-8, one message per file.
+            Keep the delivery information, blank line and body intact.</small
+          >
+        </p>
+        <details>
+          <summary>Paste a complete message source instead</summary>
+          <label for="paste"
+            >Paste one original at a time, including the delivery information and encoded body. The
+            box clears immediately.</label
+          >
+          <textarea
+            autocomplete="off"
+            id="paste"
+            spellcheck="false"
+            rows="2"
+            placeholder="Paste here to check automatically"
+            disabled
+          ></textarea>
+        </details>
+      </section>
+      <div class="line">
+        <h2 id="title">Remaining cases</h2>
+        <button class="secondary" id="refresh">Refresh submissions</button>
+      </div>
+      <p id="status" role="status">Checking the trial…</p>
+      <div class="table">
+        <table>
+          <thead>
+            <tr>
+              <th>Case</th>
+              <th>Sent UTC</th>
+              <th>Inbox UTC</th>
+              <th>Elapsed</th>
+              <th>Result</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p id="summary" role="status">Waiting for verified submissions.</p>
+      <div class="line">
+        <small
+          >Checks From, To, Reply-To, subject, all applicable fields and the five-minute
+          window.</small
+        ><button id="reset" class="secondary" disabled>Clear imports</button>
+      </div>
+    </main>
+    <footer>
+      <p>
+        The originals stay on this computer. The checker keeps only case numbers, arrival times and
+        match results in memory. Clearing imports leaves your files and the trial record unchanged.
+      </p>
+    </footer>
+  </body>
+</html>

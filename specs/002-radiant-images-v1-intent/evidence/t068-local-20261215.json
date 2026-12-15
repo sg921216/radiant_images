@@ -1,0 +1,219 @@
+{
+  "scope": "T068 local synthetic measurement, 60 photos and 200 clients",
+  "branchBase": "d18792e",
+  "measuredAt": "2026-12-15T16:55:41.556Z",
+  "runner": {
+    "os": "win32 10.0.26300",
+    "cpu": "12th Gen Intel(R) Core(TM) i9-12900K",
+    "logicalCpus": 24,
+    "memoryGiB": 64,
+    "playwright": "1.65.1",
+    "fixture": "synthetic-load-only; approved-photo gate OPEN",
+    "captcha": "deterministic adapter; 200 ms readiness; not live Turnstile",
+    "fixtureClock": "API date fixed to runner time at each reset; native browser clocks"
+  },
+  "browser": "159.0.8154.6",
+  "profile": "release",
+  "apiSampling": {
+    "warmups": 10,
+    "measured": 100,
+    "concurrency": 5,
+    "percentile": "nearest rank"
+  },
+  "getP95Ms": {
+    "/public/bootstrap": 24.29,
+    "/pricing": 42.88,
+    "/auth/session": 26.25,
+    "/admin/gallery": 34.3,
+    "/admin/banners": 30.39,
+    "/admin/pricing": 38.73,
+    "/admin/config": 34.6,
+    "/admin/clients": 41.44,
+    "/admin/clients/{id}": 126.67,
+    "/admin/templates": 40.47,
+    "/admin/checklist": 215.26,
+    "/admin/questionnaire": 38.65,
+    "/questionnaire/{token}": 127.57,
+    "/public/001/bootstrap": 48.74,
+    "/public/v1/bootstrap": 153.88,
+    "/admin/faq": 42.43,
+    "/admin/pages/about": 45.4,
+    "/admin/pages/maternity": 40.34,
+    "/admin/pages/newborn": 53.68,
+    "/admin/pages/family": 46.33,
+    "/admin/clients/{id}/session-share": 46.7,
+    "/admin/categories": 54.89,
+    "/admin/testimonials": 68.96,
+    "/admin/site-content": 62.95
+  },
+  "sessionP95Ms": {
+    "view": 41.99,
+    "verify": 52.71,
+    "forget": 29.81
+  },
+  "syntheticInquiryMs": [
+    962.65,
+    940.08,
+    944.48,
+    1459.28,
+    1401.96,
+    1407.18,
+    1443.09,
+    1416.83,
+    1415.41,
+    1412.19,
+    1410.73,
+    1411.6,
+    1415.76,
+    1407.14,
+    1406.73,
+    1404.97,
+    893.47,
+    890.77,
+    901.39,
+    898.7
+  ],
+  "coldMobile": {
+    "/": {
+      "usableMs": [
+        2473.56,
+        2406.4,
+        2408.35,
+        2418.02,
+        2400.04
+      ],
+      "medianUsableMs": 2408.35,
+      "maxLcpMs": 2112,
+      "maxCls": 0,
+      "maxJsBytes": 217762,
+      "maxAboveFoldImageBytes": 46302
+    },
+    "/maternity": {
+      "usableMs": [
+        2909.91,
+        2886.1,
+        2881.17,
+        2912.44,
+        2980.74
+      ],
+      "medianUsableMs": 2909.91,
+      "maxLcpMs": 884,
+      "maxCls": 0,
+      "maxJsBytes": 218880,
+      "maxAboveFoldImageBytes": 65172
+    },
+    "/newborn": {
+      "usableMs": [
+        2889,
+        2896.8,
+        2926.37,
+        2906.92,
+        2902.33
+      ],
+      "medianUsableMs": 2902.33,
+      "maxLcpMs": 864,
+      "maxCls": 0,
+      "maxJsBytes": 218903,
+      "maxAboveFoldImageBytes": 63180
+    },
+    "/family": {
+      "usableMs": [
+        2888.04,
+        2901.5,
+        2919.67,
+        2975.24,
+        2966.32
+      ],
+      "medianUsableMs": 2919.67,
+      "maxLcpMs": 900,
+      "maxCls": 0,
+      "maxJsBytes": 218900,
+      "maxAboveFoldImageBytes": 65404
+    },
+    "/about": {
+      "usableMs": [
+        1878.81,
+        1890.17,
+        1885.67,
+        1994.46,
+        1850.69
+      ],
+      "medianUsableMs": 1885.67,
+      "maxLcpMs": 832,
+      "maxCls": 0,
+      "maxJsBytes": 216077,
+      "maxAboveFoldImageBytes": 5600
+    },
+    "/faq": {
+      "usableMs": [
+        1880.74,
+        1883.92,
+        1872.32,
+        1878.54,
+        1874.29
+      ],
+      "medianUsableMs": 1878.54,
+      "maxLcpMs": 848,
+      "maxCls": 0,
+      "maxJsBytes": 215976,
+      "maxAboveFoldImageBytes": 5600
+    },
+    "/contact": {
+      "usableMs": [
+        1917.31,
+        1951.86,
+        1933.41,
+        1961.11,
+        1938.31
+      ],
+      "medianUsableMs": 1938.31,
+      "maxLcpMs": 824,
+      "maxCls": 0,
+      "maxJsBytes": 190926,
+      "maxAboveFoldImageBytes": 5600
+    },
+    "/portfolio": {
+      "usableMs": [
+        2725.02,
+        2804.63,
+        2768.88,
+        2790.01,
+        2717.94
+      ],
+      "medianUsableMs": 2768.88,
+      "maxLcpMs": 2324,
+      "maxCls": 0,
+      "maxJsBytes": 181668,
+      "maxAboveFoldImageBytes": 65172
+    },
+    "/q/{token}": {
+      "usableMs": [
+        2303.33,
+        2393.37,
+        2376.88,
+        2366.72,
+        2321.58
+      ],
+      "medianUsableMs": 2366.72,
+      "maxLcpMs": 2036,
+      "maxCls": 0.005908903394889466,
+      "maxJsBytes": 153384,
+      "maxAboveFoldImageBytes": 0
+    },
+    "/s/{token}": {
+      "usableMs": [
+        2448.19,
+        2486.13,
+        2508.21,
+        2489.55,
+        2409.75
+      ],
+      "medianUsableMs": 2486.13,
+      "maxLcpMs": 2088,
+      "maxCls": 0.010471001480259166,
+      "maxJsBytes": 154116,
+      "maxAboveFoldImageBytes": 0
+    }
+  },
+  "fieldData": "Insufficient production field data for either device class."
+}

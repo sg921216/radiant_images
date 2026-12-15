@@ -20,9 +20,20 @@ type Inventory = {
   probeClient: string;
   operatorIds: string[];
   liveSending?: boolean;
+  tester?: {
+    worker: string;
+    runId: string;
+    candidateId: string;
+    testerId: string;
+    email: string;
+    issuer: string;
+    audience: string;
+  };
 };
 export function trialConfigs(i: Inventory) {
   const workers = [i.webWorker, i.apiWorker, i.controlWorker, i.operatorWorker];
+  const tester = i.tester;
+  if (tester) workers.push(tester.worker);
   if (
     !/^[a-f\d]{32}$/.test(i.accountId) ||
     !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(i.databaseId) ||
@@ -37,6 +48,16 @@ export function trialConfigs(i: Inventory) {
     !i.probeClient
   )
     throw Error('Incomplete private trial inventory');
+  if (
+    tester &&
+    (!/^[\w-]{1,128}$/.test(tester.runId) ||
+      !/^[\w-]{1,128}$/.test(tester.candidateId) ||
+      !/^\d+$/.test(tester.testerId) ||
+      !/^[^\s@]+@[^\s@]+$/.test(tester.email) ||
+      !/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(tester.issuer) ||
+      !/^[a-f0-9]{64}$/.test(tester.audience))
+  )
+    throw Error('Incomplete tester Access configuration');
   if (
     i.webOrigin === i.apiOrigin ||
     ![
@@ -62,7 +83,39 @@ export function trialConfigs(i: Inventory) {
   const recovery = { binding: 'RECOVERY', bucket_name: i.recoveryBucket };
   const version_metadata = { binding: 'TRIAL_VERSION' };
   const api = { binding: 'API', service: i.apiWorker };
+  const candidateServices = [
+    api,
+    { binding: 'API_CONTROL', service: i.apiWorker, entrypoint: 'TrialApi' },
+    { binding: 'WEB', service: i.webWorker },
+  ];
   return {
+    ...(tester
+      ? {
+          tester: {
+            ...closed,
+            name: tester.worker,
+            main: resolve('apps/api/trialTester.ts'),
+            vars: {
+              ...target,
+              ...origins,
+              TRIAL_PROBE_CLIENT: i.probeClient,
+              TRIAL_RUN_ID: tester.runId,
+              TRIAL_CANDIDATE_ID: tester.candidateId,
+              TRIAL_TESTER_ID: tester.testerId,
+              TESTER_EMAIL: tester.email,
+              ACCESS_ISSUER: tester.issuer,
+              ACCESS_AUDIENCE: tester.audience,
+            },
+            services: candidateServices,
+            r2_buckets: [recovery],
+            assets: {
+              binding: 'ASSETS',
+              directory: resolve('scripts/private-browser/tester-assets'),
+              run_worker_first: true,
+            },
+          },
+        }
+      : {}),
     api: {
       ...closed,
       name: i.apiWorker,
@@ -70,6 +123,7 @@ export function trialConfigs(i: Inventory) {
       vars: {
         ...target,
         ...origins,
+        TRIAL_PROBE_CLIENT: i.probeClient,
         TRIAL_LIVE_SENDING: i.liveSending === true ? 'enabled' : 'disabled',
       },
       version_metadata,
@@ -107,11 +161,7 @@ export function trialConfigs(i: Inventory) {
       main: resolve('scripts/live-mail-trial-control.ts'),
       vars: { ...target, ...origins, TRIAL_PROBE_CLIENT: i.probeClient },
       browser: { binding: 'BROWSER' },
-      services: [
-        api,
-        { binding: 'API_CONTROL', service: i.apiWorker, entrypoint: 'TrialApi' },
-        { binding: 'WEB', service: i.webWorker },
-      ],
+      services: candidateServices,
       r2_buckets: [recovery],
     },
     operator: {
@@ -126,6 +176,7 @@ export function trialConfigs(i: Inventory) {
       vars: {
         ...target,
         OPERATOR_IDS: i.operatorIds.join(','),
+        ...(tester ? { TRIAL_TESTER_RUN_ID: tester.runId } : {}),
         TRIAL_ACCOUNT_ID: i.accountId,
         TRIAL_WEB_WORKER: i.webWorker,
         TRIAL_API_WORKER: i.apiWorker,

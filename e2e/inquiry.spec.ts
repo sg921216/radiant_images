@@ -3,46 +3,221 @@ import { syntheticCaptcha, control, sentCount, apiOrigin, signInOwner } from './
 import type { Page } from '@playwright/test';
 import { observeTrialContact } from '../scripts/private-browser/trial-contact';
 import { submitTrialContact } from '../scripts/private-browser/live-trial-contact';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { createHash } from 'node:crypto';
+import { trialExample, matchesTrialForm } from '../scripts/private-browser/inquiry-cases';
+import { compareOriginal } from '../scripts/private-browser/receipt-review';
 test.use({ screenshot: 'off' });
-test('the private target browser relays one candidate form POST and binds the observed response', async ({
-  page,
-  stack,
-  request,
-}) => {
-  const versions: string[] = [];
-  const submits: string[] = [];
-  const target = {
-    web: stack.web,
-    api: stack.api,
-    webVersion: 'controlled-web',
-    readApi: (r: Request) => fetch(r),
-    async readWeb(r: Request) {
-      const response = await fetch(r);
-      if (new URL(r.url).pathname !== '/contact') return response;
-      versions.push(target.webVersion);
-      const headers = new Headers(response.headers);
-      headers.set('X-Trial-Web-Version', target.webVersion);
-      return new Response(response.body, { status: response.status, headers });
+for (const suffix of ['02', '07', '08', '09', '10']) {
+  test(
+    'the private trial fills only its opened case and leaves verification and sending to the tester · ' +
+      suffix,
+    async ({ page, context, stack, request }) => {
+      const today = new Date().toISOString();
+      const next = 't071-' + today.slice(0, 10).replaceAll('-', '') + '-' + suffix;
+      const example = trialExample(next);
+      await control(request, { now: today });
+      await syntheticCaptcha(context);
+      const openings: string[] = [];
+      let submissions = 0;
+      context.on('request', (r) => {
+        if (r.method() === 'POST' && r.url() === stack.api + '/inquiries') submissions++;
+      });
+      // Stand in for the private operator page only. Contact and its API run on the local stack.
+      await page.route(stack.web + '/trial', (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body:
+            '<p id="progress"></p><section id="case" hidden><ul id="case-fields"></ul>' +
+            '<form method="post" action="/trial/open" target="_blank" rel="noopener"><input type="hidden" name="id"><button>Open Contact for this case</button></form></section>' +
+            '<script src="/trial/steps.js"></script>',
+        }),
+      );
+      await page.route(stack.web + '/trial/steps.js', (route) =>
+        route.fulfill({
+          contentType: 'text/javascript',
+          body: readFileSync('scripts/private-browser/tester-assets/trial/steps.js', 'utf8'),
+        }),
+      );
+      await page.route(stack.web + '/trial/status', (route) =>
+        route.fulfill({
+          json: {
+            active: true,
+            completed: Number(suffix) - 1,
+            example,
+            next,
+            runId: 'fixture',
+            webVersion: 'local',
+            apiOrigin: stack.web,
+          },
+        }),
+      );
+      await page.route(stack.web + '/trial/ready', (route) =>
+        route.fulfill({ json: { ready: true } }),
+      );
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'serviceWorker', {
+          value: {
+            register: async (path: string) => ({
+              active: { state: 'activated', scriptURL: location.origin + path, postMessage() {} },
+            }),
+          },
+        });
+      });
+      // WebKit cannot fulfill intercepted 303s. Use a real redirect in every browser.
+      await using redirect = createServer((_req, res) => {
+        res.writeHead(303, { Location: stack.web + '/contact?trial=fixture' }).end();
+      }).listen(0, '127.0.0.1');
+      await once(redirect, 'listening');
+      const address = redirect.address();
+      if (!address || typeof address === 'string') throw Error('Missing test redirect address');
+      await context.route(stack.web + '/trial/open', async (route) => {
+        const req = route.request();
+        openings.push([req.method(), req.headers().origin, req.postData()].join(' '));
+        await route.continue({ url: 'http://127.0.0.1:' + address.port + '/trial/open' });
+      });
+      await page.goto('/trial');
+      const [contact] = await Promise.all([
+        context.waitForEvent('page'),
+        page.getByRole('button', { name: 'Open Contact for this case' }).click(),
+      ]);
+      await expect(contact.getByLabel('First name', { exact: true })).toBeEnabled();
+      expect(openings).toEqual(['POST ' + stack.web + ' id=' + next]);
+      await expect(contact.getByLabel('First name', { exact: true })).toHaveValue(next);
+      await expect(page.locator('#case-fields li')).toHaveText(example.lines);
+      if (suffix === '02') {
+        await expect(contact.getByLabel('Last name', { exact: true })).toHaveValue('Example');
+        await expect(contact.getByLabel('Email address', { exact: true })).toHaveValue(
+          'trial@example.invalid',
+        );
+        await expect(contact.getByLabel('Preferred contact method')).toHaveValue('email');
+        await expect(
+          contact.getByLabel('Session type', { exact: true }).locator('option:checked'),
+        ).toHaveText('Family');
+        await expect(contact.getByLabel('Message', { exact: true })).toHaveValue(
+          'A synthetic family inquiry.',
+        );
+        await expect(contact.getByLabel('Phone', { exact: false }).first()).toHaveValue('');
+      }
+      await expect(contact.getByRole('button', { name: 'Send inquiry' })).toBeDisabled();
+      expect(await contact.evaluate(() => window.opener === null)).toBe(true);
+      expect(submissions).toBe(0);
+      expect(await sentCount(request)).toBe(0);
+      if (suffix === '02') return;
+      const [session, method, count, children, phone] = (
+        {
+          '07': ['Family', 'call', 16, false, true],
+          '08': ['Maternity', 'text', 18, true, true],
+          '09': ['Newborn', 'email', 15, false, false],
+          '10': ['Newborn', 'call', 18, true, true],
+        } as const
+      )[suffix as '07' | '08' | '09' | '10'];
+      expect(example.lines.length).toBe(count);
+      expect(example.session).toBe(session);
+      await expect(contact.locator('#contactMethod')).toHaveValue(method);
+      await expect(contact.locator('#phone')).toHaveValue(phone ? '860-555-01' + suffix : '');
+      await expect(contact.locator('#dueDate')).toHaveCount(session === 'Family' ? 0 : 1);
+      await expect(contact.locator('#childrenDetails')).toHaveCount(
+        children || session === 'Family' ? 1 : 0,
+      );
+      const participating = contact.getByLabel('Children are participating');
+      if (session === 'Family') await expect(participating).toHaveCount(0);
+      else await expect(participating).toBeChecked({ checked: children });
+      for (const [key, value] of Object.entries(example.fields)) {
+        if (key !== 'childrenParticipating')
+          await expect(contact.locator('#' + key)).toHaveValue(String(value));
+      }
+      // The synthetic challenge and the mailbox exist only in the isolated test stack.
+      await contact.getByRole('button', { name: 'Complete test verification' }).click();
+      const [post] = await Promise.all([
+        contact.waitForRequest(
+          (r) => r.method() === 'POST' && r.url() === stack.api + '/inquiries',
+        ),
+        contact.getByRole('button', { name: 'Send inquiry' }).click(),
+      ]);
+      expect(matchesTrialForm(next, post.postDataJSON())).toBe(true);
+      await expect(contact.getByRole('status')).toContainText('accepted for delivery');
+      expect(submissions).toBe(1);
+      const mailbox = await request.get(stack.api + '/__test/messages', {
+        headers: { 'X-Synthetic-Test': 'local-only' },
+      });
+      const { messages } = (await mailbox.json()) as { messages: string[] };
+      expect(messages).toHaveLength(1);
+      const raw = Buffer.from(JSON.parse(messages[0]!).raw, 'base64url').toString('utf8');
+      const text = Buffer.from(raw.split('\r\n\r\n')[1]!, 'base64')
+        .toString('utf8')
+        .trimEnd()
+        .replaceAll('\r\n', '\n');
+      expect(text).toBe(example.lines.join('\n'));
+      expect(text).not.toMatch(/turnstile|sessionTypeId|captcha/i);
+      const hash = (s: string) => createHash('sha256').update(s).digest('hex');
+      const check = await compareOriginal(
+        'Received: from test by atlas.test.yahoo.com with HTTPS; Tue, 15 Dec 2026 17:33:32 +0000\r\n' +
+          raw,
+        {
+          sender: hash(JSON.stringify(['owner@example.invalid', 'owner@example.invalid'])),
+          destination: hash('inquiries@example.invalid'),
+        },
+      );
+      expect(check).toMatchObject({
+        caseId: next,
+        senderMatches: true,
+        mailboxMatches: true,
+        replyMatches: true,
+        subjectMatches: true,
+        bodyMatches: true,
+      });
     },
-    async submit(r: Request) {
-      const response = await fetch(r);
-      submits.push(response.headers.get('X-Request-Id') ?? '');
-      return response;
+  );
+}
+for (const extended of [false, true]) {
+  test(
+    'the private target browser relays one candidate form POST and binds the observed response · ' +
+      (extended ? 'full' : 'basic'),
+    async ({ page, stack, request }) => {
+      const now = new Date().toISOString();
+      const caseId = extended
+        ? 't071-' + now.slice(0, 10).replaceAll('-', '') + '-08'
+        : 'trial-browser-01';
+      if (extended) await control(request, { now });
+      const versions: string[] = [];
+      const submits: string[] = [];
+      const target = {
+        web: stack.web,
+        api: stack.api,
+        webVersion: 'controlled-web',
+        readApi: (r: Request) => fetch(r),
+        async readWeb(r: Request) {
+          const response = await fetch(r);
+          if (new URL(r.url).pathname !== '/contact') return response;
+          versions.push(target.webVersion);
+          const headers = new Headers(response.headers);
+          headers.set('X-Trial-Web-Version', target.webVersion);
+          return new Response(response.body, { status: response.status, headers });
+        },
+        async submit(r: Request) {
+          const response = await fetch(r);
+          submits.push(response.headers.get('X-Request-Id') ?? '');
+          return response;
+        },
+      };
+      const [observed] = await Promise.all([
+        submitTrialContact(page, target, 'controlled-candidate', caseId),
+        page.getByRole('button', { name: 'Complete test verification' }).click(),
+      ]);
+      expect(versions).toEqual(['controlled-web']);
+      expect(submits).toEqual([observed.requestId]);
+      expect(observed).toMatchObject({
+        source: 'contact-form',
+        caseId,
+        candidateId: 'controlled-candidate',
+      });
+      expect(await sentCount(request)).toBe(1);
     },
-  };
-  const [observed] = await Promise.all([
-    submitTrialContact(page, target, 'controlled-candidate', 'trial-browser-01'),
-    page.getByRole('button', { name: 'Complete test verification' }).click(),
-  ]);
-  expect(versions).toEqual(['controlled-web']);
-  expect(submits).toEqual([observed.requestId]);
-  expect(observed).toMatchObject({
-    source: 'contact-form',
-    caseId: 'trial-browser-01',
-    candidateId: 'controlled-candidate',
-  });
-  expect(await sentCount(request)).toBe(1);
-});
+  );
+}
 async function fill(page: Page) {
   await syntheticCaptcha(page);
   await page.goto('/contact');

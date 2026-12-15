@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+export class TrialReadApprovalRequired extends Error {}
+
 export type TrialKey = {
   target: string;
   trial: 'T071' | 'T073';
@@ -59,7 +61,7 @@ export type TrialPort = {
     c: TrialCase,
     startedAt: string,
     fence: { hold: string; sender: string; destination: string | null },
-  ): Promise<Dispatch>;
+  ): Promise<Dispatch | null>;
   reconcile(key: TrialKey, c: TrialCase): Promise<Dispatch | null>;
 };
 type RunCase = { startedAt: string; dispatch?: Dispatch; receipt?: Receipt };
@@ -344,11 +346,12 @@ export class TrialRunner {
     try {
       const state = await this.env.port.inspect(p);
       return held(p, state, c) && state.on === (p.trial === 'T073');
-    } catch {
+    } catch (error) {
+      if (error instanceof TrialReadApprovalRequired) throw error;
       return false;
     }
   }
-  async dispatch(p: TrialPlan, caseId: string) {
+  private async activeCase(p: TrialPlan, caseId: string) {
     const original = p.cases.find((c) => c.id === caseId);
     const { claim } = await this.owner(p);
     if (!original || claim.phase !== 'active') throw Error('Case not open for dispatch');
@@ -356,6 +359,41 @@ export class TrialRunner {
       await this.close(p, true);
       throw Error('Delivery configuration changed');
     }
+    return { original, claim };
+  }
+  async prepareContact(p: TrialPlan, caseId: string) {
+    if (p.trial !== 'T071') throw Error('Inquiries only');
+    await this.activeCase(p, caseId);
+    const now = this.env.now();
+    await this.change(p, (c) => {
+      const index = p.cases.findIndex((item) => !c.cases[item.id]?.dispatch);
+      if (c.phase !== 'active' || c.failed || p.cases[index]?.id !== caseId)
+        throw Error('Different next case');
+      if (index > 0 && index % 5 === 0) {
+        const previous = c.cases[p.cases[index - 1]!.id]!.dispatch!;
+        if (now.getTime() < Date.parse(previous.startedAt) + 601000)
+          throw Error('Wait for the next batch');
+      }
+      c.cases[caseId] ??= { startedAt: now.toISOString() };
+    });
+  }
+  async submitPreparedContact(p: TrialPlan, caseId: string) {
+    if (p.trial !== 'T071') throw Error('Inquiries only');
+    const { original, claim } = await this.activeCase(p, caseId);
+    const row = claim.cases[caseId];
+    if (!row || row.dispatch || claim.failed) throw Error('Case is not ready');
+    await this.forward(p, original, row.startedAt, claim);
+  }
+  async confirmContact(p: TrialPlan, caseId: string) {
+    if (p.trial !== 'T071') throw Error('Inquiries only');
+    const { original, claim } = await this.activeCase(p, caseId);
+    if (!claim.cases[caseId]) throw Error('Case is not ready');
+    const observation = await this.env.port.reconcile(p, original);
+    if (observation?.source !== 'contact-form') throw Error('Browser observation missing');
+    await this.recordDispatch(p, caseId, observation);
+  }
+  async dispatch(p: TrialPlan, caseId: string) {
+    const { original, claim } = await this.activeCase(p, caseId);
     const startedAt = this.env.now().toISOString();
     const admitted = await this.change(p, (c) => {
       if (c.phase !== 'active' || c.failed) throw Error('Dispatch sealed');
@@ -364,12 +402,15 @@ export class TrialRunner {
       return true;
     });
     if (!admitted) return;
+    await this.forward(p, original, startedAt, claim);
+  }
+  private async forward(p: TrialPlan, original: TrialCase, startedAt: string, claim: Claim) {
     const observation = await this.env.port.dispatch(p, original, startedAt, {
       hold: claim.hold!,
       sender: claim.sender!,
       destination: claim.destination,
     });
-    await this.recordDispatch(p, caseId, observation);
+    if (observation) await this.recordDispatch(p, original.id, observation);
   }
   private async recordDispatch(p: TrialPlan, id: string, observation: Dispatch) {
     await this.change(p, (c) => {

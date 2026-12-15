@@ -1,8 +1,51 @@
 import { expect, test, vi, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { SettingsEditor } from '../app/routes/admin/settings';
-afterEach(() => vi.unstubAllGlobals());
+import { MemoryRouter } from 'react-router';
+import Settings, { SettingsEditor } from '../app/routes/admin/settings';
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+test.each([
+  ['true', '/admin/settings', 'registered-run'],
+  ['true', '/admin/settings?trialRun=explicit-run', 'explicit-run'],
+  ['false', '/admin/settings', null],
+  ['false', '/admin/settings?trialRun=explicit-run', null],
+])(
+  'trial approval flag %s at %s reads only the selected run and never grants on load',
+  async (flag, path, expected) => {
+    vi.stubEnv('VITE_TRIAL_OWNER_APPROVAL', flag);
+    vi.stubEnv('VITE_TRIAL_OWNER_RUN_ID', 'registered-run');
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+      requests.push((init.method ?? 'GET') + ' ' + new URL(input).pathname);
+      return Response.json(
+        input.endsWith('/admin/config')
+          ? {
+              shootLocations: [],
+              referralSources: [],
+              inquiryRecipient: '',
+              senderAddress: '',
+              publicContactEmail: '',
+            }
+          : { runId: expected, candidateId: 'demo', probeClient: 'test', apiVersion: 'fixture' },
+      );
+    });
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <Settings />
+      </MemoryRouter>,
+    );
+    await screen.findByRole('button', { name: 'Save settings' });
+    if (expected) await screen.findByRole('button', { name: 'Approve read-only access' });
+    else expect(screen.queryByRole('button', { name: 'Approve read-only access' })).toBeNull();
+    expect(requests.filter((r) => r.includes('/trial-read/'))).toEqual(
+      expected ? ['GET /admin/trial-read/' + expected] : [],
+    );
+  },
+);
 test('settings label the public recovery address explicitly, reject empty options and preserve failed-save edits', async () => {
   const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
     init?.method === 'PUT'

@@ -10,6 +10,7 @@ type Bindings = {
   TRIAL_TOKEN: string;
   OPERATOR_IDS: string;
   TRIAL_TARGET: string;
+  TRIAL_TESTER_RUN_ID?: string;
 } & Partial<DeploymentBindings>;
 const reply = (status: number, outcome: string) =>
   Response.json({ outcome }, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -103,6 +104,22 @@ export default {
         port: withTrialConfiguration(store, env.TRIAL_CONTROL),
         now: () => new Date(),
       });
+      if (
+        input.operation === 'start' &&
+        input.trial === 'T071' &&
+        input.runId === env.TRIAL_TESTER_RUN_ID
+      ) {
+        if (
+          input.step !== 'open' ||
+          plan.target !== key.target ||
+          plan.trial !== key.trial ||
+          plan.runId !== key.runId ||
+          plan.candidateId !== key.candidateId
+        )
+          return reply(409, 'unregistered');
+        const outcome = await runner.start(plan);
+        return Response.json({ outcome, count: 0 }, { headers: { 'Cache-Control': 'no-store' } });
+      }
       if (input.operation === 'start' && input.step) {
         if (
           plan.target !== key.target ||

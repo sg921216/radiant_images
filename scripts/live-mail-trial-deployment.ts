@@ -52,8 +52,19 @@ export async function deployTrialVersion(
     'Content-Type': 'application/json',
   };
   async function active() {
-    const response = await call(url, { headers, redirect: 'error' });
-    if (!response.ok) throw Error('Unable to verify active deployment');
+    const response = await call(url, { headers, redirect: 'manual' }).catch(() => null);
+    if (!response?.ok) {
+      const failure = await response?.json<{ errors?: { code?: number }[] }>().catch(() => null);
+      const code = failure?.errors?.[0]?.code;
+      await env.RECOVERY.put(
+        prefix + '/last-read-failure.json',
+        JSON.stringify({
+          httpStatus: response?.status ?? null,
+          providerCode: Number.isSafeInteger(code) ? code : null,
+        }),
+      );
+      throw Error('Unable to verify active deployment');
+    }
     const { success, result } = await response.json<{
       success: boolean;
       result: { deployments: Deployment[] };
@@ -119,7 +130,7 @@ export async function deployTrialVersion(
     const response = await call(url, {
       method: 'POST',
       headers,
-      redirect: 'error',
+      redirect: 'manual',
       body: JSON.stringify({
         strategy: 'percentage',
         versions: [{ version_id: change.version, percentage: 100 }],

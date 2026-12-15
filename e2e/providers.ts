@@ -1,4 +1,4 @@
-import type { Page, APIRequestContext } from '@playwright/test';
+import type { Page, BrowserContext, APIRequestContext } from '@playwright/test';
 export function apiOrigin() {
   const origin = process.env.VITE_API_ORIGIN;
   if (!origin) throw new Error('Missing application worker API origin.');
@@ -22,7 +22,7 @@ export async function publishDiscovery(
     throw new Error('Discovery fixture failed during ' + action + ' (' + response.status() + ').');
   }
 }
-export async function syntheticCaptcha(page: Page, readinessDelay = 0) {
+export async function syntheticCaptcha(page: Page | BrowserContext, readinessDelay = 0) {
   await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js*', (route) =>
     (async () => {
       if (readinessDelay) await new Promise((resolve) => setTimeout(resolve, readinessDelay));

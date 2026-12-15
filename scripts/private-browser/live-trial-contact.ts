@@ -1,6 +1,7 @@
 import type { Page as WorkerPage, Route as WorkerRoute } from '@cloudflare/playwright';
 import type { Page, Route } from '@playwright/test';
 import { observeTrialContact } from './trial-contact';
+import { matchesTrialForm, trialExample } from './inquiry-cases';
 
 type BrowserTarget = {
   web: string;
@@ -8,7 +9,7 @@ type BrowserTarget = {
   webVersion: string;
   readWeb: (request: Request) => Promise<Response>;
   readApi: (request: Request) => Promise<Response>;
-  submit: (request: Request) => Promise<Response>;
+  submit: (request: Request, browserStartedAt?: string) => Promise<Response>;
 };
 
 export async function submitTrialContact(
@@ -31,7 +32,7 @@ export async function submitTrialContact(
       send &&
       (page.url() !== target.web + '/contact' ||
         browserRequest.frame() !== page.mainFrame() ||
-        browserRequest.postDataJSON()?.firstName !== caseId)
+        !matchesTrialForm(caseId, browserRequest.postDataJSON() ?? {}))
     )
       return route.abort();
     const request = new Request(url, {
@@ -65,11 +66,23 @@ export async function submitTrialContact(
     (await document.headerValue('X-Trial-Web-Version')) !== target.webVersion
   )
     throw Error('Contact was served by a different candidate');
+  const { fields, session } = trialExample(caseId);
   await page.getByLabel('First name', { exact: true }).fill(caseId);
-  await page.getByLabel('Last name', { exact: true }).fill('Example');
-  await page.getByLabel('Email address', { exact: true }).fill('trial@example.invalid');
-  await page.getByLabel('Session type', { exact: true }).selectOption({ label: 'Family' });
-  await page.getByLabel('Message', { exact: true }).fill('A synthetic family inquiry.');
+  await page.getByLabel('Last name', { exact: true }).fill(String(fields.lastName));
+  await page.getByLabel('Email address', { exact: true }).fill(String(fields.email));
+  const category = page.getByLabel('Session type', { exact: true });
+  await category.selectOption({ label: session });
+  if (fields.childrenParticipating) await page.getByLabel('Children are participating').check();
+  for (const [key, value] of Object.entries(fields)) {
+    if (['firstName', 'lastName', 'email', 'sessionTypeId', 'childrenParticipating'].includes(key))
+      continue;
+    const field = page.locator('form[aria-label="Photography inquiry"] [name="' + key + '"]');
+    if (['contactMethod', 'shootLocation', 'referralSource'].includes(key))
+      await field.selectOption(String(value));
+    else await field.fill(String(value));
+  }
+  if ((await category.inputValue()) !== fields.sessionTypeId)
+    throw Error('Unexpected session selection');
   return await observeTrialContact(page, target, caseId, candidate, () =>
     page.getByRole('button', { name: 'Send inquiry' }).click(),
   );

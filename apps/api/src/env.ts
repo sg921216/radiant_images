@@ -1,5 +1,6 @@
 export interface Env extends ApiBindings {
   TRIAL_TARGET?: string;
+  TRIAL_PROBE_CLIENT?: string;
   TRIAL_LIVE_SENDING?: string;
   TRIAL_VERSION?: WorkerVersionMetadata;
   trialDispatchId?: string;

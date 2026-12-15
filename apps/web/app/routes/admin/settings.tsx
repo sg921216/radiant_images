@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { siteConfigSchema, type SiteConfig } from '@radiant/shared';
 import { APIError, apiRequest } from '../../lib/api';
 import { AdminLayout } from '../../components/AdminLayout';
+import { TrialReadApproval } from '../../components/TrialReadApproval';
+import { useSearchParams } from 'react-router';
 type Draft = Omit<SiteConfig, 'shootLocations' | 'referralSources'> & {
   shootLocations: string;
   referralSources: string;
@@ -116,8 +118,13 @@ export function SettingsEditor() {
   );
 }
 export default function Settings() {
+  const [params] = useSearchParams();
+  const runId = params.get('trialRun') ?? import.meta.env.VITE_TRIAL_OWNER_RUN_ID;
   return (
     <AdminLayout>
+      {import.meta.env.VITE_TRIAL_OWNER_APPROVAL === 'true' && runId && (
+        <TrialReadApproval key={runId} runId={runId} />
+      )}
       <SettingsEditor />
     </AdminLayout>
   );

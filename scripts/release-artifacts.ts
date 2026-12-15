@@ -3,6 +3,7 @@ import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { hasInquiryReceipts } from './live-mail-trial';
+import { preflightDescriptions } from './release-descriptions';
 
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 
@@ -99,6 +100,7 @@ export function qualifiedArchive(values: Record<string, string | undefined>) {
     destination !== t071.destinationProfileId
   )
     throw Error('Missing matching inquiry trial and delivery settings.');
+  preflightDescriptions(archive, manifests.assets.files, values);
   return archive;
 }
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { createMailbox } from '../private-browser/rehearsal-state';
-import { TrialRunner } from '../live-mail-trial';
+import { TrialReadApprovalRequired, TrialRunner } from '../live-mail-trial';
 import { runTrialOperation } from '../live-mail-trial-operation';
 import type {
   TrialKey,
@@ -275,6 +275,71 @@ for (const key of [codes, inquiry]) {
     expect(f.state.on).toBe(successor.trial === 'T073');
   });
 }
+test('T071 can resume at seven after owner renewal while the original six dispatches remain active', async () => {
+  const f = fixture(),
+    p = plan(inquiry);
+  await f.open(p);
+  await cohort(f, p, 4);
+  await submit(f, p, 4);
+  await submit(f, p, 5);
+  const before = structuredClone(f.objects);
+  const paused = new TrialRunner({
+    ...f.env,
+    port: {
+      ...f.env.port,
+      async inspect() {
+        throw new TrialReadApprovalRequired('Expired read approval');
+      },
+    },
+  });
+  await expect(paused.prepareContact(p, p.cases[6]!.id)).rejects.toThrow(TrialReadApprovalRequired);
+  await expect(paused.recover(p)).rejects.toThrow(TrialReadApprovalRequired);
+  expect(f.objects).toEqual(before);
+  expect(f.counts().sends).toBe(6);
+  const renewed = runner(f);
+  expect(await renewed.recover(p)).toBe('active');
+  await receipt(f, p, 4);
+  await receipt(f, p, 5);
+  for (let i = 6; i < 10; i++) {
+    const id = p.cases[i]!.id;
+    await renewed.prepareContact(p, id);
+    await renewed.submitPreparedContact(p, id);
+    await receipt(f, p, i);
+  }
+  expect(f.counts().sends).toBe(10);
+  expect(await renewed.finish(p)).toBe('passed');
+});
+
+test('T071 closing after six submissions cannot admit seven or add the two outstanding receipts', async () => {
+  const f = fixture(),
+    p = plan(inquiry);
+  await f.open(p);
+  await cohort(f, p, 4);
+  await submit(f, p, 4);
+  await submit(f, p, 5);
+  f.controls.offBlocked(true);
+  const unavailable = new TrialRunner({
+    ...f.env,
+    port: {
+      ...f.env.port,
+      async inspect() {
+        throw Error('Candidate cannot be verified');
+      },
+    },
+  });
+  await expect(unavailable.prepareContact(p, p.cases[6]!.id)).rejects.toThrow(
+    'Off cleanup unavailable',
+  );
+  await expect(runner(f).prepareContact(p, p.cases[6]!.id)).rejects.toThrow('not open');
+  for (const i of [4, 5]) await expect(receipt(f, p, i)).rejects.toThrow('sealed');
+  f.controls.offBlocked(false);
+  expect(await runner(f).recover(p)).toBe('failed');
+  expect(await f.open(p)).toBe('failed');
+  await expect(f.open(plan({ ...inquiry, runId: 'four-only' }, 4))).rejects.toThrow('roster');
+  expect(f.counts().sends).toBe(6);
+  expect(f.exports()).toBe(0);
+});
+
 test('a matching restart reconciles a lost dispatch reply without sending twice', async () => {
   const f = fixture(),
     p = plan(codes);

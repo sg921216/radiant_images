@@ -24,6 +24,7 @@
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "gmail:consent": "tsx scripts/gmail-consent.ts",
     "operations:local": "tsx scripts/operations-local.ts",
+    "trial:review": "tsx scripts/trial-receipt-review.ts",
     "security:secrets": "tsx scripts/check-privacy.ts",
     "security:artifacts": "tsx scripts/check-privacy.ts --artifacts",
     "security:dependencies": "pnpm audit --prod --audit-level=moderate && node scripts/audit-dependencies.ts"
@@ -44,6 +45,8 @@
     "eslint": "10.15.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "fflate": "0.8.3",
+    "parse5": "8.1.1",
+    "postal-mime": "4.2.1",
     "prettier": "3.10.1",
     "sharp": "0.35.5",
     "tsx": "4.23.15",

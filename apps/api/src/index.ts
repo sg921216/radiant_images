@@ -14,6 +14,8 @@ import { clientRoutes } from './routes/admin/clients';
 import { clientSessionRoutes } from './routes/clientSession';
 import { SessionLimit } from './services/clientSession';
 import { sessionShareRoutes } from './routes/admin/sessionShare';
+import { inquirySharingMode, trialReadRoutes } from './routes/admin/trialRead';
+import type { TrialKey } from '../../../scripts/live-mail-trial';
 import { checklistRoutes } from './routes/admin/checklist';
 import { templateRoutes } from './routes/admin/templates';
 import { questionMasterRoutes } from './routes/admin/questionnaire';
@@ -248,6 +250,7 @@ export function createApp(
     );
   });
   app.use('/admin/*', requireOwner(runtime, true));
+  app.route('/admin/trial-read', trialReadRoutes(runtime));
   app.use('/admin/*', async (c, next) => {
     if (
       c.env.TRIAL_TARGET !== 'live-mail-trial' ||
@@ -326,6 +329,9 @@ async function serve(request: Request, env: Env, ctx: ExecutionContext) {
 
 // Only an explicit private service binding can call these methods.
 export class TrialApi extends WorkerEntrypoint<Env> {
+  inquirySharingMode(key: TrialKey, probeClient: string) {
+    return inquirySharingMode(this.env, key, probeClient, productionRuntime.now());
+  }
   async version() {
     if (this.env.TRIAL_TARGET !== 'live-mail-trial' || !this.env.TRIAL_VERSION?.id)
       throw Error('Unavailable trial API');

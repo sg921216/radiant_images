@@ -20,6 +20,8 @@ test-results/
 *.db-shm
 *.db-wal
 playwright/.auth/
+# Local trial message originals contain private delivery data
+/simulated-inbox/
 
 # Spec Kit Python tooling
 __pycache__/

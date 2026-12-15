@@ -100,14 +100,19 @@ test('rejects missing end markers, extra entropy bytes and incomplete progressiv
   }
 });
 
-test('accepts a 40-megapixel progressive source without allocating decoded pixel buffers', async () => {
-  const bytes = await sharp({
-    create: { width: 8000, height: 5000, channels: 3, background: '#765432' },
-  })
-    .jpeg({ progressive: true, chromaSubsampling: '4:4:4' })
-    .toBuffer();
-  expect(() => assertJpegComplete(bytes)).not.toThrow();
-});
+test(
+  'accepts a 40-megapixel progressive source without allocating decoded pixel buffers',
+  // Generating the full-size progressive fixture can exceed five seconds under parallel CI load.
+  { timeout: 20000 },
+  async () => {
+    const bytes = await sharp({
+      create: { width: 8000, height: 5000, channels: 3, background: '#765432' },
+    })
+      .jpeg({ progressive: true, chromaSubsampling: '4:4:4' })
+      .toBuffer();
+    expect(() => assertJpegComplete(bytes)).not.toThrow();
+  },
+);
 
 test('scan truncation sweep agrees with strict decoding for baseline and progressive photos', async () => {
   const pixels = Buffer.from(

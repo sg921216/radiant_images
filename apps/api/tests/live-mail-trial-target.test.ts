@@ -12,9 +12,43 @@ import {
 import { trialStore } from '../../../scripts/live-mail-trial-store';
 import { TrialRunner, type TrialPlan } from '../../../scripts/live-mail-trial';
 import { deployTrialVersion } from '../../../scripts/live-mail-trial-deployment';
+import { testerCases } from '../../../scripts/live-mail-trial-tester';
+import trialOwner from '../../../scripts/private-browser/trial-owner';
+import { apiOrigin, webOrigin } from '../../../scripts/private-browser/gateway';
 import { sharingFixture, clientInput } from './helpers/session-sharing';
+import testerGateway, { testerRequest } from '../trialTester';
 
 afterEach(() => vi.restoreAllMocks());
+
+test('loopback renewal requires owner authentication and exposes only the registered approval', async () => {
+  const bindings = {
+    ...env,
+    API_ORIGIN: apiOrigin,
+    WEB_ORIGIN: webOrigin,
+    TRIAL_TARGET: 'live-mail-trial',
+    TRIAL_LIVE_SENDING: 'disabled',
+    TRIAL_RUN_ID: 'owner-renewal',
+  };
+  const request = (path: string, method: string) =>
+    new Request(apiOrigin + path, { method, headers: { Origin: webOrigin } });
+  const fetch = (path: string, method: string) =>
+    trialOwner.fetch(request(path, method), bindings, createExecutionContext());
+  const approval = '/admin/trial-read/owner-renewal';
+  for (const method of ['GET', 'POST']) expect((await fetch(approval, method)).status).toBe(401);
+  expect((await fetch('/auth/session', 'GET')).status).toBe(401);
+  expect((await fetch('/admin/config', 'PUT')).status).toBe(404);
+  expect((await fetch('/inquiries', 'POST')).status).toBe(404);
+  expect((await fetch('/admin/trial-read/different', 'POST')).status).toBe(404);
+  expect(
+    (
+      await trialOwner.fetch(
+        request(approval, 'GET'),
+        { ...bindings, TRIAL_LIVE_SENDING: 'enabled' },
+        createExecutionContext(),
+      )
+    ).status,
+  ).toBe(503);
+});
 
 async function targetFixture(trial: TrialPlan['trial']) {
   const f = await sharingFixture();
@@ -113,6 +147,7 @@ async function targetFixture(trial: TrialPlan['trial']) {
     plan,
     apiControl,
     base,
+    bindings,
     store,
     sends: () => sends,
     advance: () => {
@@ -120,6 +155,187 @@ async function targetFixture(trial: TrialPlan['trial']) {
     },
   };
 }
+
+test('the signed-in tester can load the Contact bootstrap with browser credentials', async () => {
+  const f = await targetFixture('T071');
+  const bindings = {
+    ...f.base,
+    TRIAL_RUN_ID: f.plan.runId,
+    TRIAL_CANDIDATE_ID: f.plan.candidateId,
+    TRIAL_TESTER_ID: f.plan.cases[0]!.tester,
+    ACCESS_ISSUER: 'https://test.cloudflareaccess.com',
+    ACCESS_AUDIENCE: 'fixture',
+    TESTER_EMAIL: 'tester@example.invalid',
+    ASSETS: f.base.WEB,
+  };
+  const request = new Request(bindings.API_ORIGIN + '/public/v1/bootstrap', {
+    headers: { Origin: bindings.WEB_ORIGIN },
+  });
+  expect((await testerGateway.fetch(request, bindings)).status).toBe(403);
+  const response = await testerRequest(request, bindings);
+  expect(response.status).toBe(200);
+  expect(response.headers.get('Access-Control-Allow-Origin')).toBe(bindings.WEB_ORIGIN);
+  expect(response.headers.get('Access-Control-Allow-Credentials')).toBe('true');
+  const body = await response.json<{ categories: { serviceKey: string }[] }>();
+  expect(body.categories.some((c) => c.serviceKey === 'family')).toBe(true);
+  expect(f.sends()).toBe(0);
+});
+
+test('the tester can prepare only the next registered Contact case and cannot submit an unprepared case', async () => {
+  const f = await targetFixture('T071');
+  const runner = f.runner();
+  const [first, second] = f.plan.cases;
+  await runner.start(f.plan);
+  await expect(runner.submitPreparedContact(f.plan, first!.id)).rejects.toThrow();
+  await expect(runner.prepareContact(f.plan, second!.id)).rejects.toThrow();
+  await runner.prepareContact(f.plan, first!.id);
+  await runner.prepareContact(f.plan, first!.id);
+  await expect(runner.prepareContact(f.plan, second!.id)).rejects.toThrow();
+  expect(f.sends()).toBe(0);
+});
+
+test('a native Contact response counts only after the matching browser acknowledgement and cannot send twice', async () => {
+  const f = await targetFixture('T071');
+  const c = f.plan.cases[0]!;
+  const bindings = {
+    ...f.base,
+    TRIAL_RUN_ID: f.plan.runId,
+    TRIAL_CANDIDATE_ID: f.plan.candidateId,
+    TRIAL_TESTER_ID: c.tester,
+  };
+  const current = () => testerCases(bindings);
+  await env.RECOVERY.put(trialPrefix + 'plans/' + f.plan.runId + '.json', JSON.stringify(f.plan));
+  await f.runner().start(f.plan);
+  await (await current()).prepare(c.id);
+  const driver = await current();
+  const ticket = await driver.pageTicket();
+  const startedAt = new Date().toISOString();
+  const request = () =>
+    new Request(f.base.API_ORIGIN + '/inquiries', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        firstName: c.id,
+        lastName: 'Example',
+        email: 'trial@example.invalid',
+        contactMethod: 'email',
+        sessionTypeId: clientInput.sessionTypeId,
+        turnstileToken: 'controlled',
+      }),
+    });
+  await expect(driver.submit(c.id, request(), '')).rejects.toThrow();
+  const response = await driver.submit(c.id, request(), ticket + ' ' + startedAt);
+  expect(response.status).toBe(202);
+  await expect(driver.submit(c.id, request(), ticket + ' ' + startedAt)).rejects.toThrow();
+  expect((await (await current()).status()).completed).toBe(0);
+  const observation = {
+    caseId: c.id,
+    requestId: response.headers.get('X-Request-Id')!,
+    webVersion: f.plan.artifacts.webVersion,
+    startedAt,
+  };
+  await expect(driver.observed({ ...observation, webVersion: 'different' })).rejects.toThrow();
+  await expect(
+    driver.observed({ ...observation, requestId: crypto.randomUUID() }),
+  ).rejects.toThrow();
+  await driver.observed(observation);
+  await (await current()).observed(observation);
+  expect((await (await current()).status()).completed).toBe(1);
+  expect(f.sends()).toBe(1);
+});
+
+test('owner approval grants only the registered T071 sharing read for one hour and ends on logout', async () => {
+  const f = await targetFixture('T071');
+  const { runId, candidateId } = f.plan;
+  const probe = f.base.TRIAL_PROBE_CLIENT;
+  Object.assign(f.bindings, { TRIAL_PROBE_CLIENT: probe });
+  const path = '/admin/trial-read/' + runId;
+  const headers = {
+    Authorization: 'Bearer ' + f.base.TRIAL_OWNER_TOKEN,
+    'Content-Type': 'application/json',
+  };
+  const approve = (body: unknown) =>
+    f.base.API.fetch(f.base.API_ORIGIN + path, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+    });
+  await env.RECOVERY.put(trialPrefix + 'plans/' + runId + '.json', JSON.stringify(f.plan));
+  const read = () => f.apiControl.inquirySharingMode(f.plan, probe);
+  expect((await f.base.API.fetch(f.base.API_ORIGIN + path)).status).toBe(401);
+  const prompt = await f.base.API.fetch(f.base.API_ORIGIN + path, { headers });
+  expect(prompt.status).toBe(200);
+  const scope = await prompt.json<{
+    runId: string;
+    candidateId: string;
+    probeClient: string;
+    apiVersion: string;
+  }>();
+  expect(scope).toEqual({ runId, candidateId, probeClient: probe, apiVersion: 'api-trial' });
+  const first = f.plan.cases[0]!;
+  const current = () =>
+    testerCases({
+      ...f.base,
+      TRIAL_OWNER_TOKEN: '',
+      TRIAL_RUN_ID: runId,
+      TRIAL_CANDIDATE_ID: candidateId,
+      TRIAL_TESTER_ID: first.tester,
+    });
+  await f.runner().start(f.plan);
+  const claim = () => f.store.read(trialPrefix + 'owner');
+  const initial = await claim();
+  await expect(read()).rejects.toThrow();
+  expect(await (await current()).status()).toMatchObject({ active: true, approvalRequired: true });
+  await expect((await current()).prepare(first.id)).rejects.toThrow('approval');
+  expect(await claim()).toEqual(initial);
+  expect((await approve({ ...scope, candidateId: 'different' })).status).toBe(409);
+  expect((await approve(scope)).status).toBe(200);
+  expect((await (await current()).status()).approvalRequired).toBe(false);
+  await (await current()).prepare(first.id);
+  const ticket = await (await current()).pageTicket();
+  expect(ticket).toBeTruthy();
+  expect(await read()).toEqual({ sharingEnabled: false });
+  const port = privateTrialPort({ ...f.base, TRIAL_OWNER_TOKEN: '' }, async () => {
+    throw Error('Unexpected Contact');
+  });
+  expect((await port.inspect(f.plan)).on).toBe(false);
+  await expect(
+    f.apiControl.inquirySharingMode({ ...f.plan, trial: 'T073' }, probe),
+  ).rejects.toThrow();
+  await expect(
+    f.apiControl.inquirySharingMode({ ...f.plan, candidateId: 'different' }, probe),
+  ).rejects.toThrow();
+  await expect(f.apiControl.inquirySharingMode(f.plan, 'different')).rejects.toThrow();
+  for (let n = 0; n < 6; n++) f.advance();
+  await expect(read()).rejects.toThrow();
+  const admitted = await claim();
+  const paused = await current();
+  expect(await paused.status()).toMatchObject({
+    active: true,
+    completed: 0,
+    approvalRequired: true,
+  });
+  expect(await paused.pageTicket()).toBeNull();
+  await expect(
+    paused.submit(
+      first.id,
+      new Request(f.base.API_ORIGIN + '/inquiries', { method: 'POST' }),
+      ticket + ' ' + new Date().toISOString(),
+    ),
+  ).rejects.toThrow('approval');
+  expect(await claim()).toEqual(admitted);
+  expect(await f.store.read(trialPrefix + 'runs/' + runId + '/dispatch/' + first.id)).toBeNull();
+  expect((await approve(scope)).status).toBe(200);
+  await (await current()).prepare(first.id);
+  expect(await (await current()).pageTicket()).toBeTruthy();
+  expect(
+    (await f.base.API.fetch(f.base.API_ORIGIN + '/auth/logout', { method: 'POST', headers }))
+      .status,
+  ).toBe(204);
+  await expect(read()).rejects.toThrow();
+  expect(await (await current()).status()).toMatchObject({ active: true, approvalRequired: true });
+  expect(f.sends()).toBe(0);
+});
 
 test('the private code target pins the real recipient, reconciles an accepted request after a lost reply, and hands off verified off', async () => {
   const f = await targetFixture('T073');
@@ -277,7 +493,9 @@ test.each(['sender', 'binding'])(
     );
     let active = previousVersion,
       writes = 0;
-    const provider: typeof fetch = async (_url, init) => {
+    const provider: typeof fetch = async (url, init) => {
+      const request = new Request(url, init);
+      expect(request.redirect).toBe('manual');
       if (init?.method === 'POST') {
         expect(JSON.parse(String(init.body)).versions).toEqual([
           { version_id: version, percentage: 100 },
@@ -300,6 +518,16 @@ test.each(['sender', 'binding'])(
     await expect(deployTrialVersion(config, id, version, provider)).rejects.toThrow('held');
     expect(writes).toBe(0);
     await gate.release('first');
+    const redirect: typeof fetch = async () => Response.redirect('https://example.invalid/');
+    await expect(deployTrialVersion(config, id, version, redirect)).rejects.toThrow(
+      'Unable to verify active deployment',
+    );
+    const change = trialPrefix + 'changes/' + id;
+    expect(await env.RECOVERY.head(change + '/submitted')).toBeNull();
+    expect(await (await env.RECOVERY.get(change + '/last-read-failure.json'))?.json()).toEqual({
+      httpStatus: 302,
+      providerCode: null,
+    });
     await expect(deployTrialVersion(config, id, version, provider)).rejects.toThrow('Lost reply');
     expect((await gate.hold('second')).ready).toBe(false);
     expect(await deployTrialVersion(config, id, version, provider)).toBe('deployed');
