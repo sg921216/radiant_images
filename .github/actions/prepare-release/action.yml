@@ -10,6 +10,9 @@ inputs:
   read-token:
     description: Read-only recovery storage credential
     required: true
+  routing-token:
+    description: Read-only zone, Worker route and script inventory credential
+    required: true
 runs:
   using: composite
   steps:
@@ -64,3 +67,9 @@ runs:
         fi
         pnpm exec tsx scripts/prepare-release.ts "check-$SERVICE"
         pnpm exec wrangler deploy --dry-run --config ".wrangler/check-$SERVICE.jsonc" --outfile ".wrangler/$SERVICE.multipart"
+    - shell: bash
+      name: Verify live production host bindings and aliases
+      env:
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account }}
+        CLOUDFLARE_API_TOKEN: ${{ inputs.routing-token }}
+      run: pnpm exec tsx scripts/release-ingress.ts verify

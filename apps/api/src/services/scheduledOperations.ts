@@ -3,6 +3,7 @@ import type { Env } from '../env';
 import { runScheduled, SettledScheduleFailure, type StepJournal } from '../scheduled';
 import { ulid } from 'ulid';
 import { verifyScheduledBackup } from './backup';
+import { releaseRecovery, verifiedCapture } from './releaseRecovery';
 import { retireSessionGeneration } from './sessionShare';
 import { productionRuntime } from './runtime';
 import { z } from 'zod';
@@ -98,6 +99,7 @@ async function verifyStep(env: Env, runId: string, step: (typeof steps)[number])
 export class ScheduledOperations extends DurableObject<Env> {
   private tail: Promise<void> = Promise.resolve();
   private pending = 0;
+  private recoveryBusy = false;
 
   protected utcNow() {
     return Date.now();
@@ -184,6 +186,7 @@ export class ScheduledOperations extends DurableObject<Env> {
     const refuse = (status: number) => ({ status, body: { error: 'release_control_refused' } });
     if (route === 'schedules/status') return { status: 200, body: this.snapshot(operator) };
     if (!operator) return refuse(403);
+    if (this.recoveryBusy) return refuse(409);
     const parsed = z
       .object({
         releaseId: id,
@@ -349,6 +352,45 @@ export class ScheduledOperations extends DurableObject<Env> {
       return { status: 200, body: { operationId, disposition } };
     }
     if (this.writes().length || this.runs().length) return refuse(409);
+    if (
+      route === 'recovery/capture/copy' ||
+      route === 'recovery/capture/verify' ||
+      route === 'recovery/rollback'
+    ) {
+      if (!owner || !deployed || !pauseId) return refuse(503);
+      const key = 'release/' + target + '/owner';
+      this.recoveryBusy = true;
+      try {
+        return await releaseRecovery(
+          this.env,
+          route,
+          body,
+          JSON.parse(owner.value),
+          paused,
+          deployed.apiVersion,
+          (value) => kv.put(key, { version: crypto.randomUUID(), value: JSON.stringify(value) }),
+        );
+      } finally {
+        this.recoveryBusy = false;
+      }
+    }
+    if (owner) {
+      const point = JSON.parse(owner.value).capture;
+      const protectedResume = route === 'schedules/resume' && current.intent.schema !== undefined;
+      if ((protectedResume || route === 'release/retire') && paused.captureState !== 'finished')
+        return refuse(409);
+      if (
+        (protectedResume || route === 'release/retire' || route === 'recovery/capture/finish') &&
+        !verifiedCapture(point, releaseId, paused.pauseId)
+      )
+        return refuse(409);
+      if (
+        route === 'schedules/resume' &&
+        point?.rollbackStage &&
+        point.rollbackStage !== 'finished'
+      )
+        return refuse(409);
+    }
     if (current.initialCutover && route === 'schedules/resume') {
       if (!current.legacyInquiry) return refuse(503);
       const { expiresAt } = current.legacyInquiry;
@@ -367,8 +409,6 @@ export class ScheduledOperations extends DurableObject<Env> {
         (signing.pending && !signing.retired.includes(signing.pending))
       )
         return refuse(503);
-      if (paused.captureState !== 'finished' || current.capture?.pauseId !== pauseId)
-        return refuse(409);
       if (route === 'release/retire') {
         if (current.phase !== 'capture' || !signing.retired.length) return refuse(409);
         if (signing.pending)
@@ -457,6 +497,7 @@ export class ScheduledOperations extends DurableObject<Env> {
   }
 
   writeRelease(key: string, previous: string | null, value: string) {
+    if (this.recoveryBusy) return false;
     return this.ctx.storage.transactionSync(() => {
       if ((this.readRelease(key)?.version ?? null) !== previous) return false;
       this.ctx.storage.kv.put(key, { version: crypto.randomUUID(), value });

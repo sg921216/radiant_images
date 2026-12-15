@@ -6,11 +6,13 @@ import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { createRequire } from 'node:module';
 import { prepareRelease } from '../prepare-release';
+import { withReleaseControl } from '../release-control';
 import { marketingPaths, documentAliases } from '../../e2e/marketing-routes';
 import {
   qualifiedArchive,
   qualifyCandidate,
   releaseManifests,
+  servingDescriptions,
   verifyDeployedDelivery,
 } from '../release-artifacts';
 import { readDescriptionSnapshot } from '../release-descriptions';
@@ -619,7 +621,30 @@ test(
       );
       expect.soft(staged.vars.RELEASE_START_CLOSED).toBe(qualification.RELEASE_ID);
       expect.soft(staged.d1_databases[0]).not.toHaveProperty('migrations_dir');
+      const runner = () =>
+        JSON.parse(readFileSync(join(directory, '.wrangler/release-control.jsonc'), 'utf8'));
+      expect(runner()).toEqual({
+        name: 'radiant-release-control',
+        compatibility_date: staged.compatibility_date,
+        workers_dev: false,
+        preview_urls: false,
+        observability: { enabled: false },
+        services: [
+          {
+            binding: 'CONTROL',
+            service: staged.name,
+            entrypoint: 'ReleaseOperations',
+            remote: true,
+          },
+        ],
+      });
       expect.soft(() => prepare('web', 'false', predecessorEnv)).not.toThrow();
+      const predecessorWeb = JSON.parse(
+        readFileSync(join(directory, '.wrangler/release-web.jsonc'), 'utf8'),
+      );
+      // The 001 Worker has only private fallback routes. Marketing documents
+      // must be served directly from its prerendered assets.
+      expect.soft(predecessorWeb.assets.run_worker_first).toEqual(['/admin', '/admin/*', '/q/*']);
       const installed = { ...starting, installation: 'qualified', api: pair.api };
       writeFileSync(targetPath, JSON.stringify(installed));
       expect.soft(() => prepare('web', 'false', predecessorEnv)).toThrow();
@@ -913,6 +938,59 @@ test(
       expect.soft(config.vars.RELEASE_TARGET).toBe('fixture-api');
       expect.soft(config.version_metadata).toEqual({ binding: 'RELEASE_VERSION' });
       expect.soft(config.vars).not.toHaveProperty('RELEASE_CREDENTIALS');
+      expect(runner().services[0].service).toBe(config.name);
+      const scope = {
+        service: config.name,
+        releaseId: qualification.RELEASE_ID,
+        credential: crypto.randomUUID(),
+        configPath: join(directory, '.wrangler/release-control.jsonc'),
+      };
+      const observed: string[] = [];
+      let disposed = 0;
+      const connect = async (path: string) => {
+        expect(path).toBe(scope.configPath);
+        return {
+          env: {
+            CONTROL: {
+              fetch: async (request: Request) => {
+                expect(request.headers.get('Authorization')).toBe('Bearer ' + scope.credential);
+                expect(request.redirect).toBe('manual');
+                observed.push(request.method + ' ' + request.url);
+                if (request.method === 'POST')
+                  expect(await request.json()).toEqual({ releaseId: scope.releaseId });
+                return Response.json({ state: 'paused' });
+              },
+            },
+          },
+          dispose: async () => {
+            disposed++;
+          },
+        };
+      };
+      await expect(
+        withReleaseControl({ ...scope, service: 'another-api' }, async () => {}, connect),
+      ).rejects.toThrow(/scope/);
+      await expect(
+        withReleaseControl({ ...scope, credential: '' }, async () => {}, connect),
+      ).rejects.toThrow(/scope/);
+      await expect(
+        withReleaseControl(
+          scope,
+          async (control) => {
+            await expect(control('schedules/pause', { releaseId: 'other' })).rejects.toThrow();
+            await expect(control('schedules/status?target=other')).rejects.toThrow();
+            await control('schedules/status');
+            await control('schedules/pause', { releaseId: scope.releaseId });
+            throw Error('runner interrupted');
+          },
+          connect,
+        ),
+      ).rejects.toThrow('runner interrupted');
+      expect(disposed).toBe(1);
+      expect(observed).toEqual([
+        'GET https://control.invalid/v1/schedules/status',
+        'POST https://control.invalid/v1/schedules/pause',
+      ]);
       expect.soft(config.triggers.crons).toEqual(['*/5 * * * *', '0 3 * * *']);
       expect(config.durable_objects.bindings).toContainEqual({
         name: 'SCHEDULED_OPERATIONS',
@@ -1016,7 +1094,7 @@ function privateRecovery() {
 test.each(['off', 'on'] as const)(
   'final %s delivery read follows Settings drain and survives a lost edge reply',
   (sharingMode) =>
-    withRelease(async ({ qualification, evidencePath, evidence, hash }) => {
+    withRelease(async ({ qualification, evidencePath, evidence, hash, closureRead }) => {
       writeFileSync(evidencePath, JSON.stringify(evidence));
       const { api, web, assets, senderProfileId, destinationProfileId } = evidence.t071;
       const releaseId = qualification.RELEASE_ID;
@@ -1065,6 +1143,13 @@ test.each(['off', 'on'] as const)(
           },
           permanent,
           plan,
+          servingDescriptions(
+            { ...qualification, API_WORKER_NAME: plan.target },
+            {
+              readClosure: async () => ({ ...closureRead, pauseId: 'pause' }),
+              first: async () => ({ description_overrides: '{}' }),
+            },
+          ),
         );
       const noop = async () => {};
       await owner().perform('deploy-api', noop);
@@ -1111,10 +1196,14 @@ test.each(['off', 'on'] as const)(
       verifyDeployedDelivery(settings, current);
       current.destinationProfileId = hash('saved after first read');
       const recovery = privateRecovery();
+      let mapped = false;
       const run = () =>
         openV1(owner(), settings, probe, {
           recovery: recovery.store,
           control,
+          verifyBlock: async () => {
+            if (!mapped) throw Error('Tester still serves the application hosts');
+          },
           observe: async () => {
             observations++;
             expect(read().opening.state).toBe('held');
@@ -1135,6 +1224,11 @@ test.each(['off', 'on'] as const)(
       evidence.t071.destinationProfileId = current.destinationProfileId;
       evidence.t071.runId = 'new-recipient';
       writeFileSync(evidencePath, JSON.stringify(evidence));
+      await expect(run()).rejects.toThrow(/tester still/i);
+      expect(opens).toBe(0);
+      expect(read().pending).toBeNull();
+      expect(recovery.rows.size).toBe(0);
+      mapped = true;
       if (sharingMode === 'on') {
         current.deliveryDigest = hash('other-api');
         await expect(run()).rejects.toThrow(/delivery settings/);
@@ -1251,6 +1345,17 @@ test.each([
         return true;
       },
     };
+    let savedFamily = '';
+    let activePause = 'initial';
+    const descriptions = {
+      readClosure: async () => ({
+        ...f.closureRead,
+        pauseId: activePause,
+        webBlocked: blocked,
+        apiBlocked: blocked,
+      }),
+      first: async () => ({ description_overrides: JSON.stringify({ family: savedFamily }) }),
+    };
     const owner = () =>
       new ReleaseOwner(
         {
@@ -1262,6 +1367,7 @@ test.each([
         },
         store,
         plan,
+        servingDescriptions({ ...qualification, API_WORKER_NAME: target }, descriptions),
       );
     const control = async (path: string, attempt: object) => {
       const state = JSON.parse(record.value);
@@ -1297,7 +1403,28 @@ test.each([
     await capture('initial');
     await owner().perform('deploy-api', noop);
     if (!activation) await owner().perform('deploy-web', noop);
-    await owner().perform('resume', noop, { pauseId: 'initial' });
+    async function resumeUnderClosure(pauseId: string) {
+      const resume = () => owner().perform('resume', noop, { pauseId });
+      activePause = pauseId;
+      const before = record.value;
+      savedFamily = f.home.normalize('NFD').toUpperCase();
+      await expect(resume()).rejects.toThrow(/home.*family/);
+      expect(record.value).toBe(before);
+      expect(blocked).toBe(true);
+      savedFamily = '';
+      activePause = 'another-closure';
+      await expect(resume()).rejects.toThrow(/description/i);
+      expect(record.value).toBe(before);
+      activePause = pauseId;
+      const asset = join(archive, 'assets/index.html');
+      const original = readFileSync(asset);
+      writeFileSync(asset, f.html(f.home + ' Different build.'));
+      await expect(resume()).rejects.toThrow(/archive/i);
+      expect(record.value).toBe(before);
+      writeFileSync(asset, original);
+      await resume();
+    }
+    await resumeUnderClosure('initial');
     let pair: ReleaseIntent['intended'] = candidate;
     let pauseId = 'initial';
     let senderProfileId = evidence.t071.senderProfileId,
@@ -1341,6 +1468,9 @@ test.each([
         recovery: recovery.store,
         control,
         observe,
+        verifyBlock: async () => {
+          expect(blocked).toBe(true);
+        },
         open: async () => {
           blocked = false;
         },
@@ -1373,7 +1503,7 @@ test.each([
       });
       pair = previous;
       if (!activation) writeFileSync(entry, priorBytes);
-      await owner().perform('resume', noop, { pauseId });
+      await resumeUnderClosure(pauseId);
       settings.SESSION_SHARING_ENABLED = String(pair.sharingMode === 'on');
       settings.RELEASE_API_VERSION = pair.apiVersion;
       await expect(open()).rejects.toThrow();

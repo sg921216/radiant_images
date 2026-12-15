@@ -724,144 +724,165 @@ test('001 archived feed isolates portraits and the bounded gallery expires on Ho
   }
 });
 
-test('001 open editors keep their drafts across migration and owners can reapply only notes', async ({
-  page,
-  stack,
-  context,
-  request,
-}) => {
-  test.setTimeout(120000);
-  const upgrade = await stack.servePreviousContact('original');
-  const pricing = await context.newPage(),
-    client = await context.newPage();
-  let id: string;
-  try {
-    for (const tab of [page, pricing, client]) await signInOwner(tab, request);
-    const headers = {
-      Authorization:
-        'Bearer ' + (await page.evaluate(() => sessionStorage.getItem('radiant.owner'))),
-    };
-    const created = await request.post(stack.api + '/admin/clients', {
-      headers,
-      data: {
-        firstName: 'Studio',
-        lastName: 'Fixture',
-        email: 'original@example.invalid',
-        shootType: 'family',
-        notes: 'Initial notes',
-      },
-    });
-    expect(created.status()).toBe(201);
-    id = (await created.json()).id;
-    await page.goto('/admin/content');
-    await page.getByLabel('Introduction', { exact: true }).fill('Earlier About draft');
-    await page.getByLabel('Answer', { exact: true }).first().fill('Earlier FAQ draft');
-    await pricing.goto('/admin/pricing');
-    await pricing.getByLabel('Maternity package 1 name').fill('Earlier collection');
-    await client.goto('/admin/clients/' + id);
-    await client.getByLabel('Client notes').fill('Earlier notes draft');
-  } finally {
-    await upgrade();
-  }
+for (const mode of ['original', 'bounded'] as const)
+  test(
+    '001 open editors keep their drafts across migration and owners can reapply only notes (' +
+      mode +
+      ')',
+    async ({ page, stack, context, request }) => {
+      test.setTimeout(120000);
+      const upgrade = await stack.servePreviousContact(mode);
+      const pricing = await context.newPage(),
+        client = await context.newPage();
+      let id: string;
+      try {
+        for (const tab of [page, pricing, client]) await signInOwner(tab, request);
+        const headers = {
+          Authorization:
+            'Bearer ' + (await page.evaluate(() => sessionStorage.getItem('radiant.owner'))),
+        };
+        const created = await request.post(stack.api + '/admin/clients', {
+          headers,
+          data: {
+            firstName: 'Studio',
+            lastName: 'Fixture',
+            email: 'original@example.invalid',
+            shootType: 'family',
+            notes: 'Initial notes',
+          },
+        });
+        expect(created.status()).toBe(201);
+        id = (await created.json()).id;
+        const feed = mode === 'bounded' ? '/public/001/bootstrap' : '/public/bootstrap';
+        for (const route of ['/admin/banners', '/admin/content']) {
+          const response = page.waitForResponse(
+            (r) => r.url().startsWith(stack.api + '/public/') && r.url().endsWith('/bootstrap'),
+          );
+          await page.goto(route);
+          expect((await response).url()).toBe(stack.api + feed);
+        }
+        await page.getByLabel('Introduction', { exact: true }).fill('Earlier About draft');
+        await page.getByLabel('Answer', { exact: true }).first().fill('Earlier FAQ draft');
+        await pricing.goto('/admin/pricing');
+        await pricing.getByLabel('Maternity package 1 name').fill('Earlier collection');
+        await client.goto('/admin/clients/' + id);
+        await client.getByLabel('Client notes').fill('Earlier notes draft');
+      } finally {
+        await upgrade();
+      }
 
-  const fresh = await context.newPage();
-  await signInOwner(fresh, request);
-  const headers = {
-    Authorization:
-      'Bearer ' + (await fresh.evaluate(() => sessionStorage.getItem('radiant.owner'))),
-  };
-  await fresh.goto('/admin/content');
-  await fresh.getByLabel('Introduction', { exact: true }).fill('Current studio introduction');
-  await fresh.getByRole('button', { name: 'Save page' }).click();
-  await expect(fresh.getByRole('status')).toContainText('Saved');
-  await fresh.getByLabel('Answer', { exact: true }).first().fill('Current studio answer');
-  await Promise.all([
-    fresh.waitForResponse(
-      (r) => r.url().endsWith('/admin/faq') && r.request().method() === 'PUT' && r.ok(),
-    ),
-    fresh.getByRole('button', { name: 'Save FAQ' }).click(),
-  ]);
-  await fresh.goto('/admin/pricing');
-  await fresh.getByLabel('Maternity package 1 name').fill('Current collection');
-  await fresh.getByRole('button', { name: 'Publish pricing' }).click();
-  await expect(fresh.getByRole('status')).toContainText('Pricing published');
-  const publication = async () => (await request.get(stack.api + '/public/v1/bootstrap')).json();
-  const before = await publication();
-  for (const expected of [
-    'Current studio introduction',
-    'Current studio answer',
-    'Current collection',
-  ])
-    expect(JSON.stringify(before).includes(expected)).toBe(true);
-  const save = async (tab: Page, name: string, status: number) => {
-    const response = tab.waitForResponse(
-      (r) => r.request().method() === 'PUT' && r.url().startsWith(stack.api + '/admin/'),
-      { timeout: 6000 },
-    );
-    await tab.getByRole('button', { name, exact: true }).click();
-    expect((await response).status()).toBe(status);
-    await expect(
-      tab.getByText(
-        status === 428
-          ? /keep this draft open.*new tab/i
-          : /changes were not saved.*keep this tab open.*new tab/i,
-      ),
-    ).toBeVisible();
-  };
-  await save(page, 'Save page', 428);
-  await save(page, 'Save FAQ', 428);
-  await save(pricing, 'Publish pricing', 428);
-  await expect(page.getByLabel('Introduction', { exact: true })).toHaveValue('Earlier About draft');
-  await expect(page.getByLabel('Answer', { exact: true }).first()).toHaveValue('Earlier FAQ draft');
-  await expect(pricing.getByLabel('Maternity package 1 name')).toHaveValue('Earlier collection');
-  expect(await publication()).toEqual(before);
+      const fresh = await context.newPage();
+      await signInOwner(fresh, request);
+      const headers = {
+        Authorization:
+          'Bearer ' + (await fresh.evaluate(() => sessionStorage.getItem('radiant.owner'))),
+      };
+      await fresh.goto('/admin/content');
+      await fresh.getByLabel('Introduction', { exact: true }).fill('Current studio introduction');
+      await fresh.getByRole('button', { name: 'Save page' }).click();
+      await expect(fresh.getByRole('status')).toContainText('Saved');
+      await fresh.getByLabel('Answer', { exact: true }).first().fill('Current studio answer');
+      await Promise.all([
+        fresh.waitForResponse(
+          (r) => r.url().endsWith('/admin/faq') && r.request().method() === 'PUT' && r.ok(),
+        ),
+        fresh.getByRole('button', { name: 'Save FAQ' }).click(),
+      ]);
+      await fresh.goto('/admin/pricing');
+      await fresh.getByLabel('Maternity package 1 name').fill('Current collection');
+      await fresh.getByRole('button', { name: 'Publish pricing' }).click();
+      await expect(fresh.getByRole('status')).toContainText('Pricing published');
+      const publication = async () =>
+        (await request.get(stack.api + '/public/v1/bootstrap')).json();
+      const before = await publication();
+      for (const expected of [
+        'Current studio introduction',
+        'Current studio answer',
+        'Current collection',
+      ])
+        expect(JSON.stringify(before).includes(expected)).toBe(true);
+      const save = async (tab: Page, name: string, status: number) => {
+        const response = tab.waitForResponse(
+          (r) => r.request().method() === 'PUT' && r.url().startsWith(stack.api + '/admin/'),
+          { timeout: 6000 },
+        );
+        await tab.getByRole('button', { name, exact: true }).click();
+        const reply = await response;
+        expect(reply.status()).toBe(status);
+        if (status === 400) {
+          const { error } = await reply.json();
+          expect(error.code).toBe('client_form_updated');
+          await expect(tab.getByText(error.message, { exact: true })).toBeVisible();
+        }
+        await expect(
+          tab.getByText(
+            status === 428
+              ? /keep this draft open.*new tab/i
+              : /changes were not saved.*keep this tab open.*new tab/i,
+          ),
+        ).toBeVisible();
+      };
+      await save(page, 'Save page', 428);
+      await save(page, 'Save FAQ', 428);
+      await save(pricing, 'Publish pricing', 428);
+      await expect(page.getByLabel('Introduction', { exact: true })).toHaveValue(
+        'Earlier About draft',
+      );
+      await expect(page.getByLabel('Answer', { exact: true }).first()).toHaveValue(
+        'Earlier FAQ draft',
+      );
+      await expect(pricing.getByLabel('Maternity package 1 name')).toHaveValue(
+        'Earlier collection',
+      );
+      expect(await publication()).toEqual(before);
 
-  const path = '/admin/clients/' + id;
-  await fresh.goto(path);
-  await fresh
-    .getByRole('textbox', { name: 'Client email', exact: true })
-    .fill('current@example.invalid');
-  await fresh.getByLabel('Session date (optional)').fill('2027-04-15');
-  await fresh.getByRole('button', { name: 'Save client' }).click();
-  await expect(fresh.getByText('Client saved.', { exact: true })).toBeVisible();
-  const url = stack.api + path + '/session-share';
-  const readShare = async () => (await request.get(url, { headers })).json();
-  const current = await readShare();
-  const sharing = await request.put(url, {
-    headers,
-    data: {
-      shared: true,
-      addressConfirmed: true,
-      confirmedAddress: current.verificationAddress,
-      reviewedOtherClientCount: current.otherClientCount,
-      expectedRevision: current.sharingRevision,
+      const path = '/admin/clients/' + id;
+      await fresh.goto(path);
+      await fresh
+        .getByRole('textbox', { name: 'Client email', exact: true })
+        .fill('current@example.invalid');
+      await fresh.getByLabel('Session date (optional)').fill('2027-04-15');
+      await fresh.getByRole('button', { name: 'Save client' }).click();
+      await expect(fresh.getByText('Client saved.', { exact: true })).toBeVisible();
+      const url = stack.api + path + '/session-share';
+      const readShare = async () => (await request.get(url, { headers })).json();
+      const current = await readShare();
+      const sharing = await request.put(url, {
+        headers,
+        data: {
+          shared: true,
+          addressConfirmed: true,
+          confirmedAddress: current.verificationAddress,
+          reviewedOtherClientCount: current.otherClientCount,
+          expectedRevision: current.sharingRevision,
+        },
+      });
+      expect(sharing.ok()).toBe(true);
+      const shared = await readShare();
+      expect(shared.linkState).toBe('shared');
+      await save(client, 'Save client', 400);
+      await expect(client.getByLabel('Client notes')).toHaveValue('Earlier notes draft');
+      const review = await context.newPage();
+      await signInOwner(review, request);
+      await review.goto(path);
+      await expect(review.getByLabel('Client notes')).toHaveValue('Initial notes');
+      await expect(review.getByRole('textbox', { name: 'Client email', exact: true })).toHaveValue(
+        'current@example.invalid',
+      );
+      await expect(review.getByLabel('Session date (optional)')).toHaveValue('2027-04-15');
+      await review
+        .getByLabel('Client notes')
+        .fill(await client.getByLabel('Client notes').inputValue());
+      await review.getByRole('button', { name: 'Save client' }).click();
+      await expect(review.getByText('Client saved.', { exact: true })).toBeVisible();
+      await review.reload();
+      await expect(review.getByLabel('Client notes')).toHaveValue('Earlier notes draft');
+      await expect(review.getByRole('textbox', { name: 'Client email', exact: true })).toHaveValue(
+        'current@example.invalid',
+      );
+      await expect(review.getByLabel('Session date (optional)')).toHaveValue('2027-04-15');
+      const after = await readShare();
+      expect(after.linkState).toBe('shared');
+      expect(Boolean(shared.shareUrl && shared.shareUrl === after.shareUrl)).toBe(true);
     },
-  });
-  expect(sharing.ok()).toBe(true);
-  const shared = await readShare();
-  expect(shared.linkState).toBe('shared');
-  await save(client, 'Save client', 400);
-  await expect(client.getByLabel('Client notes')).toHaveValue('Earlier notes draft');
-  const review = await context.newPage();
-  await signInOwner(review, request);
-  await review.goto(path);
-  await expect(review.getByLabel('Client notes')).toHaveValue('Initial notes');
-  await expect(review.getByRole('textbox', { name: 'Client email', exact: true })).toHaveValue(
-    'current@example.invalid',
   );
-  await expect(review.getByLabel('Session date (optional)')).toHaveValue('2027-04-15');
-  await review
-    .getByLabel('Client notes')
-    .fill(await client.getByLabel('Client notes').inputValue());
-  await review.getByRole('button', { name: 'Save client' }).click();
-  await expect(review.getByText('Client saved.', { exact: true })).toBeVisible();
-  await review.reload();
-  await expect(review.getByLabel('Client notes')).toHaveValue('Earlier notes draft');
-  await expect(review.getByRole('textbox', { name: 'Client email', exact: true })).toHaveValue(
-    'current@example.invalid',
-  );
-  await expect(review.getByLabel('Session date (optional)')).toHaveValue('2027-04-15');
-  const after = await readShare();
-  expect(after.linkState).toBe('shared');
-  expect(Boolean(shared.shareUrl && shared.shareUrl === after.shareUrl)).toBe(true);
-});

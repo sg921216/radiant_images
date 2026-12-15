@@ -121,7 +121,7 @@ Every row below is planned until its referenced tests or observations are record
 | T065c | Scheduled pause and resume | Passing control and refusal on the implemented workflow | Open |
 | T065d | Ordinary writes, capture hold and interrupted saves | Passing control and refusal on the implemented workflow | Open |
 | T065e | Interrupted scheduled runs | Passing control and refusal on the implemented workflow | Open |
-| T065f | Description preflight | Passing control and refusal on the implemented workflow | Open |
+| T065f | Description preflight | Local promotion and recovery checks on the serving archive. See the December 15 results below. | Passed locally |
 | T065g | Promoting with sharing off | Passing control and refusal on the implemented workflow | Open |
 | T065h | Activating sharing | Passing control and refusal on the implemented workflow | Open |
 | T065i | Signing-key retirement | Passing control and refusal on the implemented workflow | Open |
@@ -1039,7 +1039,7 @@ With both task lists checked in an isolated fixture, both sharing modes initiall
 
 The original archive check accepted a default and saved override with equivalent wording. Subsequent failing tests showed missing drain information, a retained row and a change of closure during the read also needed checks. The release fixture now reads the eight packaged HTML descriptions, including entity-encoded text, and checks the target overrides with the shared comparison. Whitespace, case and Unicode variants produce both page keys. Distinct copy and a verified 0003 database with no V1 table pass. Missing rows, unreadable evidence, outstanding work, an open host and stale or changing closure fail.
 
-In a synthetic SQLite rollback, the new Home default allowed the prior Home copy as a Family override. The fixture resumed internal writes, saved that copy and simulated a 503 private probe. Restoring the prior archive left the saved row intact. The preflight refused recovery with `home` and `family` while both host blocks remained in the fixture. Clearing the override and taking a new snapshot under a fresh pause allowed the check to pass. This closes the local T063f tests. T065f still needs protected orchestration on every recovery path. The hosted T076f rehearsal remains open.
+In a synthetic SQLite rollback, the new Home default allowed the prior Home copy as a Family override. The fixture resumed internal writes, saved that copy and simulated a 503 private probe. Restoring the prior archive left the saved row intact. The preflight refused recovery with `home` and `family` while both host blocks remained in the fixture. Clearing the override and taking a new snapshot under a fresh pause allowed the check to pass. This closes the local T063f tests. The later T065f check below covers the release owner's resume transition. The hosted T076f rehearsal remains open.
 
 The same read-only preflight passed with all eight HTML files from the local production build and a synthetic empty 0004 override row. Substituting the packaged Home wording for Family produced both conflicting page keys.
 
@@ -1193,3 +1193,44 @@ Green on the local Worker with D1 and R2. The release verification adapter write
 - The first full run hit the five-second migration test timeout. An isolated rerun passed all four migration tests. The final `pnpm check` passed formatting, lint, type checking, 1,124 tests and the production builds. The one opt-in diagnostic was exercised separately. `pnpm security:secrets` and `pnpm security:artifacts` blocked zero files.
 
 T063 is complete for local test coverage. T065 and T076 remain open. The protected workflow still performs read-only preparation and dry runs. Live deployment, edge routing, production control bindings, native recovery capture and rollback packaging require integration and protected rehearsal. Incomplete write and scheduled effects without durable outcomes still block reopening. No production deployment, real mailbox send, reviewer communication or approval took place in this run.
+
+### T065f · Description check before admission, December 15
+
+The expected result of `pnpm exec vitest run scripts/tests/release-config.test.ts -t "production transition"` was refusal before recording write admission on a Home and Family collision. All five scenarios originally resumed. All five passed after the release owner required a fresh description read for the serving pair. Initial promotion, activation and recovered V1 code use the same check. It rejects a missing reader, incomplete defaults, different archive, stale closure or duplicate wording before changing the owner record. The earlier SQLite case covers the acknowledged edit, correction and fresh closure. All 84 tests across release configuration, release gates and API recovery passed before the additional negative checks. Hosted rehearsal remains separate at T076f.
+
+### T065b · Deployed routing inventory, December 15
+
+Authenticated Cloudflare reads found zero zone Worker routes. Both `app.radiantimagesct.com` and `api.radiantimagesct.com` mapped to `ri-t071-tester`. The apex still mapped to `radiant-images-branding`. The production web Worker was absent and the API had both workers.dev and preview URLs disabled. These tester mappings cannot establish production service or resolve historical exposure.
+
+With `pnpm exec vitest run scripts/tests/release-config.test.ts scripts/tests/release-gate.test.ts -t "final .*delivery read|deployed host inventory"`, both modes originally reached the simulated edge change despite a tester mapping and the protected jobs omitted the inventory read. The three cases passed after adding the checks. The release configuration, gate and routing suites passed 47 cases together. The read-only `scripts/release-ingress.ts verify` command refused the actual web mapping before any change. Rule writes, restart and external denials used a controlled provider. No live rule, route or Worker was changed.
+
+### T065c–e · Private capture and interruption checks, December 15
+
+`pnpm exec vitest run apps/api/tests/scheduled-dispatch.test.ts -t "private pause capture|replacement runner reconciles"` covers the new controls. The original copy request returned 404 before the hold. The first implementation refused a replacement runner with a held pause, allowed finish before copy and allowed a protected 0003 resume with a marker alone. A separate restart case found the runner could read a queued job and interrupted edit but could not resolve them.
+
+The updated controls keep the pause through coordinator eviction, reuse one immutable copy, reject a changed bookmark and require a verified point before finish or protected resume. The replacement runner validates the entire operator inventory, obtains the two durable cancellation results and reads the drain again. A normal capture does not cancel a live writer. Mismatched IDs, duplicate entries, missing counts, status-only credentials, injected restore keys and restoration after write admission all fail closed. Both rollback paths preserved the approved image bytes in three sizes and denied the withdrawn image in each size.
+
+The prepared-config test first found no runner configuration. It now checks the named service on both API builds, rejects a different target, refuses cross-release requests and verifies proxy disposal after interruption. A local Wrangler proxy loaded the generated binding with remote access disabled. The staged 001 suite passed 34 cases. Five local release and recovery suites passed 127 cases. The provider bookmark responses and database rewind were modeled. Real D1 and R2 bindings here were local. Protected deployment, live handoff and recovery, and finer-grained reconciliation for interrupted provider effects still need verification.
+
+### T065k · Bounded rollback package, December 15
+
+The prepared-config check initially routed marketing pages to the predecessor's private fallback Worker. The 001 pause case reached authentication and returned 401 instead of 503. The old-schema test setup subsequently returned 404 on the bounded feed. The staged API now uses the current admission and recovery code with the original 001 handlers and validators, and the source test uses the same feed changes as packaging. The CI test first found no bundled recovery check. The quality job now builds a fixture ZIP and verifies its digest before loading the bundled API, private entry point and coordinator with migrations 0001–0003.
+
+The archived restore module from `e8d1feb685a4` retained SHA-256 `8bd86115d9b7e4d57087afb4294deb9d0d8f0e0a66289cf07a256eee7ed7a6d6`. Packaging changed, so the permission checks were repeated on the bundled API. The local package starts from `bfed491b7ad99422e07d10e144a664737dfddd3a` and uses the public fixture settings in the quality workflow. It is ineligible for deployment. Production qualification and T076 require the actual protected package and release tooling revision.
+
+| Local input | SHA-256 |
+| --- | --- |
+| ZIP | `0bd4d26ff22b8b7fc9db9753a5db6b257a0f0feb50d7d7f61cdbca4737a1d50a` |
+| API module manifest | `4b8f8782fdb21d330c5c0f8dcc59294c7e8ab7045b51074df7ebba56ab79570b` |
+| Web module manifest | `3e8c180997b0a71266380f479acf96e6d9b1553233edd94664282ba7914cd3ae` |
+| Static assets | `fa3a66603b566d2cce8819f9ad039c026682a5df809c2d1aae6956e7f5f4a448` |
+
+The first Chromium run exposed an ambiguous status assertion during a second failed refresh. Waiting for the reload notice to clear before checking the confirmed receipt made all twelve focused browser cases pass, including the three delayed outcomes on both versions and both sharing expiry cases. The bundle scan then found archived feed reads in Banners and Content. `pnpm exec playwright test e2e/site-content.spec.ts --project=chromium-desktop --workers=1 --retries=0 -g "001 open editors.*bounded"` confirmed the wrong request. After correcting those two staged routes, zero of the sixty static assets referenced the archived path and eleven referenced the bounded feed.
+
+The final staged Chromium run passed all six cases selected by `001 (open editors|archived feed|pending inquiry)` with one worker and no retries. Both the original and bounded editors retained the four drafts, displayed the 428 guidance and showed the exact `client_form_updated` message returned with HTTP 400. The three delayed Contact outcomes and the portrait expiry case passed. The browser harness builds with local providers. The packaged API suite verifies the exact ZIP above.
+
+During simultaneous full-suite, browser and package checks, two packaged tests exceeded five seconds and a following seed hit a duplicate gallery position. One client-session snapshot test in the full suite also exceeded five seconds. Serial execution with unchanged deadlines passed all 28 selected checks on the same ZIP in 8.48 seconds and all 23 client-session cases in 9.39 seconds. These local checks leave the protected handoff, production credentials, actual host bindings and deployed rehearsal open.
+
+### T069 · Local checks after the capture and packaging changes, December 15
+
+`pnpm check` passed when run on its own. Formatting, lint, type checks and production builds passed. Vitest reported 1,133 passes across 95 files. The one opt-in diagnostic test skipped by default passed separately with `RI_VERIFY_DIAGNOSTIC=1`. The standalone two-stack isolation case passed. `pnpm security:dependencies` passed the configured moderate threshold. The initial secret scan flagged static test credentials in three files. After switching those fixtures to random values, the final scans blocked zero of 706 source files and zero of two diagnostic files. The full hosted cross-browser matrix, print inspection and protected release evidence remain open.

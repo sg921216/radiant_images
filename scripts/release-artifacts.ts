@@ -3,7 +3,12 @@ import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { hasInquiryReceipts, hasVerificationReceipts } from './live-mail-trial';
-import { preflightDescriptions } from './release-descriptions';
+import {
+  preflightDescriptions,
+  readDescriptionSnapshot,
+  readPackagedDescriptions,
+} from './release-descriptions';
+import type { ReadDescriptions } from './release-owner';
 import { z } from '../packages/shared/src/validation';
 
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
@@ -177,6 +182,34 @@ export function qualifiedArchive(values: Settings) {
   const { archive, manifests } = qualifyCandidate(values);
   preflightDescriptions(archive, manifests.assets.files, values);
   return archive;
+}
+
+// Never use the file prepared for an earlier deployment as proof of the
+// post-migration (or recovered) publication. Re-read the primary under pause.
+export function servingDescriptions(
+  values: Settings,
+  source: Parameters<typeof readDescriptionSnapshot>[0],
+): ReadDescriptions {
+  return async ({ target, pair, releaseId, pauseId }) => {
+    const archive = values.RELEASE_ARCHIVE;
+    if (!archive || target !== values.API_WORKER_NAME || releaseId !== values.RELEASE_ID)
+      throw Error('Different release description target');
+    const saved = await readDescriptionSnapshot(source);
+    const manifests = releaseManifests(archive);
+    if (
+      saved.schema !== '0004' ||
+      manifests.api.sha256 !== pair.api ||
+      manifests.web.sha256 !== pair.web ||
+      manifests.assets.sha256 !== pair.assets
+    )
+      throw Error('Descriptions require the current V1 release archive');
+    return readPackagedDescriptions(
+      archive,
+      manifests.assets.files,
+      { ...values, RELEASE_PAUSE_ID: pauseId },
+      saved,
+    );
+  };
 }
 
 export function verifyDeployedDelivery(values: Settings, observed: unknown) {

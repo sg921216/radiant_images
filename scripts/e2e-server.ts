@@ -1,22 +1,12 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import {
-  cp,
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rename,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
-import { unzipSync } from 'fflate';
+import { extractPredecessor, stageWeb } from './stage-application';
 import { setTimeout as delay } from 'node:timers/promises';
 import { localImageServer } from './local-image-server';
 import { migrateSynthetic } from './test-setup';
@@ -46,43 +36,6 @@ async function stopProcess(child: ChildProcess) {
     });
   else process.kill(-child.pid, 'SIGTERM');
   await done;
-}
-async function stageWeb(root: string, directory: string, sources = root) {
-  const project = join(directory, 'apps/web'),
-    source = join(sources, 'apps/web');
-  const files = [
-    'app',
-    'public',
-    'package.json',
-    'react-router.config.ts',
-    'tsconfig.json',
-    'vite.config.ts',
-    'assets/logo-320.webp',
-    'assets/logo-640.webp',
-    'scripts/security.ts',
-    'scripts/sitemap.ts',
-  ];
-  for (const file of files) await cp(join(source, file), join(project, file), { recursive: true });
-  for (const file of ['package.json', 'tsconfig.base.json', 'scripts/security-headers.ts'])
-    await cp(join(sources, file), join(directory, file));
-  // Individual dependency links keep Vite's writable node_modules caches worker-local.
-  const pkg = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'));
-  for (const name of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })) {
-    const dest = join(project, 'node_modules', name);
-    await mkdir(dirname(dest), { recursive: true });
-    const dependency =
-      name === '@radiant/shared'
-        ? join(sources, 'packages/shared')
-        : join(root, 'apps/web/node_modules', name);
-    await symlink(await realpath(dependency), dest, 'junction');
-  }
-  // Root build tools (Vite, tsx and TypeScript) use pnpm's pinned versions.
-  for (const name of ['vite', 'typescript']) {
-    const dest = join(directory, 'node_modules', name);
-    await mkdir(dirname(dest), { recursive: true });
-    await symlink(await realpath(join(root, 'node_modules', name)), dest, 'junction');
-  }
-  return project;
 }
 export async function launchStack() {
   const root = resolve('.');
@@ -374,63 +327,8 @@ export async function launchStack() {
       return { rotate, rollback, checkRecoveredAccess };
     }
     async function servePreviousContact(mode: 'web' | 'original' | 'bounded' = 'web') {
-      const revision = 'bfed491b7ad99422e07d10e144a664737dfddd3a';
       const prior = await mkdtemp(join(directory, 'previous-'));
-      const source = join(prior, 'source');
-      const archive = spawnSync(
-        'git',
-        [
-          'archive',
-          '--format=zip',
-          revision,
-          'apps/api/src',
-          'apps/api/package.json',
-          'e2e/worker.ts',
-          'e2e/adapter.ts',
-          'e2e/performance-data.ts',
-          'e2e/wrangler.toml',
-          'scripts/local-target.ts',
-          'apps/web/app',
-          'apps/web/worker.ts',
-          'apps/web/wrangler.toml',
-          'apps/web/public',
-          'apps/web/package.json',
-          'apps/web/react-router.config.ts',
-          'apps/web/vite.config.ts',
-          'apps/web/tsconfig.json',
-          'apps/web/scripts',
-          'apps/web/assets/logo-320.webp',
-          'apps/web/assets/logo-640.webp',
-          'package.json',
-          'tsconfig.base.json',
-          'scripts/security-headers.ts',
-          'packages/shared/package.json',
-          'packages/shared/src',
-        ],
-        { cwd: root, windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
-      );
-      if (archive.status !== 0)
-        throw new Error(
-          'The recorded 001 source commit is required for the previous Contact build.',
-        );
-      for (const [path, bytes] of Object.entries(unzipSync(archive.stdout))) {
-        if (path.endsWith('/')) continue;
-        const file = join(source, path);
-        await mkdir(dirname(file), { recursive: true });
-        await writeFile(file, bytes);
-      }
-      const sharedModules = join(source, 'packages/shared/node_modules');
-      await mkdir(sharedModules);
-      for (const name of Object.keys(
-        JSON.parse(await readFile(join(source, 'packages/shared/package.json'), 'utf8'))
-          .dependencies,
-      )) {
-        await symlink(
-          await realpath(join(root, 'packages/shared/node_modules', name)),
-          join(sharedModules, name),
-          'junction',
-        );
-      }
+      const source = await extractPredecessor(root, prior);
       if (mode === 'bounded') await stagePredecessor(root, source);
       const project = await stageWeb(root, join(prior, 'build'), source);
       await build([router, 'build'], 'previous Contact bundle', project);
@@ -455,17 +353,6 @@ export async function launchStack() {
       if (mode === 'web') {
         await switchWeb(previousConfig);
         return () => switchWeb(webConfig);
-      }
-      const apiRoot = join(source, 'apps/api');
-      const { dependencies } = JSON.parse(await readFile(join(apiRoot, 'package.json'), 'utf8'));
-      for (const name of Object.keys(dependencies)) {
-        const dest = join(apiRoot, 'node_modules', name);
-        await mkdir(dirname(dest), { recursive: true });
-        const dep =
-          name === '@radiant/shared'
-            ? join(source, 'packages/shared')
-            : join(root, 'apps/api/node_modules', name);
-        await symlink(await realpath(dep), dest, 'junction');
       }
       const previousApi = join(source, 'e2e/wrangler.toml');
       await writeFile(

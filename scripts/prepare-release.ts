@@ -10,6 +10,7 @@ import {
 } from './release-artifacts';
 import { checkedExposure } from './release-exposure';
 import { pathToFileURL } from 'node:url';
+import { releaseControlConfig } from './release-control';
 
 export function prepareRelease(
   command: string | undefined,
@@ -156,12 +157,18 @@ export function prepareRelease(
             directory: resolve(archive, 'assets'),
             binding: 'ASSETS',
             html_handling: 'drop-trailing-slash',
-            run_worker_first: workerFirstPaths,
+            // The predecessor serves static HTML. Its Worker handles only SPA fallbacks.
+            run_worker_first: bounded ? ['/admin', '/admin/*', '/q/*'] : workerFirstPaths,
           },
         };
   mkdirSync(resolve(root, '.wrangler'), { recursive: true });
+  const prefix = checkOnly ? 'check' : 'release';
   writeFileSync(
-    resolve(root, `.wrangler/${checkOnly ? 'check' : 'release'}-${kind}.jsonc`),
+    resolve(root, `.wrangler/${prefix}-control.jsonc`),
+    JSON.stringify(releaseControlConfig(required('API_WORKER_NAME')), null, 2),
+  );
+  writeFileSync(
+    resolve(root, `.wrangler/${prefix}-${kind}.jsonc`),
     JSON.stringify(config, null, 2),
   );
   notes.push('Release configuration prepared after task and placeholder checks.');

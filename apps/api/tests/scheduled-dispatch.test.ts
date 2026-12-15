@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
-import { runInDurableObject, evictDurableObject } from 'cloudflare:test';
+import * as application from '../src/index';
+import { createExecutionContext, runInDurableObject, evictDurableObject } from 'cloudflare:test';
 import { controlFixture } from './helpers/release';
 import { clientSessionFixture, needsVerification } from './helpers/client-session';
 import { disable } from './helpers/session-sharing';
@@ -23,6 +24,17 @@ import {
 } from '../src/scheduled';
 import { seedLocalDatabase } from '../src/db/seedData';
 import { createBackup } from '../src/services/backup';
+import { captureDeployment } from '../../../scripts/release-capture';
+import { deleteImage } from '../src/services/images';
+import { recoverySnapshot } from './helpers/recovery-copy';
+import {
+  bytes,
+  variants,
+  seedPublication,
+  capturedPhoto,
+  insertFixtureRow,
+} from './helpers/recovery-publication';
+import publication from '../../../e2e/fixtures/recovered-publication.json';
 
 beforeEach(async () => {
   const legacy = (
@@ -32,6 +44,186 @@ beforeEach(async () => {
 });
 
 const event = (cron: string) => ({ cron, scheduledTime: Date.now(), noRetry() {} });
+test('the production API honors the private pause before an ordinary request can reach authentication', async () => {
+  const ops = await controlFixture();
+  await ops.writeOwner('owner');
+  await ops.call('schedules/pause', { releaseId: 'owner' });
+  const result = await application.default.fetch(
+    new Request('https://api.example.invalid/admin/config'),
+    { ...env, RELEASE_TARGET: 'studio' },
+    createExecutionContext(),
+  );
+  expect.soft(result.status).toBe(503);
+  expect.soft(await result.json()).toMatchObject({ error: { code: 'maintenance' } });
+  expect.soft(application).toHaveProperty('ReleaseOperations');
+});
+
+test.each(['backup', 'bookmark'])(
+  'private pause capture and rollback use only this release point (%s)',
+  async (strategy) => {
+    const legacy = await seedPublication(await recoverySnapshot(1));
+    const { approved, withdrawn } = publication.photos;
+    const { stub, call, status, writeOwner, reader } = await controlFixture({
+      version: 'before',
+      enabled: 'false',
+    });
+    const releaseId = 'first',
+      key = 'release/studio/owner';
+    await writeOwner(releaseId);
+    await call('schedules/pause', { releaseId });
+    const { pauseId } = await status();
+    const closure = { releaseId, pauseId };
+    const pair = { apiVersion: 'before', sharingMode: 'off' };
+    const read = async () => JSON.parse((await stub().readRelease(key))!.value);
+    const change = async (fields: object) => {
+      const current = (await stub().readRelease(key))!;
+      expect(
+        await stub().writeRelease(
+          key,
+          current.version,
+          JSON.stringify({ ...JSON.parse(current.value), ...fields }),
+        ),
+      ).toBe(true);
+    };
+    await change({
+      intent: { target: 'studio', releaseId, schema: '0003', starting: pair, intended: pair },
+      capture: { pauseId },
+      pending: { action: 'resume', token: 'early' },
+      writeResume: closure,
+    });
+    expect((await call('schedules/resume', closure)).status).toBe(409);
+    await change({
+      pending: { action: 'capture', token: 'first' },
+      writeResume: undefined,
+    });
+    const copy = 'recovery/capture/copy',
+      seal = 'recovery/capture/verify',
+      rollback = 'recovery/rollback';
+    expect((await call(copy, closure, reader)).status).toBe(403);
+    expect((await call(copy, closure)).status).toBe(409);
+    expect((await call('recovery/capture/begin', closure)).status).toBe(200);
+    expect((await call('recovery/capture/finish', closure)).status).toBe(409);
+    expect((await call(copy, { ...closure, releaseId: 'previous' })).status).toBe(409);
+    const wrong = await controlFixture({ version: 'other', enabled: 'false' });
+    expect((await wrong.call(copy, closure)).status).toBe(409);
+    expect((await env.RECOVERY.list({ prefix: 'backups/' })).objects).toHaveLength(0);
+    const original = await call(copy, closure);
+    expect(original.status).toBe(200);
+    const receipt = await original.json<{ backup: string; generation: number }>();
+    expect(receipt).toMatchObject({
+      ...closure,
+      backup: expect.stringMatching(/^backups\//),
+      generation: 0,
+    });
+    await evictDurableObject(stub());
+    expect(await (await call(copy, closure)).json()).toEqual(receipt);
+    expect((await env.RECOVERY.list({ prefix: 'backups/' })).objects).toHaveLength(1);
+    expect((await call('recovery/capture/finish', closure)).status).toBe(409);
+    const bookmark = 'controlled-provider-bookmark';
+    expect((await call(seal, { ...closure, backup: 'different', bookmark })).ok).toBe(false);
+    const proof = { ...closure, backup: receipt.backup, bookmark };
+    const account = 'a'.repeat(32),
+      database = crypto.randomUUID();
+    let changed = true,
+      reads = 0;
+    const resume = () =>
+      captureDeployment(
+        closure,
+        call,
+        {
+          CLOUDFLARE_ACCOUNT_ID: account,
+          D1_DATABASE_ID: database,
+          CLOUDFLARE_API_TOKEN: crypto.randomUUID(),
+        },
+        async (input, init) => {
+          const request = new Request(input, init);
+          expect(request.url).toBe(
+            'https://api.cloudflare.com/client/v4/accounts/' +
+              account +
+              '/d1/database/' +
+              database +
+              '/time_travel/bookmark',
+          );
+          expect(request.method).toBe('GET');
+          return Response.json({
+            success: true,
+            result: { bookmark: changed && ++reads === 2 ? 'changed' : bookmark },
+          });
+        },
+      );
+    await expect(resume()).rejects.toThrow(/unverified/);
+    expect((await read()).capture.bookmark).toBeUndefined();
+    changed = false;
+    expect(await resume()).toEqual(proof);
+    expect((await call(seal, { ...proof, bookmark: 'other' })).status).toBe(409);
+    expect((await read()).capture).toMatchObject({ ...proof, generation: 0 });
+    const action = strategy === 'backup' ? 'restore-copy' : 'prepare-bookmark';
+    const command = { ...closure, action };
+    expect((await call(rollback, command)).status).toBe(409);
+    await change({
+      phase: 'capture',
+      pending: { action: 'rollback', token: 'again' },
+      recovery: { pair, strategy, sourcePauseId: pauseId },
+      writeResume: closure,
+    });
+    expect((await call(rollback, command)).status).toBe(409);
+    await change({ writeResume: undefined });
+    expect((await call(rollback, { ...command, key: 'different' })).status).toBe(400);
+    expect((await call(rollback, command, reader)).status).toBe(403);
+    expect((await call(rollback, { ...command, pauseId: 'previous' })).status).toBe(409);
+    await deleteImage(
+      env,
+      { now: () => new Date(), fetch },
+      withdrawn.id,
+      'owner@example.invalid',
+      'withdrawal-fixture',
+    );
+    const old = await env.DB.prepare('SELECT timezone FROM site_config').first('timezone');
+    if (strategy === 'backup') await env.DB.prepare("UPDATE site_config SET timezone='UTC'").run();
+    expect((await call(rollback, command)).status).toBe(200);
+    await evictDurableObject(stub());
+    if (strategy === 'bookmark') {
+      // Model the provider rewind. R2 retains the independent withdrawal proof.
+      const category = legacy
+        ? { tag: publication.service }
+        : {
+            category_id: (await env.DB.prepare('SELECT category_id FROM gallery_images WHERE id=?')
+              .bind(approved.id)
+              .first<string>('category_id'))!,
+          };
+      await insertFixtureRow('gallery_images', capturedPhoto(withdrawn, category)).run();
+      expect((await call(rollback, { ...closure, action: 'reconcile-bookmark' })).status).toBe(200);
+    }
+    const done = { ...closure, action: 'finish' };
+    expect((await call(rollback, done)).status).toBe(200);
+    expect((await call(rollback, done)).status).toBe(200);
+    expect((await call(rollback, command)).status).toBe(409);
+    expect(await env.DB.prepare('SELECT timezone FROM site_config').first('timezone')).toBe(old);
+    const get = (path: string) =>
+      application.default.fetch(
+        new Request('https://api.example.invalid' + path),
+        { ...env, RELEASE_TARGET: 'studio' },
+        createExecutionContext(),
+      );
+    for (const path of ['/public/bootstrap', '/public/001/bootstrap']) {
+      const reply = await get(path);
+      expect(reply.status, path).toBe(200);
+      const data = await reply.json<{ gallery: { id: string }[] }>();
+      expect(
+        data.gallery.map((item) => item.id),
+        path,
+      ).toEqual(path === '/public/bootstrap' ? [] : [approved.id]);
+    }
+    for (const variant of variants) {
+      expect((await get('/images/' + withdrawn.id + '/' + variant)).status).toBe(404);
+      const image = await get('/images/' + approved.id + '/' + variant);
+      expect(image.status).toBe(200);
+      expect(new Uint8Array(await image.arrayBuffer())).toEqual(bytes(approved.webp[variant]));
+    }
+    expect(await status()).toMatchObject({ pauseId, state: 'paused', writes: { state: 'closed' } });
+    expect((await env.RECOVERY.list({ prefix: 'backups/' })).objects).toHaveLength(1);
+  },
+);
 const invoke = async (name: string, cron: string) => {
   await env.SCHEDULED_OPERATIONS.getByName(name).run(cron);
 };
@@ -435,6 +627,84 @@ test('a delayed pause from a previous release cannot close the new owner’s adm
   expect(await status()).toMatchObject({ state: 'paused', pauseId });
 });
 
+test('a replacement runner reconciles interrupted work from the current pause inventory only', async () => {
+  const { stub, call, writeOwner, status, planCapture } = await controlFixture();
+  const releaseId = 'interrupted';
+  await writeOwner(releaseId);
+  const operationId = await stub().beginWrite('client-edit');
+  const runId = crypto.randomUUID();
+  await runInDurableObject(stub(), async (_, state) => {
+    await state.storage.put('scheduled/' + runId, {
+      runId,
+      cron: '*/5 * * * *',
+      occurrence: Date.now(),
+      state: 'queued',
+      completed: [],
+      step: null,
+    });
+  });
+  expect((await call('schedules/pause', { releaseId })).status).toBe(202);
+  const { pauseId } = await status();
+  await planCapture(pauseId);
+  await evictDurableObject(stub());
+  const closure = { releaseId, pauseId };
+  const commands: string[] = [];
+  const resume = (inventory?: object, recover = true) =>
+    captureDeployment(
+      closure,
+      async (route, body) => {
+        if (body) commands.push(route);
+        const result = await call(route, body);
+        if (route === 'schedules/status' && inventory)
+          return Response.json({ ...(await result.json<object>()), ...inventory });
+        return result;
+      },
+      {
+        CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32),
+        D1_DATABASE_ID: crypto.randomUUID(),
+        CLOUDFLARE_API_TOKEN: crypto.randomUUID(),
+      },
+      async () => Response.json({ success: true, result: { bookmark: 'recovery-bookmark' } }),
+      { reconcileInterrupted: recover },
+    );
+  await expect(resume(undefined, false)).rejects.toThrow();
+  for (const inventory of [
+    { pauseId: 'other' },
+    { queued: 0 },
+    { scheduledRuns: [] },
+    { writes: { state: 'draining', active: 1, outstanding: [] } },
+    {
+      writes: {
+        state: 'draining',
+        active: 2,
+        outstanding: Array(2).fill({ operationId, kind: 'client-edit' }),
+      },
+    },
+  ])
+    await expect(resume(inventory)).rejects.toThrow();
+  expect(commands).toEqual([]);
+  await expect(resume()).resolves.toMatchObject({ ...closure, bookmark: 'recovery-bookmark' });
+  expect(commands).toEqual([
+    'schedules/reconcile',
+    'recovery/reconcile-write',
+    'recovery/capture/begin',
+    'recovery/capture/copy',
+    'recovery/capture/verify',
+    'recovery/capture/finish',
+  ]);
+  expect(await status()).toMatchObject({
+    pauseId,
+    captureState: 'finished',
+    scheduledRuns: [],
+    writes: { outstanding: [], active: 0 },
+  });
+  expect(
+    await env.DB.prepare('SELECT action FROM audit_events WHERE id=?')
+      .bind(operationId)
+      .first('action'),
+  ).toBe('client.edit_cancelled');
+});
+
 test('indeterminate send cannot be cancelled or replayed by interrupted-write recovery', async () => {
   const { stub, writeOwner, call, status } = await controlFixture();
   await writeOwner('one');
@@ -798,13 +1068,13 @@ test('a signing rotation interrupted before retirement blocks resume and rejects
   const mail = f.mail.length;
   const releaseId = 'rotate',
     key = 'release/studio/owner';
-  const { call, status, stub, writeOwner, reader } = await controlFixture();
+  const { call, status, stub, writeOwner, reader, planCapture, capture } = await controlFixture();
   await writeOwner(releaseId);
   expect((await call('schedules/pause', { releaseId })).status).toBe(200);
   const { pauseId } = await status();
   const closure = { releaseId, pauseId };
-  for (const operation of ['begin', 'finish'])
-    expect((await call('recovery/capture/' + operation, closure)).status).toBe(200);
+  await planCapture(pauseId);
+  await capture(closure);
   const record = async () => JSON.parse((await stub().readRelease(key))!.value);
   const write = async (value: object) => {
     const previous = (await stub().readRelease(key))!;
@@ -814,7 +1084,7 @@ test('a signing rotation interrupted before retirement blocks resume and rejects
   await write({
     intent: { target: 'studio', releaseId, schema: '0004', intended: candidate },
     phase: 'capture',
-    capture: { pauseId },
+    capture: (await record()).capture,
     writeResume: closure,
     signing: { approved, retired: [outgoing], pending: outgoing },
   });

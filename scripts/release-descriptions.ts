@@ -3,11 +3,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse, type DefaultTreeAdapterTypes } from 'parse5';
 import {
-  findDuplicatePageDescriptions,
   marketingPageSchema,
   pageDescriptionsSchema,
 } from '../packages/shared/src/schemas/siteContent';
 import { z } from '../packages/shared/src/validation';
+import { checkDescriptions } from './release-owner';
 
 const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
 const closure = z.object({
@@ -92,11 +92,24 @@ export function preflightDescriptions(
   assets: readonly { path: string; sha256: string }[],
   values: Record<string, string | undefined>,
 ) {
+  let input: unknown;
+  try {
+    input = JSON.parse(readFileSync(values.RELEASE_DESCRIPTION_SNAPSHOT!, 'utf8'));
+  } catch {
+    throw Error('Description preflight requires a readable snapshot.');
+  }
+  checkDescriptions(readPackagedDescriptions(archive, assets, values, input));
+}
+
+export function readPackagedDescriptions(
+  archive: string,
+  assets: readonly { path: string; sha256: string }[],
+  values: Record<string, string | undefined>,
+  input: unknown,
+) {
   let defaults, overrides;
   try {
-    const saved = snapshot.parse(
-      JSON.parse(readFileSync(values.RELEASE_DESCRIPTION_SNAPSHOT!, 'utf8')),
-    );
+    const saved = snapshot.parse(input);
     if (
       saved.releaseId !== values.RELEASE_ID ||
       saved.pauseId !== values.RELEASE_PAUSE_ID ||
@@ -125,9 +138,5 @@ export function preflightDescriptions(
       'Description preflight requires all eight defaults and a matching drained target snapshot.',
     );
   }
-  const conflicts = findDuplicatePageDescriptions(defaults, overrides);
-  if (conflicts.length)
-    throw Error(
-      'Duplicate page descriptions: ' + conflicts.map((group) => group.join(', ')).join(' / '),
-    );
+  return { defaults, overrides };
 }

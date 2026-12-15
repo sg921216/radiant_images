@@ -19,6 +19,7 @@ export async function captureRecovery(
     backup: () => Promise<string>;
     bookmark: () => Promise<string>;
     verify: (backup: string, bookmark: string) => Promise<boolean>;
+    resumable?: boolean;
   },
 ) {
   async function check(route: string, expected: 'idle' | 'held' | 'finished') {
@@ -28,7 +29,8 @@ export async function captureRecovery(
     if (
       !snapshot.success ||
       snapshot.data.pauseId !== closure.pauseId ||
-      snapshot.data.captureState !== expected
+      (snapshot.data.captureState !== expected &&
+        !(expected === 'idle' && recovery.resumable && snapshot.data.captureState === 'held'))
     )
       throw Error('Recovery capture requires the current, drained closure');
   }
@@ -41,4 +43,141 @@ export async function captureRecovery(
     throw Error('Recovery point unverified');
   await check('recovery/capture/finish', 'finished');
   return { ...closure, backup, bookmark };
+}
+
+type Closure = Parameters<typeof captureRecovery>[0];
+type Control = Parameters<typeof captureRecovery>[1];
+const opaqueId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
+const interrupted = drained
+  .extend({
+    state: z.enum(['draining', 'paused']),
+    queued: z.number().int().nonnegative(),
+    active: z.number().int().nonnegative(),
+    scheduledRuns: z.array(
+      z.strictObject({
+        runId: opaqueId,
+        cron: z.enum(['*/5 * * * *', '0 3 * * *']),
+        state: z.enum(['queued', 'active']),
+      }),
+    ),
+    writes: z.object({
+      state: z.enum(['closed', 'draining']),
+      active: z.number().int().nonnegative(),
+      outstanding: z.array(
+        z.strictObject({
+          operationId: opaqueId,
+          kind: z.enum(['client-edit', 'settings', 'mail', 'media', 'application']),
+        }),
+      ),
+    }),
+  })
+  .refine(({ state, queued, active, scheduledRuns, writes, captureState }) => {
+    const runs = scheduledRuns.length;
+    const count = writes.outstanding.length;
+    return (
+      queued === scheduledRuns.filter((run) => run.state === 'queued').length &&
+      runs === queued + active &&
+      state === (runs ? 'draining' : 'paused') &&
+      new Set(scheduledRuns.map((run) => run.runId)).size === runs &&
+      writes.active === count &&
+      writes.state === (count ? 'draining' : 'closed') &&
+      new Set(writes.outstanding.map((write) => write.operationId)).size === count &&
+      (captureState === 'idle' || (captureState === 'held' && !runs && !count))
+    );
+  });
+
+// Only a replacement runner explicitly recovering interrupted work may request
+// cancellation. Slow operations in an ordinary drain must still get to finish.
+async function reconcileInterrupted(closure: Closure, control: Control) {
+  const response = await control('schedules/status');
+  if (response.status !== 200) throw Error('Private recovery inventory unavailable');
+  const parsed = interrupted.safeParse(await response.json());
+  if (!parsed.success || parsed.data.pauseId !== closure.pauseId)
+    throw Error('Invalid recovery inventory');
+  const disposition = z.enum(['completed', 'cancelled']);
+  async function settle(key: 'runId' | 'operationId', id: string) {
+    const route = key === 'runId' ? 'schedules/reconcile' : 'recovery/reconcile-write';
+    const result = await control(route, { ...closure, [key]: id });
+    const verified = z.strictObject({ disposition, [key]: z.literal(id) });
+    if (result.status !== 200 || !verified.safeParse(await result.json()).success)
+      throw Error('Interrupted operation could not be verified');
+  }
+  for (const { runId } of parsed.data.scheduledRuns) await settle('runId', runId);
+  for (const { operationId } of parsed.data.writes.outstanding)
+    await settle('operationId', operationId);
+  // captureRecovery reads the status again before attempting to acquire the hold.
+}
+
+const proof = z.object({
+  releaseId: z.string(),
+  pauseId: z.string(),
+  backup: z.string().regex(/^backups\/[0-9A-HJKMNP-TV-Z]{26}\.json$/),
+  checksum: z.string().regex(/^[a-f0-9]{64}$/),
+  generation: z.number().int().nonnegative(),
+});
+
+// Use the same protected database as the generated API configuration. Never
+// fall back to the local database or a timestamp guessed by the release job.
+export async function captureDeployment(
+  closure: Closure,
+  control: Control,
+  values: Record<string, string | undefined>,
+  call: typeof fetch = fetch,
+  options: { reconcileInterrupted?: boolean } = {},
+) {
+  const account = z
+    .string()
+    .regex(/^[a-f0-9]{32}$/)
+    .parse(values.CLOUDFLARE_ACCOUNT_ID);
+  const db = z.uuid().parse(values.D1_DATABASE_ID);
+  const token = values.CLOUDFLARE_API_TOKEN;
+  if (!token) throw Error('Missing recovery credential');
+  if (options.reconcileInterrupted) await reconcileInterrupted(closure, control);
+  async function bookmark() {
+    const response = await call(
+      'https://api.cloudflare.com/client/v4/accounts/' +
+        account +
+        '/d1/database/' +
+        db +
+        '/time_travel/bookmark',
+      {
+        headers: { Authorization: 'Bearer ' + token },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(10000),
+      },
+    );
+    if (!response.ok) throw Error('Could not obtain D1 bookmark');
+    const data = z
+      .object({
+        success: z.literal(true),
+        result: z.object({ bookmark: z.string().min(1).max(256) }),
+      })
+      .safeParse(await response.json());
+    if (!data.success) throw Error('Unverified D1 bookmark');
+    return data.data.result.bookmark;
+  }
+  let receipt: z.infer<typeof proof>;
+  return captureRecovery(closure, control, {
+    resumable: true,
+    backup: async () => {
+      const result = await control('recovery/capture/copy', closure);
+      if (result.status !== 200) throw Error('Private copy failed');
+      receipt = proof.parse(await result.json());
+      if (receipt.releaseId !== closure.releaseId || receipt.pauseId !== closure.pauseId)
+        throw Error('Unrelated recovery copy');
+      return receipt.backup;
+    },
+    bookmark,
+    verify: async (backup, mark) => {
+      if ((await bookmark()) !== mark) return false;
+      const result = await control('recovery/capture/verify', {
+        ...closure,
+        backup,
+        bookmark: mark,
+      });
+      if (result.status !== 200) return false;
+      const verified = proof.extend({ bookmark: z.literal(mark) }).parse(await result.json());
+      return JSON.stringify(proof.parse(verified)) === JSON.stringify(receipt);
+    },
+  });
 }

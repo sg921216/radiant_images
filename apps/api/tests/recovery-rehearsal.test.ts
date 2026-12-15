@@ -1,3 +1,10 @@
+import {
+  bytes,
+  variants,
+  seedPublication,
+  capturedPhoto,
+  insertFixtureRow,
+} from './helpers/recovery-publication';
 import { applyD1Migrations, reset, evictDurableObject, runInDurableObject } from 'cloudflare:test';
 import { sessionGeneration } from '../src/services/sessionShare';
 import { controlFixture } from './helpers/release';
@@ -10,6 +17,7 @@ import {
 import { trialStore } from '../../../scripts/live-mail-trial-store';
 import { env } from 'cloudflare:workers';
 import type { PricingRevision } from '@radiant/shared';
+import { defaultDescriptions } from '@radiant/shared';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { parse } from 'yaml';
 import { createSyntheticHarness } from '../../../e2e/worker';
@@ -36,11 +44,6 @@ import {
 } from './helpers/recovery-copy';
 
 const publicationContract = parse(contractSource) as ContractDocument;
-const variants = ['full', 'card', 'thumb'] as const;
-type Snapshot = Awaited<ReturnType<typeof recoverySnapshot>>;
-type Photo = typeof publication.photos.approved;
-const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-
 test.each(['normal', 'cancelled', 'lost reply'])(
   'the selected owner date edit stays uncommitted until the tester releases it once (%s)',
   async (outcome) => {
@@ -127,15 +130,19 @@ test.each(['normal', 'cancelled', 'lost reply'])(
       await ops.writeOwner(releaseId, pauseId);
       await evictDurableObject(ops.stub());
       expect((await ops.call('schedules/resume', { releaseId, pauseId })).status).toBe(409);
-      return createBackup(env, new Date());
+      await ops.writeOwner(releaseId);
+      await ops.planCapture(pauseId);
+      const result = await ops.call('recovery/capture/copy', { releaseId, pauseId });
+      expect(result.status).toBe(200);
+      return (await result.json<{ backup: string }>()).backup;
     });
     const bookmark = vi.fn(async () => 'synthetic-bookmark');
     const capturePoint = () =>
       captureRecovery({ releaseId, pauseId }, ops.call, {
         backup,
         bookmark,
-        verify: async (key, mark) =>
-          Boolean(await env.RECOVERY.head(key)) && mark === 'synthetic-bookmark',
+        verify: async (backup, bookmark) =>
+          (await ops.call('recovery/capture/verify', { releaseId, pauseId, backup, bookmark })).ok,
       });
     let operationId = '';
     const reconcile = (closure = pauseId, token?: string) =>
@@ -230,6 +237,7 @@ test.each(['normal', 'cancelled', 'lost reply'])(
     );
     expect((await capture('finish')).status).toBe(200);
     expect((await capture('finish')).status).toBe(200);
+    await ops.writeOwner(releaseId, pauseId);
     expect((await ops.call('schedules/resume', { releaseId, pauseId })).status).toBe(200);
     expect((await selected.read()).sessionDate).toBe(expectedDate);
     expect((await control('release')).status).toBe(409);
@@ -247,103 +255,6 @@ test.each(['normal', 'cancelled', 'lost reply'])(
     ]);
   },
 );
-
-function insertFixtureRow(
-  table:
-    | 'clients'
-    | 'client_session_details'
-    | 'gallery_images'
-    | 'questionnaire_invites'
-    | 'client_emails'
-    | 'questionnaire_responses',
-  row: Record<string, string | number | null>,
-) {
-  const columns = Object.keys(row);
-  return env.DB.prepare(
-    `INSERT INTO ${table} (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`,
-  ).bind(...Object.values(row));
-}
-
-function capturedPhoto(photo: Photo, category: { tag: string } | { category_id: string }) {
-  return {
-    id: photo.id,
-    ...category,
-    alt_text: photo.altText,
-    sort_order: photo.sortOrder,
-    width: 3,
-    height: 3,
-    original_width: 3,
-    original_height: 3,
-    original_mime: 'image/webp',
-    original_bytes: bytes(photo.webp.full).length,
-    created_at: recoveryTime.toISOString(),
-    updated_at: recoveryTime.toISOString(),
-  };
-}
-
-async function seedPublication(copy: Snapshot) {
-  const legacy = (
-    await env.DB.prepare('PRAGMA table_info(gallery_images)').all<{ name: string }>()
-  ).results.some(({ name }) => name === 'tag');
-  const service = publication.service;
-  const liveCategory = legacy
-    ? { tag: service }
-    : {
-        category_id: (await env.DB.prepare('SELECT id FROM categories WHERE service_key=?')
-          .bind(service)
-          .first<string>('id'))!,
-      };
-  const savedCategory =
-    copy.version === 1
-      ? { tag: service }
-      : {
-          category_id: String(copy.tables.categories!.find((c) => c.service_key === service)!.id),
-        };
-  for (const photo of Object.values(publication.photos)) {
-    copy.tables.gallery_images!.push(capturedPhoto(photo, savedCategory));
-    await insertFixtureRow('gallery_images', capturedPhoto(photo, liveCategory)).run();
-    await env.MEDIA.put(`originals/${photo.id}/source`, bytes(photo.webp.full), {
-      httpMetadata: { contentType: 'image/webp' },
-    });
-    for (const variant of variants)
-      await env.MEDIA.put(`images/${photo.id}/${variant}.webp`, bytes(photo.webp[variant]), {
-        httpMetadata: { contentType: 'image/webp' },
-      });
-  }
-  if (copy.version === 2) {
-    if (!legacy) {
-      await env.DB.batch([
-        insertFixtureRow('clients', {
-          ...copy.tables.clients![0]!,
-          session_type_id: liveCategory.category_id!,
-        }),
-        insertFixtureRow('client_session_details', copy.tables.client_session_details![0]!),
-      ]);
-    }
-    copy.tables.site_content![0]!.hero_image_id = publication.photos.withdrawn.id;
-    for (const { id, quote, attribution, sortOrder } of Object.values(publication.testimonials)) {
-      const at = recoveryTime.toISOString();
-      copy.tables.testimonials!.push({
-        id,
-        quote,
-        attribution,
-        sort_order: sortOrder,
-        permission_confirmed_at: at,
-      });
-      if (!legacy)
-        await env.DB.prepare(
-          'INSERT INTO testimonials (id,quote,attribution,sort_order,permission_confirmed_at) VALUES (?,?,?,?,?)',
-        )
-          .bind(id, quote, attribution, sortOrder, at)
-          .run();
-    }
-    if (!legacy)
-      await env.DB.prepare('UPDATE site_content SET hero_image_id=? WHERE id=1')
-        .bind(publication.photos.withdrawn.id)
-        .run();
-  }
-  return legacy;
-}
 
 test.each([
   { build: '001', version: 1, permission: 'withdrawn' },
@@ -1665,14 +1576,15 @@ test.each(['held', 'empty', 'failed read'])(
       return;
     }
     expect((await begin()).status).toBe(200);
-    expect((await ops.call('recovery/capture/finish', closure)).status).toBe(200);
+    await ops.planCapture(pauseId);
+    await ops.capture(closure);
     const row = (await ops.stub().readRelease(key))!;
     const state = JSON.parse(row.value);
     expect
       .soft(state.legacyInquiry)
       .toEqual({ pauseId, expiresAt: pending ? new Date(start + 120000).toISOString() : null });
     state.writeResume = closure;
-    state.capture = { pauseId };
+    state.pending = { action: 'resume', token: crypto.randomUUID() };
     state.phase = 'deploy-web';
     await ops.stub().writeRelease(key, row.version, JSON.stringify(state));
     if (legacy) await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
@@ -1755,7 +1667,17 @@ test.each(['private', 'public'] as const)(
         finished: { at, result: { ...plan.starting, api: true, web: true } },
       }),
     );
-    const owner = () => new ReleaseOwner(original, permanent, plan);
+    const owner = () =>
+      new ReleaseOwner(original, permanent, plan, async () => ({
+        defaults: defaultDescriptions,
+        overrides: JSON.parse(
+          String(
+            await env.DB.withSession('first-primary')
+              .prepare('SELECT description_overrides FROM site_content WHERE id=1')
+              .first('description_overrides'),
+          ),
+        ),
+      }));
     let blocked = true;
     const local = {
       ...env,
@@ -1796,11 +1718,14 @@ test.each(['private', 'public'] as const)(
       await owner().perform(
         'capture',
         async () => {
-          const point = await captureRecovery({ releaseId, pauseId }, ops.call, {
-            backup: () => createBackup(env, new Date()),
-            bookmark: async () => crypto.randomUUID(),
-            verify: async (key) => !!(await env.RECOVERY.head(key)),
-          });
+          const current = JSON.parse((await permanent.read(key))!.value);
+          const serving = current.writeResume
+            ? ops
+            : await controlFixture({
+                version: previous.apiVersion,
+                enabled: 'false',
+              });
+          const point = await serving.capture({ releaseId, pauseId });
           backup = point.backup;
         },
         { pauseId },

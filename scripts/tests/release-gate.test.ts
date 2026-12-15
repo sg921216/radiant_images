@@ -4,6 +4,21 @@ import { verifyBoundedOpening } from '../release-ingress';
 import { ReleaseOwner, type ReleaseIntent, type ReleaseStore } from '../release-owner';
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
+import { defaultDescriptions } from '../../packages/shared/src/schemas/siteContent';
+
+test('quality checks run recovery on the packaged predecessor before release', () => {
+  const quality = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
+  const job = quality.jobs.verify.steps.find((step: { run?: string }) =>
+    step.run?.includes('scripts/cloudflare-recovery-rehearsal/packaged-001.config.ts'),
+  );
+  expect(job).toBeDefined();
+  expect(job.run).toContain('scripts/package-predecessor.ts');
+  expect(job.run).toContain('RELEASE_PACKAGE_SHA256');
+  expect(job.run).toContain('RI_PREDECESSOR_ZIP');
+  expect(job.if).toBeUndefined();
+  expect(job['continue-on-error']).toBeUndefined();
+  expect(JSON.stringify(job)).not.toMatch(/secrets\.|--remote/);
+});
 
 function checkedTasks(feature: string) {
   return readFileSync('specs/' + feature + '/tasks.md', 'utf8').replaceAll('- [ ] T', '- [X] T');
@@ -528,6 +543,19 @@ test('production cannot use independent API and web deployment dispatches', () =
   expect(workflow.jobs.api.with).toHaveProperty('sharing');
   expect(workflow.jobs.api.with).toHaveProperty('manifest');
 });
+test('both protected jobs verify the deployed host inventory with a read-only token', () => {
+  const action = parse(readFileSync('.github/actions/prepare-release/action.yml', 'utf8'));
+  const step = action.runs.steps.find((s: { run?: string }) =>
+    s.run?.includes('pnpm exec tsx scripts/release-ingress.ts verify'),
+  );
+  expect(step?.env?.CLOUDFLARE_API_TOKEN).toBe('${{ inputs.routing-token }}');
+  for (const service of ['api', 'web']) {
+    const child = parse(readFileSync('.github/workflows/deploy-' + service + '.yml', 'utf8'));
+    expect(child.jobs.prepare.steps.at(-1).with['routing-token']).toBe(
+      '${{ secrets.RELEASE_ROUTING_READ_TOKEN }}',
+    );
+  }
+});
 
 const legacy = {
   releaseId: 'one',
@@ -695,10 +723,31 @@ async function releaseAtCapture(plan = v1) {
       capture: { pauseId: 'drained' },
     }),
   );
-  const owner = () => new ReleaseOwner(initial, permanent, plan);
+  const owner = () =>
+    new ReleaseOwner(initial, permanent, plan, async () => ({
+      defaults: defaultDescriptions,
+      overrides: {},
+    }));
   const state = async () => JSON.parse((await permanent.read(key))!.value);
-  return { owner, state, permanent, key };
+  return { owner, state, permanent, key, initial };
 }
+test('V1 never records write admission without a verified publication', async () => {
+  const { owner, initial, permanent, state } = await releaseAtCapture();
+  await owner().perform('deploy-api', change);
+  await owner().perform('deploy-web', change);
+  const before = await state();
+  for (const reader of [
+    undefined,
+    async () => ({ defaults: { home: defaultDescriptions.home }, overrides: {} }),
+  ]) {
+    await expect(
+      new ReleaseOwner(initial, permanent, v1, reader).perform('resume', change, {
+        pauseId: 'drained',
+      }),
+    ).rejects.toThrow(/description/i);
+    expect(await state()).toEqual(before);
+  }
+});
 const productionProbe = (plan = v1) => ({
   signingGeneration: plan.signingGeneration,
   releaseId: plan.releaseId,

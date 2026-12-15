@@ -42,7 +42,10 @@ export class ReleaseOperations extends WorkerEntrypoint<Env> {
               'v1/release/settings/release',
               'v1/release/retire',
               'v1/recovery/capture/begin',
+              'v1/recovery/capture/copy',
+              'v1/recovery/capture/verify',
               'v1/recovery/capture/finish',
+              'v1/recovery/rollback',
               'v1/recovery/reconcile-write',
             ].includes(route)
       )

@@ -1,10 +1,10 @@
 import { fileURLToPath, URL } from 'node:url';
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 import { defineConfig } from 'vitest/config';
-export default defineConfig({
-  root: fileURLToPath(new URL('../..', import.meta.url)),
-  plugins: [
+export function workerPlugins(main?: string) {
+  return [
     cloudflareTest(async () => ({
+      ...(main && { main }),
       wrangler: { configPath: './apps/api/wrangler.toml' },
       remoteBindings: false,
       miniflare: {
@@ -22,7 +22,11 @@ export default defineConfig({
         outboundService: () => new Response('External requests disabled in tests', { status: 503 }),
       },
     })),
-  ],
+  ];
+}
+export default defineConfig({
+  root: fileURLToPath(new URL('../..', import.meta.url)),
+  plugins: workerPlugins(),
   test: {
     allowOnly: false,
     root: fileURLToPath(new URL('../..', import.meta.url)),

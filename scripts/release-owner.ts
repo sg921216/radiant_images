@@ -1,5 +1,10 @@
 import { z } from '../packages/shared/src/validation';
 import { sharingProof } from './release-probe';
+import {
+  findDuplicatePageDescriptions,
+  marketingPageSchema,
+  pageDescriptionsSchema,
+} from '../packages/shared/src/schemas/siteContent';
 
 // The original Worker has no release binding. Use the same conditional store
 // as the private mail trial, in a distinct namespace, until permanent handoff.
@@ -27,6 +32,27 @@ const intent = z.strictObject({
   intended: deployment,
 });
 export type ReleaseIntent = z.infer<typeof intent>;
+
+export type ReadDescriptions = (scope: {
+  releaseId: string;
+  target: string;
+  pauseId: string;
+  pair: ReleaseIntent['intended'];
+}) => Promise<{ defaults: unknown; overrides: unknown }>;
+
+const publication = z.object({
+  defaults: pageDescriptionsSchema.refine((copy) => Object.values(copy).every(Boolean)),
+  overrides: z.partialRecord(marketingPageSchema, pageDescriptionsSchema.valueType),
+});
+export function checkDescriptions(input: unknown) {
+  const parsed = publication.safeParse(input);
+  if (!parsed.success) throw Error('Incomplete release descriptions');
+  const conflicts = findDuplicatePageDescriptions(parsed.data.defaults, parsed.data.overrides);
+  if (conflicts.length)
+    throw Error(
+      'Duplicate page descriptions: ' + conflicts.map((group) => group.join(', ')).join(' / '),
+    );
+}
 
 const action = z.enum([
   'block',
@@ -129,7 +155,23 @@ const record = z.strictObject({
     .optional(),
   phase: z.enum(['claimed', ...action.options, 'finished']),
   legacy: legacyWork.optional(),
-  capture: z.strictObject({ pauseId: id }).optional(),
+  capture: z
+    .strictObject({
+      pauseId: id,
+      releaseId: id.optional(),
+      runId: z.ulid().optional(),
+      backup: z
+        .string()
+        .regex(/^backups\/[0-9A-HJKMNP-TV-Z]{26}\.json$/)
+        .optional(),
+      generation: z.number().int().nonnegative().optional(),
+      checksum: digest.optional(),
+      bookmark: z.string().min(1).max(256).optional(),
+      rollbackStage: z
+        .enum(['preparing', 'prepared', 'restoring', 'restored', 'finishing', 'finished'])
+        .optional(),
+    })
+    .optional(),
   writeResume: z.strictObject({ releaseId: id, pauseId: id }).optional(),
   resumeAt: z.iso.datetime().optional(),
   probe: probe.optional(),
@@ -153,6 +195,7 @@ export class ReleaseOwner {
     private initial: ReleaseStore,
     private coordinator: ReleaseStore,
     plan: ReleaseIntent,
+    private readonly readDescriptions?: ReadDescriptions,
   ) {
     this.plan = intent.parse(plan);
     this.key = 'release/' + this.plan.target + '/owner';
@@ -475,6 +518,19 @@ export class ReleaseOwner {
     if (action === 'resume') {
       const { pauseId } = z.object({ pauseId: id }).parse(evidence);
       if (state.capture?.pauseId !== pauseId) throw Error('Mismatched resume closure');
+      // A compatible rollback can have different defaults from the candidate.
+      // Check the serving archive again before marking any writes as admitted.
+      if (this.plan.schema === '0004') {
+        if (!this.readDescriptions) throw Error('Missing release description reader');
+        checkDescriptions(
+          await this.readDescriptions({
+            releaseId: this.plan.releaseId,
+            target: this.plan.target,
+            pauseId,
+            pair: deployment.parse(state.recovery?.pair ?? this.plan.intended),
+          }),
+        );
+      }
       state.writeResume = { releaseId: this.plan.releaseId, pauseId };
       state.resumeAt = now();
       delete state.probe;

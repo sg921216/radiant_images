@@ -116,7 +116,7 @@ export async function createBackup(env: Env, now: Date, runId?: string): Promise
   if (!saved || (await saved.text()) !== text) throw new Error('backup_verification_failed');
   return key;
 }
-export async function verifyScheduledBackup(env: Env, runId: string) {
+export async function verifiedBackup(env: Env, runId: string) {
   if (!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(runId)) return false;
   const object = await env.RECOVERY.get(`backups/${runId}.json`);
   if (!object || object.size > BACKUP_MAX_BYTES || object.customMetadata?.runId !== runId)
@@ -124,12 +124,20 @@ export async function verifyScheduledBackup(env: Env, runId: string) {
   const raw = await object.json<{ snapshot: unknown }>();
   const { snapshot, sha256: checksum } = envelopeSchema.parse(raw);
   validateManifest(snapshot.tables, snapshot.version);
-  return (
-    snapshot.version === (await databaseVersion(env.DB)) &&
+  return snapshot.version === (await databaseVersion(env.DB)) &&
     snapshot.createdAt === object.customMetadata.createdAt &&
     snapshot.expiresAt === object.customMetadata.expiresAt &&
     (await sha256(JSON.stringify(raw.snapshot))) === checksum
-  );
+    ? {
+        checksum,
+        generation: snapshot.generation,
+        ledgerId: snapshot.ledgerId,
+        expiresAt: snapshot.expiresAt,
+      }
+    : false;
+}
+export async function verifyScheduledBackup(env: Env, runId: string) {
+  return Boolean(await verifiedBackup(env, runId));
 }
 export async function restoreBackup(
   env: Env,
@@ -137,7 +145,7 @@ export async function restoreBackup(
   now: Date,
   authoritative = true,
 ): Promise<void> {
-  // No HTTP route calls this. Keep ingress detached during the operator-controlled restore.
+  // Keep public ingress detached during the operator-controlled restore.
   const [previous] = await env.DB.batch<{ status: number }>([
     env.DB.prepare('SELECT restore_status AS status FROM lifecycle_state WHERE id=1'),
     env.DB.prepare('UPDATE lifecycle_state SET restore_status=1 WHERE id=1'),

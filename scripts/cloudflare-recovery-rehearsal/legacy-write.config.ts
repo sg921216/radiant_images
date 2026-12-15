@@ -1,20 +1,13 @@
-import { copyFileSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { realpathSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { stageRollbackApi, stagePredecessorFeeds } from '../stage-predecessor';
 import api from '../../apps/api/vitest.config';
 import { stageLegacyQuestionnaire } from './legacy-questionnaire-source';
 
 // Use the pinned 001 application and its own shared DTOs behind the rehearsal harness.
 const { stage } = stageLegacyQuestionnaire();
-// Overlay only the release audit protocol on the archived editor and 001 DTOs.
-const entry = join(stage, 'apps/api/src/index.ts');
-const source = readFileSync(entry, 'utf8');
-const original = "c.set('requestId', crypto.randomUUID())";
-if (!source.includes(original)) throw Error('Unexpected archived request ID initialization');
-writeFileSync(
-  entry,
-  source.replace(original, "c.set('requestId', c.env.releaseOperationId ?? crypto.randomUUID())"),
-);
-copyFileSync('apps/api/src/services/mutation.ts', join(stage, 'apps/api/src/services/mutation.ts'));
+stagePredecessorFeeds(stage);
+stageRollbackApi(resolve('.'), stage);
 const parent = realpathSync(resolve('apps/api/.wrangler'));
 process.once('exit', () => {
   const path = realpathSync(stage);
@@ -24,6 +17,7 @@ export default {
   ...api,
   resolve: {
     alias: [
+      { find: /^\.\.\/src\/index$/, replacement: join(stage, 'apps/api/src/index.ts') },
       // Only the application handler and its own dependencies come from 001.
       // These release controls are supplied by the current rehearsal harness.
       ...['writeAdmission', 'sessionShare'].map((service) => ({

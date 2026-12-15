@@ -3,6 +3,7 @@ import { createExecutionContext } from 'cloudflare:test';
 import { expect } from 'vitest';
 import { ReleaseOperations } from '../../src';
 import { sha256 } from '../../src/services/crypto';
+import { captureDeployment } from '../../../../scripts/release-capture';
 export async function controlFixture(
   deployment: { version: string; enabled: string; auth?: string } = {
     version: 'deployed-api',
@@ -62,5 +63,26 @@ export async function controlFixture(
         outstanding?: { operationId: string; kind: string }[];
       };
     }>();
-  return { reader, call, status, stub, writeOwner };
+  async function planCapture(pauseId: string) {
+    const prior = (await stub().readRelease(key))!;
+    const owner = JSON.parse(prior.value);
+    owner.intent.starting = { apiVersion: deployment.version };
+    owner.pending = { action: 'capture', token: crypto.randomUUID() };
+    owner.capture = { pauseId };
+    expect(await stub().writeRelease(key, prior.version, JSON.stringify(owner))).toBe(true);
+  }
+  async function capture(closure: { releaseId: string; pauseId: string }) {
+    const bookmark = crypto.randomUUID();
+    return captureDeployment(
+      closure,
+      call,
+      {
+        CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32),
+        D1_DATABASE_ID: crypto.randomUUID(),
+        CLOUDFLARE_API_TOKEN: crypto.randomUUID(),
+      },
+      async () => Response.json({ success: true, result: { bookmark } }),
+    );
+  }
+  return { reader, call, status, stub, writeOwner, planCapture, capture };
 }

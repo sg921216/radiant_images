@@ -1,4 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { cloudflareIngress } from './release-routing';
 import { bootstrapSchema } from '../packages/shared/src/schemas/content';
 import { z } from '../packages/shared/src/validation';
 import type { boundedReleaseGate } from './release-gate';
@@ -145,6 +148,7 @@ export async function openV1(
     control: SettingsControl;
     recovery?: VerificationStore;
     observe: () => Promise<unknown>;
+    verifyBlock: () => Promise<void>;
     open: () => Promise<void>;
   },
   clearance?: unknown,
@@ -152,8 +156,14 @@ export async function openV1(
   const attempt = await owner.beginOpening();
   await settingsControl(controls.control, 'hold', attempt);
   const delivery = verifyDeployedDelivery(values, await controls.observe());
-  await owner.perform('open', controls.open, { ...attempt, probe, delivery, clearance }, () =>
-    installVerification(controls.recovery, values.RECOVERY_BUCKET, delivery),
+  await owner.perform(
+    'open',
+    controls.open,
+    { ...attempt, probe, delivery, clearance },
+    async () => {
+      await controls.verifyBlock();
+      await installVerification(controls.recovery, values.RECOVERY_BUCKET, delivery);
+    },
   );
   return attempt;
 }
@@ -177,4 +187,10 @@ export async function releaseSettings(
 ) {
   await owner.confirmOpening(attempt.openingId, external);
   await settingsControl(control, 'release', attempt);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  if (process.argv[2] !== 'verify') throw Error('Expected the read-only verify operation');
+  await cloudflareIngress(process.env).verifyRoutes();
+  console.log('Verified both production Worker mappings and disabled aliases.');
 }

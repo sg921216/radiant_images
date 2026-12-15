@@ -174,7 +174,7 @@ export function boundedReleaseGate(
   return { firstInstall, deployApi: firstInstall, deployWeb: true, pair, target };
 }
 
-function checkSettings(values: Settings) {
+export function checkSettings(values: Settings) {
   const applicationHosts = new Set<string>();
   for (const name of ['WEB_ORIGIN', 'API_ORIGIN']) {
     const value = values[name] ?? '',

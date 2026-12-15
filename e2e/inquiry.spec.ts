@@ -660,6 +660,7 @@ for (const version of ['v1', '001'] as const)
             ).toBeDisabled();
             await page.unroute(feed);
             await page.getByRole('button', { name: /load the form again/i }).click();
+            await expect(page.getByRole('button', { name: /load the form again/i })).toHaveCount(0);
             await expect(page.getByLabel('Message', { exact: true })).toHaveValue(
               'A synthetic family inquiry.',
             );

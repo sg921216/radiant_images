@@ -2,6 +2,7 @@ import type { Env } from '../apps/api/src/env';
 import { sessionGeneration } from '../apps/api/src/services/sessionShare';
 import { ReleaseOwner, type ReleaseIntent, type ReleaseStore } from '../scripts/release-owner';
 import { probeSharing } from '../scripts/release-probe';
+import { defaultDescriptions } from '../packages/shared/src/schemas/siteContent';
 
 // Loopback only. Simulate deployment, ingress and trial identities while the
 // release record, write admission, owner session and original grants stay live.
@@ -78,6 +79,16 @@ export async function transitionSharing(
     },
     store,
     plan,
+    async () => ({
+      defaults: defaultDescriptions,
+      overrides: JSON.parse(
+        String(
+          await env.DB.withSession('first-primary')
+            .prepare('SELECT description_overrides FROM site_content WHERE id=1')
+            .first('description_overrides'),
+        ),
+      ),
+    }),
   );
   try {
     await owner.claim(false);
@@ -87,7 +98,7 @@ export async function transitionSharing(
   const pair = plan.intended;
   const control = async (route: string, body: object) => {
     const reply = await stub.control(target, route, true, body, {
-      apiVersion: pair.apiVersion,
+      apiVersion: route.startsWith('recovery/capture/') ? starting.apiVersion : pair.apiVersion,
       sharingMode: pair.sharingMode,
       generation: signingGeneration,
     });
@@ -104,6 +115,12 @@ export async function transitionSharing(
     'capture',
     async () => {
       await control('recovery/capture/begin', closure);
+      const { backup } = (await control('recovery/capture/copy', closure)) as { backup: string };
+      await control('recovery/capture/verify', {
+        ...closure,
+        backup,
+        bookmark: crypto.randomUUID(),
+      });
       await control('recovery/capture/finish', closure);
     },
     closure,

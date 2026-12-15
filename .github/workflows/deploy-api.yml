@@ -49,3 +49,4 @@ jobs:
           service: api
           account: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           read-token: ${{ secrets.RELEASE_READ_TOKEN }}
+          routing-token: ${{ secrets.RELEASE_ROUTING_READ_TOKEN }}
