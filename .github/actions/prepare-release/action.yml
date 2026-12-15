@@ -1,0 +1,65 @@
+name: Verify packaged Worker
+description: Check the protected inputs and exercise the qualified Worker upload locally
+inputs:
+  service:
+    description: api or web
+    required: true
+  account:
+    description: Cloudflare account
+    required: true
+  read-token:
+    description: Read-only recovery storage credential
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: '24.14.0'
+        package-manager-cache: false
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        version: '12.18.0'
+    - shell: bash
+      run: pnpm install --frozen-lockfile
+    - shell: bash
+      name: Read protected package and release records
+      env:
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account }}
+        CLOUDFLARE_API_TOKEN: ${{ inputs.read-token }}
+        WRANGLER_SEND_METRICS: 'false'
+      run: |
+        set -euo pipefail
+        [[ "$RELEASE_ID" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$ ]]
+        [[ "$RELEASE_PACKAGE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+        umask 077
+        mkdir -p .wrangler
+        prefix="$RECOVERY_BUCKET/releases/$API_WORKER_NAME/$RELEASE_ID"
+        pnpm exec wrangler r2 object get "$prefix/$RELEASE_PACKAGE_SHA256.zip" --remote --file .wrangler/release.zip
+        pnpm exec wrangler r2 object get "$prefix/qualification.json" --remote --file .wrangler/qualification.json
+        if [[ "$RELEASE_OPERATION" == publish-bounded-001 ]]; then
+          pnpm exec wrangler r2 object get "$prefix/target.json" --remote --file .wrangler/target.json
+        else
+          pnpm exec wrangler r2 object get "$prefix/serving-history.json" --remote --file .wrangler/serving-history.json
+        fi
+    - shell: bash
+      name: Verify the pair before any production change
+      env:
+        SERVICE: ${{ inputs.service }}
+        WRANGLER_SEND_METRICS: 'false'
+        RELEASE_TOOLING: ${{ github.sha }}
+        RELEASE_ARCHIVE: .wrangler/candidate
+        RELEASE_QUALIFICATION: .wrangler/qualification.json
+        RELEASE_TARGET_SNAPSHOT: .wrangler/target.json
+        RELEASE_SERVING_HISTORY: .wrangler/serving-history.json
+      run: |
+        set -euo pipefail
+        pnpm exec tsx scripts/release-package.ts
+        pnpm exec tsx scripts/prepare-release.ts preflight
+        if [[ "$RELEASE_OPERATION" == publish-bounded-001 && "$SERVICE" == api ]] &&
+          node -e "process.exit(require('./.wrangler/target.json').installation === 'qualified' ? 0 : 1)"; then
+          echo "The qualified predecessor needs only the web job."
+          exit 0
+        fi
+        pnpm exec tsx scripts/prepare-release.ts "check-$SERVICE"
+        pnpm exec wrangler deploy --dry-run --config ".wrangler/check-$SERVICE.jsonc" --outfile ".wrangler/$SERVICE.multipart"

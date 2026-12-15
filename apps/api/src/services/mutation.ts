@@ -15,7 +15,7 @@ export function mutationAudit(
       `INSERT INTO audit_events (id,actor,action,outcome,request_id,entity_type,entity_id,detail) SELECT ?,?,?,${outcome},?,?,?,? ${skipUnchanged ? 'WHERE changes()>0' : ''}`,
     )
     .bind(
-      ulid(),
+      event.action === 'client.edited' ? event.requestId : ulid(),
       event.actor,
       event.action,
       event.requestId,
@@ -47,7 +47,13 @@ export async function auditedMutation(
     );
   } catch (error) {
     try {
-      await audit(db, { ...event, outcome: 'error', detail: { code: 'mutation_failed' } });
+      // A cancellation (or a successful batch whose reply was lost) already
+      // owns this operation's only terminal event.
+      if (
+        event.action !== 'client.edited' ||
+        !(await db.prepare('SELECT id FROM audit_events WHERE id=?').bind(event.requestId).first())
+      )
+        await audit(db, { ...event, outcome: 'error', detail: { code: 'mutation_failed' } });
     } catch {
       fallbackAudit({ ...event, outcome: 'error' }, 'audit_write_failed');
     }

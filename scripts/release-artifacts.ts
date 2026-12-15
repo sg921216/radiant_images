@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { hasInquiryReceipts } from './live-mail-trial';
+import { hasInquiryReceipts, hasVerificationReceipts } from './live-mail-trial';
 import { preflightDescriptions } from './release-descriptions';
+import { z } from '../packages/shared/src/validation';
 
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 
@@ -52,13 +53,35 @@ export function releaseManifests(archive: string) {
   };
 }
 
-export function qualifiedArchive(values: Record<string, string | undefined>) {
+type Settings = Record<string, string | undefined>;
+const identifier = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const deployment = z.object({
+  api: digest,
+  web: digest,
+  assets: digest,
+  senderProfileId: digest,
+  destinationProfileId: digest,
+  releaseId: identifier,
+  apiVersion: identifier,
+  webVersion: identifier,
+  apiOrigin: z.url(),
+  webOrigin: z.url(),
+  apiBlocked: z.literal(true),
+  webBlocked: z.literal(true),
+  sharingMode: z.enum(['off', 'on']),
+  deliveryDigest: digest.optional(),
+});
+
+// These checks must be possible before touching production. The description
+// snapshot is taken later, once the owner has closed both write paths.
+export function qualifyCandidate(values: Settings) {
   const root = values.RELEASE_ARCHIVE,
     proof = values.RELEASE_QUALIFICATION;
   if (!root || !proof) throw Error('Missing release archive or qualification evidence.');
   const archive = resolve(root);
   const manifests = releaseManifests(archive);
-  const { t074, t071 } = JSON.parse(readFileSync(proof, 'utf8'));
+  const { t074, t071, t073 } = JSON.parse(readFileSync(proof, 'utf8'));
   for (const record of [t074, t071]) {
     if (
       record?.status !== 'passed' ||
@@ -100,8 +123,67 @@ export function qualifiedArchive(values: Record<string, string | undefined>) {
     destination !== t071.destinationProfileId
   )
     throw Error('Missing matching inquiry trial and delivery settings.');
+  let verificationRunId: string | undefined;
+  if (values.SESSION_SHARING_ENABLED === 'true') {
+    const delivery = values.VERIFICATION_DELIVERY_DIGEST;
+    if (
+      !delivery ||
+      !digest.safeParse(delivery).success ||
+      t073?.status !== 'passed' ||
+      t073.target !== 'live-mail-trial' ||
+      !identifier.safeParse(t073.runId).success ||
+      t073.startMode !== 'off' ||
+      t073.endMode !== 'off' ||
+      t073.deliveryDigest !== delivery ||
+      t073.delivery !== delivery ||
+      t073.senderProfileId !== sender ||
+      !Number.isSafeInteger(t073.started) ||
+      t073.summaryCount !== t073.started ||
+      t073.receivedWithinFiveMinutes !== t073.started ||
+      !hasVerificationReceipts(t073)
+    )
+      throw Error('Missing matching verification trial and delivery settings.');
+    verificationRunId = t073.runId;
+  }
+  return {
+    archive,
+    manifests,
+    inquiryRunId: t071.runId as string,
+    sender,
+    destination,
+    verificationRunId,
+  };
+}
+
+export function qualifiedArchive(values: Settings) {
+  const { archive, manifests } = qualifyCandidate(values);
   preflightDescriptions(archive, manifests.assets.files, values);
   return archive;
+}
+
+export function verifyDeployedDelivery(values: Settings, observed: unknown) {
+  const { manifests, inquiryRunId, sender, destination, verificationRunId } =
+    qualifyCandidate(values);
+  const result = deployment.safeParse(observed);
+  if (!result.success) throw Error('Incomplete delivery observation under closure.');
+  const actual = result.data;
+  if (
+    actual.releaseId !== values.RELEASE_ID ||
+    actual.apiOrigin !== values.API_ORIGIN ||
+    actual.webOrigin !== values.WEB_ORIGIN ||
+    actual.apiVersion !== values.RELEASE_API_VERSION ||
+    actual.webVersion !== values.RELEASE_WEB_VERSION ||
+    actual.sharingMode !== (values.SESSION_SHARING_ENABLED === 'true' ? 'on' : 'off') ||
+    (actual.sharingMode === 'on' &&
+      actual.deliveryDigest !== values.VERIFICATION_DELIVERY_DIGEST) ||
+    actual.api !== manifests.api.sha256 ||
+    actual.web !== manifests.web.sha256 ||
+    actual.assets !== manifests.assets.sha256 ||
+    actual.senderProfileId !== sender ||
+    actual.destinationProfileId !== destination
+  )
+    throw Error('Deployed pair or delivery settings differ from the qualified release.');
+  return { ...actual, inquiryRunId, ...(verificationRunId && { verificationRunId }) };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

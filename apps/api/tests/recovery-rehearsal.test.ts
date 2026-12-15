@@ -1,4 +1,6 @@
-import { applyD1Migrations, reset } from 'cloudflare:test';
+import { applyD1Migrations, reset, evictDurableObject } from 'cloudflare:test';
+import { controlFixture } from './helpers/release';
+import { captureRecovery } from '../../../scripts/release-capture';
 import { env } from 'cloudflare:workers';
 import type { PricingRevision } from '@radiant/shared';
 import { expect, onTestFinished, test, vi } from 'vitest';
@@ -32,92 +34,212 @@ type Snapshot = Awaited<ReturnType<typeof recoverySnapshot>>;
 type Photo = typeof publication.photos.approved;
 const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 
-test('the selected owner date edit stays uncommitted until the tester releases it once', async () => {
-  const legacy = (
-    await env.DB.prepare('PRAGMA table_info(clients)').all<{ name: string }>()
-  ).results.some(({ name }) => name === 'shoot_type');
-  await seedLocalDatabase(env.DB, true, legacy ? '001' : 'V1');
-  const harness = createSyntheticHarness();
-  const local = {
-    ...env,
-    WEB_ORIGIN: 'http://127.0.0.1:4173',
-    API_ORIGIN: 'http://127.0.0.1:8787',
-  };
-  const headers = await ownerHeaders(local);
-  const id = crypto.randomUUID();
-  const call = (path: string, init: RequestInit) =>
-    harness.fetch(new Request(local.API_ORIGIN + path, init), local);
-  const control = (action: string, operationId: string = id) =>
-    call('/__test/write-barrier/' + action, {
-      method: 'POST',
-      headers: { 'X-Synthetic-Test': 'local-only', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ operationId }),
-    });
-  const original = '2027-01-02',
-    changed = '2027-01-03';
-  async function fixture(firstName: string) {
-    const input = {
-      firstName,
-      lastName: 'Example',
-      email: 'portrait@example.invalid',
-      sessionDate: original,
-      ...(legacy ? { shootType: 'family' } : { sessionTypeId: '01K00000000000000000000003' }),
+test.each(['normal', 'cancelled', 'lost reply'])(
+  'the selected owner date edit stays uncommitted until the tester releases it once (%s)',
+  async (outcome) => {
+    const legacy = (
+      await env.DB.prepare('PRAGMA table_info(clients)').all<{ name: string }>()
+    ).results.some(({ name }) => name === 'shoot_type');
+    await seedLocalDatabase(env.DB, true, legacy ? '001' : 'V1');
+    const harness = createSyntheticHarness();
+    const ops = await controlFixture();
+    const releaseId = 'one';
+    await ops.writeOwner(releaseId);
+    let dropCompletion = false;
+    const source = env.SCHEDULED_OPERATIONS;
+    const local = {
+      ...env,
+      SCHEDULED_OPERATIONS: new Proxy(source, {
+        get(target, key) {
+          if (key !== 'getByName') return Reflect.get(target, key);
+          return (name: string) =>
+            dropCompletion
+              ? {
+                  finishWrite: async () => {
+                    throw Error('completion lost');
+                  },
+                }
+              : source.getByName(name);
+        },
+      }),
+      RELEASE_TARGET: 'studio',
+      WEB_ORIGIN: 'http://127.0.0.1:4173',
+      API_ORIGIN: 'http://127.0.0.1:8787',
     };
-    const created = await call('/admin/clients', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(input),
-    });
-    expect(created.status).toBe(201);
-    const { id: client } = await created.json<{ id: string }>();
-    const path = '/admin/clients/' + client;
-    const read = async () => {
-      const response = await call(path, { headers });
-      expect(response.status).toBe(200);
-      return response.json<{ sessionDate: string; sharingRevision?: string }>();
-    };
-    const { sharingRevision } = await read();
-    const edit = (selected?: string) =>
-      call(path, {
-        method: 'PUT',
-        headers: { ...headers, ...(selected ? { 'X-Rehearsal-Operation': selected } : {}) },
-        body: JSON.stringify({ ...input, sessionDate: changed, expectedRevision: sharingRevision }),
+    const headers = await ownerHeaders(local);
+    const id = crypto.randomUUID();
+    const call = (path: string, init: RequestInit) =>
+      harness.fetch(new Request(local.API_ORIGIN + path, init), local);
+    const control = (action: string, operationId: string = id) =>
+      call('/__test/write-barrier/' + action, {
+        method: 'POST',
+        headers: { 'X-Synthetic-Test': 'local-only', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ operationId }),
       });
-    return { read, edit, client };
-  }
-  const selected = await fixture('Selected'),
-    independent = await fixture('Independent');
-  const arm = await control('hold');
-  let acknowledged = false;
-  const saving = selected.edit(id).then((response) => {
-    acknowledged = response.ok;
-    return response;
-  });
-  try {
-    await expect
-      .poll(async () => acknowledged || (await control('held')).status === 204)
-      .toBe(true);
-    expect((await selected.read()).sessionDate, 'date visible before release').toBe(original);
-    expect(arm.status).toBe(204);
-    expect((await control('release', crypto.randomUUID())).status).toBe(409);
-    expect((await independent.edit()).status).toBe(200);
-    expect((await independent.read()).sessionDate).toBe(changed);
-    expect((await selected.read()).sessionDate).toBe(original);
-  } finally {
-    await control('release');
-  }
-  const reply = await saving;
-  expect(reply.status).toBe(200);
-  expect((await reply.json<{ sessionDate: string }>()).sessionDate).toBe(changed);
-  expect((await selected.read()).sessionDate).toBe(changed);
-  expect((await control('release')).status).toBe(409);
-  const audits = await env.DB.prepare(
-    "SELECT request_id FROM audit_events WHERE action='client.edited' AND outcome='ok' AND entity_id=?",
-  )
-    .bind(selected.client)
-    .all();
-  expect(audits.results).toEqual([{ request_id: reply.headers.get('X-Request-Id') }]);
-});
+    const original = '2027-01-02',
+      changed = '2027-01-03';
+    async function fixture(firstName: string) {
+      const input = {
+        firstName,
+        lastName: 'Example',
+        email: 'portrait@example.invalid',
+        sessionDate: original,
+        ...(legacy ? { shootType: 'family' } : { sessionTypeId: '01K00000000000000000000003' }),
+      };
+      const created = await call('/admin/clients', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(input),
+      });
+      expect(created.status).toBe(201);
+      const { id: client } = await created.json<{ id: string }>();
+      const path = '/admin/clients/' + client;
+      const read = async () => {
+        const response = await call(path, { headers });
+        expect(response.status).toBe(200);
+        return response.json<{ sessionDate: string; sharingRevision?: string }>();
+      };
+      const { sharingRevision } = await read();
+      const edit = (selected?: string) =>
+        call(path, {
+          method: 'PUT',
+          headers: { ...headers, ...(selected ? { 'X-Rehearsal-Operation': selected } : {}) },
+          body: JSON.stringify({
+            ...input,
+            sessionDate: changed,
+            expectedRevision: sharingRevision,
+          }),
+        });
+      return { read, edit, client };
+    }
+    const selected = await fixture('Selected'),
+      independent = await fixture('Independent');
+    const arm = await control('hold');
+    let pauseId = '';
+    const backup = vi.fn(async () => {
+      await ops.writeOwner(releaseId, pauseId);
+      await evictDurableObject(ops.stub());
+      expect((await ops.call('schedules/resume', { releaseId, pauseId })).status).toBe(409);
+      return createBackup(env, new Date());
+    });
+    const bookmark = vi.fn(async () => 'synthetic-bookmark');
+    const capturePoint = () =>
+      captureRecovery({ releaseId, pauseId }, ops.call, {
+        backup,
+        bookmark,
+        verify: async (key, mark) =>
+          Boolean(await env.RECOVERY.head(key)) && mark === 'synthetic-bookmark',
+      });
+    let operationId = '';
+    const reconcile = (closure = pauseId, token?: string) =>
+      ops.call('recovery/reconcile-write', { releaseId, pauseId: closure, operationId }, token);
+    let acknowledged = false;
+    const saving = selected.edit(id).then((response) => {
+      acknowledged = response.ok;
+      return response;
+    });
+    try {
+      await expect
+        .poll(async () => acknowledged || (await control('held')).status === 204)
+        .toBe(true);
+      expect((await selected.read()).sessionDate, 'date visible before release').toBe(original);
+      expect(arm.status).toBe(204);
+      expect((await control('release', crypto.randomUUID())).status).toBe(409);
+      expect((await independent.edit()).status).toBe(200);
+      expect((await independent.read()).sessionDate).toBe(changed);
+      expect((await selected.read()).sessionDate).toBe(original);
+      expect((await ops.call('schedules/pause', { releaseId })).status).toBe(202);
+      pauseId = (await ops.status()).pauseId;
+      expect(await ops.status()).toMatchObject({
+        pauseId,
+        state: 'paused',
+        active: 0,
+        queued: 0,
+        writes: { state: 'draining', active: 1, outstanding: [{ kind: 'client-edit' }] },
+      });
+      expect((await independent.edit()).status).toBe(503);
+      await evictDurableObject(ops.stub());
+      operationId = (await ops.status()).writes.outstanding![0]!.operationId;
+      expect((await ops.status(ops.reader)).writes).not.toHaveProperty('outstanding');
+      expect((await ops.call('recovery/capture/begin', { releaseId, pauseId })).status).toBe(409);
+      await expect(capturePoint()).rejects.toThrow();
+      expect(backup).not.toHaveBeenCalled();
+      expect(bookmark).not.toHaveBeenCalled();
+      expect((await env.RECOVERY.list({ prefix: 'backups/' })).objects).toHaveLength(0);
+      if (outcome === 'cancelled') {
+        expect((await reconcile('stale')).status).toBe(409);
+        expect((await reconcile(pauseId, ops.reader)).status).toBe(403);
+        expect((await reconcile()).status).toBe(200);
+      }
+      dropCompletion = outcome === 'lost reply';
+    } finally {
+      await control('release');
+    }
+    if (outcome === 'lost reply') {
+      await expect(saving).rejects.toThrow('completion lost');
+      dropCompletion = false;
+      await evictDurableObject(ops.stub());
+      expect((await ops.status()).writes.outstanding).toEqual([
+        { operationId, kind: 'client-edit' },
+      ]);
+    } else {
+      const reply = await saving;
+      if (outcome === 'cancelled') expect(reply.ok).toBe(false);
+      else {
+        expect(reply.status).toBe(200);
+        expect((await reply.json<{ sessionDate: string }>()).sessionDate).toBe(changed);
+        expect(reply.headers.get('X-Request-Id')).toBe(operationId);
+      }
+    }
+    if (outcome !== 'normal') {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const settled = await reconcile();
+        expect(settled.status).toBe(200);
+        expect(await settled.json()).toEqual({
+          operationId,
+          disposition: outcome === 'cancelled' ? 'cancelled' : 'completed',
+        });
+      }
+    }
+    expect(await ops.status()).toMatchObject({
+      pauseId,
+      writes: { state: 'closed', active: 0, outstanding: [] },
+    });
+    const capture = (action: string, closure = pauseId, token?: string) =>
+      ops.call('recovery/capture/' + action, { releaseId, pauseId: closure }, token);
+    expect((await capture('begin', 'stale')).status).toBe(409);
+    expect((await capture('begin', pauseId, ops.reader)).status).toBe(403);
+    expect((await capture('finish')).status).toBe(409);
+    const { backup: point } = await capturePoint();
+    await expect(capturePoint()).rejects.toThrow();
+    expect(backup).toHaveBeenCalledTimes(1);
+    expect(bookmark).toHaveBeenCalledTimes(1);
+    const saved = await (await env.RECOVERY.get(point))!.json<{
+      snapshot: { tables: { clients: unknown[] } };
+    }>();
+    const expectedDate = outcome === 'cancelled' ? original : changed;
+    expect(saved.snapshot.tables.clients).toContainEqual(
+      expect.objectContaining({ id: selected.client, session_date: expectedDate }),
+    );
+    expect((await capture('finish')).status).toBe(200);
+    expect((await capture('finish')).status).toBe(200);
+    expect((await ops.call('schedules/resume', { releaseId, pauseId })).status).toBe(200);
+    expect((await selected.read()).sessionDate).toBe(expectedDate);
+    expect((await control('release')).status).toBe(409);
+    const audits = await env.DB.prepare(
+      'SELECT id,request_id,outcome FROM audit_events WHERE request_id=?',
+    )
+      .bind(operationId)
+      .all();
+    expect(audits.results).toEqual([
+      {
+        id: operationId,
+        request_id: operationId,
+        outcome: outcome === 'cancelled' ? 'error' : 'ok',
+      },
+    ]);
+  },
+);
 
 function insertFixtureRow(
   table:

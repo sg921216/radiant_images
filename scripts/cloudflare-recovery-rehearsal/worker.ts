@@ -18,7 +18,7 @@ import {
 } from '../../apps/api/src/services/backup';
 import { deleteClient, readDeletionLedger } from '../../apps/api/src/services/clientDeletion';
 import { deleteImage, imageKeys } from '../../apps/api/src/services/images';
-import { runScheduled, scheduled } from '../../apps/api/src/scheduled';
+import { runScheduled, scheduled, type StepJournal } from '../../apps/api/src/scheduled';
 import { ScheduledOperations } from '../../apps/api/src/services/scheduledOperations';
 import { sha256 } from '../../apps/api/src/services/crypto';
 
@@ -69,10 +69,11 @@ const fixtureEnv = (env: Env): Env => ({
 // The same production serialization and RPC dispatch, with only the external mail
 // provider and rehearsal control/receipt injected inside the private coordinator.
 export class RehearsalScheduledOperations extends ScheduledOperations {
-  protected override async execute(cron: string): Promise<void> {
+  protected override async execute(cron: string, step: StepJournal, runId: string): Promise<void> {
     const state = await control(this.env);
     if (!state.cron) return;
-    await runScheduled(cron, fixtureEnv(this.env), runtime(new Date()));
+    await runScheduled(cron, fixtureEnv(this.env), runtime(new Date()), step, runId);
+    if (!this.ctx.storage.kv.get('scheduled/' + runId)) return;
     await this.env.RECOVERY.put(
       'rehearsal/cron.json',
       JSON.stringify({

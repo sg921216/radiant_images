@@ -1,4 +1,9 @@
 export interface Env extends ApiBindings {
+  RELEASE_CREDENTIALS?: string;
+  RELEASE_TARGET?: string;
+  RELEASE_VERSION?: WorkerVersionMetadata;
+  RELEASE_START_CLOSED?: string;
+  releaseOperationId?: string;
   TRIAL_TARGET?: string;
   TRIAL_PROBE_CLIENT?: string;
   TRIAL_LIVE_SENDING?: string;

@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 type Interval = {
   from: string;
   until: string;
@@ -14,6 +16,7 @@ type History = {
   cacheClearedAt: string;
   feedLastReturnedPortraitAt: string | null;
   intervals: Interval[];
+  gaps?: unknown[];
 };
 type Closure = {
   affectedBuild: string;
@@ -67,6 +70,7 @@ function validateClosure(c: Closure, history: History, rows: Map<string, string>
     approved = utc(c.approvedAt);
   requireEvidence(
     utc(c.until) <= sole &&
+      utc(history.cacheClearedAt) <= sole &&
       end - sole >= 7 * 86400000 &&
       end <= approved &&
       approved <= utc(history.through),
@@ -118,7 +122,7 @@ function validateClosure(c: Closure, history: History, rows: Map<string, string>
   );
 }
 
-export function checkedExposure(acceptance: string, target: string): string[] {
+export function checkedExposure(acceptance: string, target: string, observed?: unknown): string[] {
   const sections = acceptance.split(/^### Build exposure inventory\s*$/m);
   requireEvidence(sections.length === 2, 'missing or duplicate inventory');
   const section = sections[1]!.split(/^#{1,3} /m)[0]!;
@@ -158,6 +162,14 @@ export function checkedExposure(acceptance: string, target: string): string[] {
       history.intervals.length &&
       Array.isArray(closures),
     'incomplete target history',
+  );
+  requireEvidence(
+    observed === undefined || isDeepStrictEqual(history, observed),
+    'reviewed history differs from the observed target',
+  );
+  requireEvidence(
+    history.gaps === undefined || (Array.isArray(history.gaps) && history.gaps.length === 0),
+    'unresolved serving history',
   );
   const through = utc(history.through);
   let from = utc(history.start);

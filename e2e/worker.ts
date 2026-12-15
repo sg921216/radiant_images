@@ -1,6 +1,7 @@
 // Test-only entrypoint. The production Worker never imports this module.
 import { DurableObject } from 'cloudflare:workers';
 import { createApp } from '../apps/api/src';
+import { withWriteAdmission } from '../apps/api/src/services/writeAdmission';
 import type { Env } from '../apps/api/src/env';
 import { resetSynthetic } from './adapter';
 import { changeDiscovery } from './discovery-data';
@@ -263,7 +264,8 @@ export function createSyntheticHarness(
         VERIFICATION_DELIVERY_DIGEST: trialDigest,
       };
       app ??= testApp(env.DECODER_ORIGIN);
-      return app.fetch(request, bindings);
+      const api = app;
+      return withWriteAdmission(request, bindings, (admitted) => api.fetch(request, admitted));
     },
   };
 }

@@ -35,6 +35,8 @@ jobs:
       - run: pnpm security:dependencies
       - run: pnpm security:secrets
       - run: pnpm test
+      - name: Verify admission and interrupted operations on the 001 schema
+        run: pnpm exec vitest run --config scripts/cloudflare-recovery-rehearsal/legacy-write.config.ts
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - name: Verify the controlled diagnostic retry

@@ -1,10 +1,29 @@
 import { env } from 'cloudflare:workers';
-import { runInDurableObject } from 'cloudflare:test';
+import { runInDurableObject, evictDurableObject } from 'cloudflare:test';
+import { controlFixture } from './helpers/release';
+import {
+  ReleaseOwner,
+  type ReleaseStore,
+  type ReleaseIntent,
+} from '../../../scripts/release-owner';
+import { trialStore } from '../../../scripts/live-mail-trial-store';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { healthSignal, maintain, scheduled } from '../src/scheduled';
+import {
+  healthSignal,
+  maintain,
+  scheduled,
+  runScheduled,
+  type StepJournal,
+} from '../src/scheduled';
 import { seedLocalDatabase } from '../src/db/seedData';
+import { createBackup } from '../src/services/backup';
 
-beforeEach(() => seedLocalDatabase(env.DB, true));
+beforeEach(async () => {
+  const legacy = (
+    await env.DB.prepare('PRAGMA table_info(clients)').all<{ name: string }>()
+  ).results.some((row) => row.name === 'shoot_type');
+  await seedLocalDatabase(env.DB, true, legacy ? '001' : 'V1');
+});
 
 const event = (cron: string) => ({ cron, scheduledTime: Date.now(), noRetry() {} });
 const invoke = async (name: string, cron: string) => {
@@ -24,7 +43,7 @@ test('cron awaits the private coordinator without running storage work in the fr
   const getByName = vi.fn(() => ({ run }));
   await scheduled(event('0 3 * * *'), target as typeof env);
   expect(target.SCHEDULED_OPERATIONS.getByName).toHaveBeenCalledWith('recovery');
-  expect(run).toHaveBeenCalledWith('0 3 * * *');
+  expect(run).toHaveBeenCalledWith('0 3 * * *', expect.any(Number));
   expect((await env.RECOVERY.list()).objects).toHaveLength(0);
 });
 
@@ -178,3 +197,514 @@ test('health publishes aggregate sharing, verification and delivery failures wit
     expect(stored.includes(marker)).toBe(false);
   expect(signal.failures).toMatchObject({ sharing: 1, verification: 2, delivery: 3 });
 });
+
+test('the recovery coordinator retains release ownership across eviction and rejects stale transitions', async () => {
+  const initial = trialStore(env.RECOVERY);
+  const current = () => env.SCHEDULED_OPERATIONS.getByName('recovery');
+  const permanent: ReleaseStore = {
+    read: (key) => current().readRelease(key),
+    write: (key, previous, value) => current().writeRelease(key, previous, value),
+  };
+  const plan: ReleaseIntent = {
+    operation: 'first-install',
+    releaseId: 'one',
+    target: 'studio',
+    schema: '0003',
+    starting: { apiVersion: 'original', webVersion: 'before' },
+    intended: {
+      apiVersion: 'staged',
+      webVersion: 'after',
+      api: 'a'.repeat(64),
+      web: 'b'.repeat(64),
+      assets: 'c'.repeat(64),
+      sharingMode: 'off',
+    },
+  };
+  const owner = new ReleaseOwner(initial, permanent, plan);
+  const next = new ReleaseOwner(initial, permanent, {
+    ...plan,
+    starting: { apiVersion: 'staged', webVersion: 'after' },
+    releaseId: 'two',
+    operation: 'promote',
+  });
+  const noChange = async () => {};
+  await owner.claim(true);
+  await owner.perform('block', noChange);
+  await owner.perform('triggers', noChange);
+  await owner.perform('deploy-api', noChange, {
+    releaseId: 'one',
+    schema: '0003',
+    from: '2026-11-18T00:00:00.000Z',
+    through: '2026-11-19T00:00:00.000Z',
+    webBlocked: true,
+    apiBlocked: true,
+    manualWritesBlocked: true,
+    cronsDisabled: true,
+    inventoryComplete: true,
+    admitted: [],
+    outcomes: [],
+  });
+  const key = 'release/studio/owner';
+  const before = (await initial.read(key))!;
+  const other = env.SCHEDULED_OPERATIONS.getByName('unrelated');
+  await owner.handoff();
+  expect(await initial.write(key, before.version, before.value)).toBe(false);
+  const staged = (await permanent.read(key))!;
+  expect(await other.readRelease(key)).toBeNull();
+  await evictDurableObject(current());
+  expect(await permanent.read(key)).toEqual(staged);
+  await expect(next.claim(false)).rejects.toThrow();
+  await owner.perform('capture', noChange, { pauseId: 'before' });
+  expect(await permanent.write(key, staged.version, staged.value)).toBe(false);
+  await owner.perform('deploy-web', noChange);
+  await owner.perform('resume', noChange, { pauseId: 'before' });
+  await owner.perform('open', noChange);
+  await evictDurableObject(current());
+  await expect(next.claim(false)).rejects.toThrow();
+  await owner.finish({ api: true, web: true, apiVersion: 'staged', webVersion: 'after' });
+  await next.claim(false);
+  await expect(owner.perform('block', noChange)).rejects.toThrow();
+  const { call, status } = await controlFixture();
+  const beforePause = await permanent.read(key);
+  expect((await call('schedules/pause', { releaseId: 'one' })).status).toBe(409);
+  expect(await permanent.read(key)).toEqual(beforePause);
+  expect(await status()).toMatchObject({ state: 'running', writes: { state: 'open' } });
+  expect((await call('schedules/pause', { releaseId: 'two' })).status).toBe(200);
+  expect(await status()).toMatchObject({ state: 'paused', writes: { state: 'closed' } });
+});
+
+test('an admitted daily job and its queued successor remain discoverable during a pause', async () => {
+  const { stub: current, writeOwner, status } = await controlFixture();
+  await writeOwner('one');
+  const stub = current();
+  await runInDurableObject(stub, async (instance, state) => {
+    let start!: () => void, finish!: () => void;
+    const started = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    const release = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    Reflect.set(instance, 'execute', async () => {
+      start();
+      await release;
+    });
+    const first = instance.run('0 3 * * *');
+    const second = instance.run('*/5 * * * *');
+    await started;
+    const durable = await state.storage.list({ prefix: 'scheduled/' });
+    const closing = await instance.control('studio', 'schedules/pause', true, { releaseId: 'one' });
+    finish();
+    await Promise.all([first, second]);
+    expect(closing).toMatchObject({
+      status: 202,
+      body: { state: 'draining', active: 1, queued: 1 },
+    });
+    const drained = await instance.control('studio', 'schedules/pause', true, { releaseId: 'one' });
+    expect(drained).toMatchObject({ status: 200, body: { state: 'paused', queued: 0, active: 0 } });
+    expect(drained.body).toMatchObject({ pauseId: Reflect.get(closing.body, 'pauseId') });
+    expect(durable.size).toBe(2);
+    expect((await state.storage.list({ prefix: 'scheduled/' })).size).toBe(0);
+  });
+  await evictDurableObject(stub);
+  expect(await status()).toMatchObject({ state: 'paused', queued: 0, active: 0 });
+});
+
+test.each(['0 3 * * *', '*/5 * * * *'])(
+  'paused %s does no work, including after eviction',
+  async (cron) => {
+    const stub = env.SCHEDULED_OPERATIONS.getByName('recovery');
+    await runInDurableObject(stub, async (_, state) => {
+      await state.storage.put('admission', {
+        pauseId: 'closure-one',
+        releaseId: 'one',
+        captureState: 'idle',
+      });
+    });
+    await evictDurableObject(stub);
+    await scheduled(event(cron), env);
+    expect((await env.RECOVERY.list()).objects.map((item) => item.key)).toEqual([]);
+  },
+);
+
+test('private pause persists, rejects unauthorized or stale resume and drains before explicit restart', async () => {
+  const { call, reader, writeOwner, status, stub } = await controlFixture();
+  const releaseId = 'one';
+  await writeOwner(releaseId);
+  const pause = await call('schedules/pause', { releaseId });
+  expect(pause.status).toBe(200);
+  const { pauseId } = await status();
+  expect(pauseId).toBeTruthy();
+  expect(await status(reader)).toMatchObject({ state: 'paused', pauseId, active: 0, queued: 0 });
+  expect((await status(reader)).writes).not.toHaveProperty('outstanding');
+  expect(await (await call('release/mode', undefined, reader)).json()).toEqual({
+    apiVersion: 'deployed-api',
+    sharingMode: 'on',
+  });
+  await evictDurableObject(stub());
+  for (const [token, closure, code] of [
+    ['', pauseId, 401],
+    [reader, pauseId, 403],
+    [undefined, 'stale', 409],
+    [undefined, pauseId, 409],
+  ] as const) {
+    expect((await call('schedules/resume', { releaseId, pauseId: closure }, token)).status).toBe(
+      code,
+    );
+    expect(await status()).toMatchObject({
+      pauseId,
+      state: 'paused',
+      writes: { state: 'closed', active: 0, outstanding: [] },
+    });
+    for (const cron of ['0 3 * * *', '*/5 * * * *']) await scheduled(event(cron), env);
+    expect((await env.RECOVERY.list()).objects).toHaveLength(0);
+  }
+  await writeOwner('one', pauseId);
+  expect((await call('schedules/resume', { releaseId, pauseId })).status).toBe(200);
+  expect(await status()).toMatchObject({
+    pauseId: null,
+    state: 'running',
+    writes: { state: 'open' },
+  });
+  await scheduled(event('*/5 * * * *'), env);
+  expect(await env.RECOVERY.get('operations/maintenance.json')).toBeTruthy();
+});
+
+test.each([
+  ['incorrect', 'true', 409],
+  ['deployed-api', 'false', 409],
+  ['', 'true', 503],
+  ['deployed-api', '', 503],
+] as const)(
+  'a paused release cannot resume with version "%s" and flag "%s" unlike its recorded mode',
+  async (version, enabled, code) => {
+    const { call, writeOwner, status, stub } = await controlFixture({ version, enabled });
+    const releaseId = 'one';
+    await writeOwner(releaseId);
+    await call('schedules/pause', { releaseId });
+    const { pauseId } = await status();
+    await writeOwner(releaseId, pauseId);
+    await evictDurableObject(stub());
+    const response = await call('schedules/resume', {
+      releaseId,
+      pauseId,
+      apiVersion: 'deployed-api',
+      sharingMode: 'on',
+    });
+    expect.soft(response.status).toBe(code);
+    expect
+      .soft(await status())
+      .toMatchObject({ pauseId, state: 'paused', writes: { state: 'closed' } });
+    for (const cron of ['0 3 * * *', '*/5 * * * *']) await scheduled(event(cron), env);
+    expect((await env.RECOVERY.list()).objects).toHaveLength(0);
+  },
+);
+
+test('a paused off release requires an off API before both admissions can reopen', async () => {
+  const { call, status, writeOwner } = await controlFixture();
+  const releaseId = 'off';
+  await writeOwner(releaseId, undefined, 'off');
+  await call('schedules/pause', { releaseId });
+  const { pauseId } = await status();
+  await writeOwner(releaseId, pauseId, 'off');
+  expect((await call('schedules/resume', { releaseId, pauseId })).status).toBe(409);
+  expect(await status()).toMatchObject({ state: 'paused', writes: { state: 'closed' } });
+  const off = await controlFixture({ version: 'deployed-api', enabled: 'false' });
+  expect((await off.call('schedules/resume', { releaseId, pauseId })).status).toBe(200);
+  expect(await status()).toMatchObject({ state: 'running', writes: { state: 'open' } });
+});
+
+test('a delayed pause from a previous release cannot close the new owner’s admissions', async () => {
+  const { call, status, writeOwner } = await controlFixture();
+  const pause = (releaseId?: string) => call('schedules/pause', { releaseId });
+  expect.soft((await pause()).status).toBe(400);
+  expect.soft((await pause('bad id')).status).toBe(400);
+  expect.soft((await pause('one')).status).toBe(409);
+  await writeOwner('two');
+  expect.soft((await pause('one')).status).toBe(409);
+  expect.soft(await status()).toMatchObject({ state: 'running', writes: { state: 'open' } });
+  expect((await pause('two')).status).toBe(200);
+  const { pauseId } = await status();
+  expect((await pause('one')).status).toBe(409);
+  expect(await status()).toMatchObject({ state: 'paused', pauseId });
+});
+
+test('indeterminate send cannot be cancelled or replayed by interrupted-write recovery', async () => {
+  const { stub, writeOwner, call, status } = await controlFixture();
+  await writeOwner('one');
+  const operationId = await stub().beginWrite('mail');
+  expect((await call('schedules/pause', { releaseId: 'one' })).status).toBe(202);
+  const { pauseId } = await status();
+  for (let i = 0; i < 2; i++) {
+    await evictDurableObject(stub());
+    expect(
+      (await call('recovery/reconcile-write', { releaseId: 'one', pauseId, operationId })).status,
+    ).toBe(503);
+    expect((await call('recovery/capture/begin', { releaseId: 'one', pauseId })).status).toBe(409);
+  }
+  expect((await status()).writes).toEqual({
+    state: 'draining',
+    active: 1,
+    outstanding: [{ operationId, kind: 'mail' }],
+  });
+  expect(await env.DB.prepare('SELECT count(*) AS sends FROM client_emails').first('sends')).toBe(
+    0,
+  );
+});
+test('unreadable inventory or pause state keeps capture, resume and scheduled work closed', async () => {
+  const { stub, call, writeOwner, status } = await controlFixture();
+  await writeOwner('one');
+  await call('schedules/pause', { releaseId: 'one' });
+  const { pauseId } = await status();
+  await writeOwner('one', pauseId);
+  await runInDurableObject(stub(), async (_, state) => {
+    await state.storage.put('write/unreadable', { kind: 'mail' });
+  });
+  for (const route of ['schedules/status', 'schedules/resume', 'recovery/capture/begin'])
+    expect(
+      (await call(route, route === 'schedules/status' ? undefined : { pauseId, releaseId: 'one' }))
+        .status,
+    ).toBe(503);
+  await runInDurableObject(stub(), async (_, state) => {
+    await state.storage.put('admission', 'corrupt');
+  });
+  await expect(scheduled(event('0 3 * * *'), env)).rejects.toThrow();
+  expect((await env.RECOVERY.list()).objects).toHaveLength(0);
+});
+
+test('a pause with unreadable ownership or an unresolved run never acknowledges a drain', async () => {
+  const { stub, call, writeOwner, status } = await controlFixture();
+  const body = { releaseId: 'one' };
+  await stub().writeRelease('release/studio/owner', null, 'unreadable');
+  expect((await call('schedules/pause', body)).status).toBe(503);
+  expect(await status()).toMatchObject({ state: 'running' });
+  await writeOwner('one');
+  await runInDurableObject(stub(), async (_, state) => {
+    await state.storage.put('scheduled/outstanding', {
+      runId: 'outstanding',
+      state: 'active',
+      cron: '0 3 * * *',
+    });
+  });
+  await evictDurableObject(stub());
+  expect((await call('schedules/pause', body)).status).toBe(202);
+  const { pauseId } = await status();
+  await writeOwner('one', pauseId);
+  expect((await call('schedules/resume', { ...body, pauseId })).status).toBe(409);
+  expect((await call('recovery/capture/begin', { ...body, pauseId })).status).toBe(409);
+  expect(await status()).toMatchObject({ state: 'draining', active: 1, pauseId });
+});
+
+test('redelivery of the daily occurrence cannot create another backup after restart', async () => {
+  const occurrence = event('0 3 * * *');
+  await scheduled(occurrence, env);
+  const before = await env.RECOVERY.list({ prefix: 'backups/' });
+  expect(before.objects).toHaveLength(1);
+  await evictDurableObject(env.SCHEDULED_OPERATIONS.getByName('recovery'));
+  await scheduled(occurrence, env);
+  expect((await env.RECOVERY.list({ prefix: 'backups/' })).objects.map((o) => o.key)).toEqual(
+    before.objects.map((o) => o.key),
+  );
+});
+
+test('scheduled reconciliation cancels the queued worker before its delayed dispatch', async () => {
+  const { stub, writeOwner, call } = await controlFixture();
+  await writeOwner('one');
+  let wake!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    wake = resolve;
+  });
+  const calls: string[] = [];
+  const current = stub();
+  await runInDurableObject(current, async (instance) => {
+    Reflect.set(instance, 'execute', async (cron: string) => {
+      calls.push(cron);
+      await wait;
+    });
+  });
+  const first = current.run('0 3 * * *');
+  const second = current.run('*/5 * * * *');
+  try {
+    expect((await call('schedules/pause', { releaseId: 'one' })).status).toBe(202);
+    const { pauseId, scheduledRuns } = await (
+      await call('schedules/status')
+    ).json<{ pauseId: string; scheduledRuns: { runId: string; state: string }[] }>();
+    const runId = scheduledRuns.find((row) => row.state === 'queued')!.runId;
+    const body = { pauseId, releaseId: 'one', runId };
+    for (let i = 0; i < 2; i++) {
+      const response = await call('schedules/reconcile', body);
+      expect.soft(response.status).toBe(200);
+      expect.soft(await response.json()).toEqual({ runId, disposition: 'cancelled' });
+    }
+  } finally {
+    wake();
+    await Promise.all([first, second]);
+  }
+  expect(calls).toEqual(['0 3 * * *']);
+});
+
+test('scheduled reconciliation fences a delayed backup acknowledgement before history or health', async () => {
+  const { stub, writeOwner, status } = await controlFixture();
+  const releaseId = 'one';
+  await writeOwner(releaseId);
+  let release!: () => void, written!: () => void;
+  const reply = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const backupWritten = new Promise<void>((resolve) => {
+    written = resolve;
+  });
+  const runtime = { now: () => new Date(), fetch: async () => new Response('', { status: 503 }) };
+  await runInDurableObject(stub(), async (instance) => {
+    Reflect.set(instance, 'execute', (cron: string, step: StepJournal, runId: string) =>
+      runScheduled(
+        cron,
+        env,
+        runtime,
+        (name, effect) =>
+          step(name, async () => {
+            const result = await effect();
+            if (name === 'backup') {
+              written();
+              await reply;
+            }
+            return result;
+          }),
+        runId,
+      ),
+    );
+    const running = instance.run('0 3 * * *', Date.now());
+    try {
+      await Promise.race([backupWritten, running]);
+      const call = (route: string, payload: object) =>
+        instance.control('studio', route, true, payload);
+      const pause = await call('schedules/pause', { releaseId });
+      expect(pause.status).toBe(202);
+      if (!('scheduledRuns' in pause.body)) throw Error('missing snapshot');
+      const { pauseId, scheduledRuns } = pause.body;
+      const runId = scheduledRuns[0]!.runId;
+      const body = { releaseId, pauseId, runId };
+      expect((await call('schedules/reconcile', body)).body).toEqual({
+        runId,
+        disposition: 'cancelled',
+      });
+      expect((await call('recovery/capture/begin', { releaseId, pauseId })).status).toBe(200);
+    } finally {
+      release();
+      await running;
+    }
+  });
+  expect(await status()).toMatchObject({ state: 'paused', active: 0, captureState: 'held' });
+  expect(await env.RECOVERY.get('health/latest.json')).toBeNull();
+  expect(
+    await env.DB.prepare("SELECT 1 FROM audit_events WHERE action='scheduled.history'").first(),
+  ).toBeNull();
+  expect((await env.RECOVERY.list({ prefix: 'backups/' })).objects).toHaveLength(1);
+});
+
+test.each(['0 3 * * *', '*/5 * * * *'])(
+  'scheduled reconciliation after restart refuses unknown %s effects and unrelated prior results',
+  async (cron) => {
+    const { stub, writeOwner, call, status, reader } = await controlFixture();
+    await writeOwner('one');
+    const runId = crypto.randomUUID();
+    const inject = async (steps: object) =>
+      runInDurableObject(stub(), async (_, state) => {
+        await state.storage.put('scheduled/' + runId, {
+          runId,
+          state: 'active',
+          cron,
+          occurrence: Date.now(),
+          ...steps,
+        });
+      });
+    await inject({ step: 'maintenance', completed: [] });
+    await evictDurableObject(stub());
+    const releaseId = 'one';
+    expect((await call('schedules/pause', { releaseId })).status).toBe(202);
+    const { pauseId } = await status();
+    const body = { releaseId, pauseId, runId };
+    const path = 'schedules/reconcile';
+    expect((await call(path, body, reader)).status).toBe(403);
+    expect((await call(path, { ...body, pauseId: 'stale' })).status).toBe(409);
+    expect((await call(path, body)).status).toBe(503);
+    const completed =
+      cron === '0 3 * * *' ? ['maintenance', 'backup', 'history', 'health'] : ['maintenance'];
+    const backup = cron === '0 3 * * *' ? await createBackup(env, new Date()) : undefined;
+    if (backup) {
+      await inject({
+        step: null,
+        completed,
+        backup: backup.replace(/[^/]+\.json$/, '0'.repeat(26) + '.json'),
+      });
+      expect((await call(path, body)).status).toBe(503);
+    }
+    await inject({ step: null, completed, backup });
+    await evictDurableObject(stub());
+    expect((await call(path, body)).status).toBe(503);
+    expect(await status()).toMatchObject({ active: 1, state: 'draining' });
+    expect((await call('recovery/capture/begin', { releaseId, pauseId })).status).toBe(409);
+  },
+);
+
+test.each([
+  ['*/5 * * * *', 'maintenance', 'completed'],
+  ['0 3 * * *', 'backup', 'cancelled'],
+  ['0 3 * * *', 'history', 'cancelled'],
+  ['0 3 * * *', 'health', 'completed'],
+] as const)(
+  'scheduled reconciliation settles %s after losing the %s result without repeating it',
+  async (cron, interrupt, disposition) => {
+    const { stub, writeOwner, call, status } = await controlFixture();
+    const releaseId = 'one';
+    await writeOwner(releaseId);
+    const occurrence = Date.now();
+    const runtime = {
+      now: () => new Date(occurrence),
+      fetch: async () => new Response('', { status: 503 }),
+    };
+    await runInDurableObject(stub(), async (instance) => {
+      const execute = async (name: string, step: StepJournal, runId: string) =>
+        runScheduled(
+          name,
+          env,
+          runtime,
+          (label, effect) =>
+            step(label, async () => {
+              const result = await effect();
+              if (label === interrupt) throw Error('lost_acknowledgement');
+              return result;
+            }),
+          runId,
+        );
+      Reflect.set(instance, 'execute', execute);
+      await expect(instance.run(cron, occurrence)).rejects.toThrow('maintenance_failed');
+    });
+    await evictDurableObject(stub());
+    const pause = await call('schedules/pause', { releaseId });
+    expect(pause.status).toBe(202);
+    const { pauseId, scheduledRuns } = await pause.json<{
+      pauseId: string;
+      scheduledRuns: { runId: string }[];
+    }>();
+    const runId = scheduledRuns[0]!.runId;
+    const body = { releaseId, pauseId, runId };
+    const objects = async () =>
+      (await env.RECOVERY.list()).objects.map(({ key, version }) => [key, version]);
+    const before = await objects();
+    if (cron === '0 3 * * *') {
+      expect(before.filter(([key]) => key!.startsWith('backups/'))).toEqual([
+        ['backups/' + runId + '.json', expect.any(String)],
+      ]);
+    }
+    for (let i = 0; i < 2; i++) {
+      const settled = await call('schedules/reconcile', body);
+      expect(settled.status).toBe(200);
+      expect(await settled.json()).toEqual({ runId, disposition });
+      await evictDurableObject(stub());
+    }
+    expect(await status()).toMatchObject({ active: 0, state: 'paused' });
+    expect((await call('recovery/capture/begin', { releaseId, pauseId })).status).toBe(200);
+    expect(await objects()).toEqual(before);
+  },
+);

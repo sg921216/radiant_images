@@ -198,16 +198,17 @@ function qualified(
   return elapsed >= 0 && elapsed <= 300000;
 }
 // Recheck the individual observations exported by finish before promoting the archive.
-export function hasInquiryReceipts(
+function hasReceipts(
   result: Pick<TrialKey, 'trial' | 'candidateId'> & {
     started: number;
     startedAt: string;
     finishedAt: string;
     cases: { id: string; admittedAt: string; dispatch?: Dispatch; receipt?: Receipt }[];
   },
+  trial: TrialKey['trial'],
 ) {
   if (
-    result.trial !== 'T071' ||
+    result.trial !== trial ||
     !opaque(result.candidateId) ||
     !utc(result.startedAt) ||
     !utc(result.finishedAt) ||
@@ -236,6 +237,11 @@ export function hasInquiryReceipts(
   }
   return true;
 }
+export const hasInquiryReceipts = (result: Parameters<typeof hasReceipts>[0]) =>
+  hasReceipts(result, 'T071');
+export const hasVerificationReceipts = (result: Parameters<typeof hasReceipts>[0]) =>
+  hasReceipts(result, 'T073');
+
 export class TrialRunner {
   constructor(private readonly env: Environment) {}
   private async owner(p: TrialPlan) {

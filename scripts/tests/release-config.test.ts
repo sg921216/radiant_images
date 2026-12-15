@@ -3,14 +3,22 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { join, resolve, dirname, basename } from 'node:path';
+import { join, dirname, basename } from 'node:path';
 import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { prepareRelease } from '../prepare-release';
 import { marketingPaths, documentAliases } from '../../e2e/marketing-routes';
-import { qualifiedArchive, releaseManifests } from '../release-artifacts';
+import {
+  qualifiedArchive,
+  qualifyCandidate,
+  releaseManifests,
+  verifyDeployedDelivery,
+} from '../release-artifacts';
 import { readDescriptionSnapshot } from '../release-descriptions';
+import { checkedExposure } from '../release-exposure';
 import { defaultDescriptions } from '../../packages/shared/src/schemas/siteContent';
 import { DatabaseSync } from 'node:sqlite';
+import { zipSync } from 'fflate';
+import { unpackRelease } from '../release-package';
 
 function checkWorkerRoutes(rules: string[]) {
   const routed = (path: string) =>
@@ -92,7 +100,9 @@ function releaseFixture(directory: string) {
     destination = hash('destination');
   const candidateInfo = {
     candidateId: 'fixture-build',
-    ...digests,
+    api: digests.api!,
+    web: digests.web!,
+    assets: digests.assets!,
     apiVersion: 'private-api-version',
     webVersion: 'private-web-version',
   };
@@ -140,7 +150,20 @@ function releaseFixture(directory: string) {
       };
     }),
   };
-  const evidence = { t074: candidateProof, t071: inquiry };
+  const deliveryDigest = hash('verification-delivery');
+  const verification = {
+    ...inquiry,
+    trial: 'T073',
+    runId: 'verification-run',
+    deliveryDigest,
+    summaryCount: inquiry.started,
+    delivery: deliveryDigest,
+    cases: inquiry.cases.map((c) => ({
+      ...c,
+      dispatch: { ...c.dispatch, source: 'code-request' },
+    })),
+  };
+  const evidence = { t074: candidateProof, t071: inquiry, t073: verification };
   const snapshotPath = join(directory, 'descriptions.json');
   const closureRead = {
     releaseId: 'release-one',
@@ -164,6 +187,7 @@ function releaseFixture(directory: string) {
     RELEASE_QUALIFICATION: evidencePath,
     RELEASE_SENDER_PROFILE: sender,
     RELEASE_DESTINATION_PROFILE: destination,
+    VERIFICATION_DELIVERY_DIGEST: deliveryDigest,
     RELEASE_DESCRIPTION_SNAPSHOT: snapshotPath,
     RELEASE_ID: closureRead.releaseId,
     RELEASE_PAUSE_ID: closureRead.pauseId,
@@ -194,6 +218,119 @@ function releaseFixture(directory: string) {
     checkDescriptions,
   };
 }
+
+test('the protected archive must match the pinned package and cannot write outside it', () =>
+  withRelease(({ directory }) => {
+    const files = {
+      'api/index.js': Buffer.from('export default {};'),
+      'web/worker.js': Buffer.from('export default {};'),
+      'assets/index.html': Buffer.from('home'),
+    };
+    const bytes = zipSync(files);
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    const output = join(directory, 'packaged');
+    const check = (body: Uint8Array, pin: string) => unpackRelease(body, pin, output);
+    expect.soft(() => check(bytes, '0'.repeat(64))).toThrow();
+    const other = zipSync({ ...files, 'assets/../../other.txt': Buffer.from('unexpected') });
+    expect.soft(() => check(other, createHash('sha256').update(other).digest('hex'))).toThrow();
+    check(bytes, digest);
+    expect(readFileSync(join(output, 'assets/index.html'))).toEqual(files['assets/index.html']);
+  }));
+
+test('an enabled pair requires matching T073 delivery and sender even with all approvals checked', () =>
+  withRelease(({ archive, qualification, evidencePath, evidence, hash }) => {
+    const settings = { ...qualification, SESSION_SHARING_ENABLED: 'true' };
+    const verify = (proof: object) => {
+      writeFileSync(evidencePath, JSON.stringify(proof));
+      return qualifyCandidate(settings);
+    };
+    for (const change of [
+      { deliveryDigest: hash('changed') },
+      { deliveryDigest: undefined },
+      { senderProfileId: hash('other') },
+      { senderProfileId: undefined },
+      { summaryCount: 9 },
+      { status: 'failed' },
+      { cases: evidence.t071.cases },
+      { cases: [...evidence.t073.cases.slice(1), evidence.t073.cases[1]] },
+    ])
+      expect
+        .soft(() => verify({ ...evidence, t073: { ...evidence.t073, ...change } }))
+        .toThrow(/verification/i);
+    expect.soft(() => verify({ ...evidence, t073: undefined })).toThrow(/verification/i);
+    expect(verify(evidence)).toMatchObject({ verificationRunId: evidence.t073.runId });
+    for (const value of [undefined, hash('different')])
+      expect
+        .soft(() => qualifyCandidate({ ...settings, VERIFICATION_DELIVERY_DIGEST: value }))
+        .toThrow();
+    writeFileSync(join(archive, 'web', 'worker.js'), 'export default {updated: true};');
+    const web = releaseManifests(archive).web.sha256;
+    const changed = { ...evidence, t074: { ...evidence.t074, web } };
+    expect(() => verify(changed)).toThrow(/candidate/);
+    expect(verify({ ...changed, t071: { ...evidence.t071, web } })).toMatchObject({
+      verificationRunId: evidence.t073.runId,
+    });
+  }));
+
+test('both V1 modes keep ingress closed when deployed delivery differs from the T071 cohort', () =>
+  withRelease(({ archive, qualification, evidencePath, evidence, hash }) => {
+    writeFileSync(evidencePath, JSON.stringify(evidence));
+    const { api, web, assets, senderProfileId, destinationProfileId } = evidence.t071;
+    for (const mode of ['off', 'on']) {
+      const deployed = {
+        api,
+        web,
+        assets,
+        senderProfileId,
+        destinationProfileId,
+        webVersion: 'public-web',
+        apiVersion: 'public-api',
+        webOrigin: qualification.WEB_ORIGIN,
+        apiOrigin: qualification.API_ORIGIN,
+        releaseId: qualification.RELEASE_ID,
+        webBlocked: true,
+        apiBlocked: true,
+        sharingMode: mode,
+        ...(mode === 'on' && { deliveryDigest: evidence.t073.deliveryDigest }),
+      };
+      for (const change of [
+        ...['api', 'web', 'assets', 'senderProfileId', 'destinationProfileId'].flatMap((k) => [
+          { [k]: undefined },
+          { [k]: hash('changed') },
+        ]),
+        { apiBlocked: false },
+        ...(mode === 'on'
+          ? [{ deliveryDigest: undefined }, { deliveryDigest: hash('different') }]
+          : []),
+        { webBlocked: false },
+        { releaseId: 'other' },
+        { sharingMode: 'unknown' },
+        { webVersion: 'unrelated' },
+        { apiVersion: undefined },
+      ]) {
+        let open = false;
+        const verify = (snapshot: object) =>
+          verifyDeployedDelivery(
+            {
+              ...qualification,
+              SESSION_SHARING_ENABLED: String(mode === 'on'),
+              RELEASE_API_VERSION: deployed.apiVersion,
+              RELEASE_WEB_VERSION: deployed.webVersion,
+            },
+            snapshot,
+          );
+        expect
+          .soft(() => {
+            verify({ ...deployed, ...change });
+            open = true;
+          })
+          .toThrow();
+        expect.soft(open).toBe(false);
+        expect(verify(deployed)).toMatchObject({ ...deployed, inquiryRunId: evidence.t071.runId });
+      }
+      expect(qualifyCandidate(qualification).archive).toBe(archive);
+    }
+  }));
 
 test('release qualification compares all eight saved and packaged descriptions under the same closure', () =>
   withRelease((fixture) => {
@@ -402,39 +539,86 @@ test(
         ].join('\n');
       };
       const exposure = { history, closures: [] };
-      const prepare = (kind: 'api' | 'web', flag = 'false') =>
-        execFileSync(
-          process.execPath,
-          [
-            '--import',
-            pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href,
-            resolve('scripts/prepare-release.ts'),
-            kind,
-          ],
+      const historyPath = join(directory, 'serving-history.json');
+      writeFileSync(historyPath, JSON.stringify(history));
+      const prepare = (
+        kind: 'api' | 'web' | 'preflight' | 'check-web' | 'check-api',
+        flag = 'false',
+        options: Record<string, string> = {},
+      ) =>
+        prepareRelease(
+          kind,
           {
-            cwd: directory,
-            stdio: 'pipe',
-            env: {
-              ...process.env,
-              PUBLIC_CONTACT_EMAIL: 'hello@release-fixture.dev',
-              TURNSTILE_SITE_KEY: 'fixture-approved-site-key',
-              WEB_WORKER_NAME: 'fixture-web',
-              API_WORKER_NAME: 'fixture-api',
-              D1_DATABASE_NAME: 'fixture-db',
-              MEDIA_BUCKET: 'fixture-media',
-              RECOVERY_BUCKET: 'fixture-recovery',
-              OWNER_ALLOWLIST: 'owner@example.test',
-              GOOGLE_CLIENT_ID: 'fixture-client-id',
-              SESSION_SHARING_ENABLED: flag,
-              ...qualification,
-            },
+            PUBLIC_CONTACT_EMAIL: 'hello@release-fixture.dev',
+            TURNSTILE_SITE_KEY: 'fixture-approved-site-key',
+            WEB_WORKER_NAME: 'fixture-web',
+            API_WORKER_NAME: 'fixture-api',
+            D1_DATABASE_NAME: 'fixture-db',
+            MEDIA_BUCKET: 'fixture-media',
+            RECOVERY_BUCKET: 'fixture-recovery',
+            OWNER_ALLOWLIST: 'owner@example.test',
+            GOOGLE_CLIENT_ID: 'fixture-client-id',
+            SESSION_SHARING_ENABLED: flag,
+            RELEASE_SERVING_HISTORY: historyPath,
+            ...qualification,
+            ...options,
           },
+          directory,
         );
       expect.soft(() => prepare('api')).toThrow();
       writeFileSync(evidencePath, JSON.stringify(evidence));
       const original = readFileSync('specs/002-radiant-images-v1-intent/acceptance.md', 'utf8');
       writeFileSync(acceptancePath, original);
       for (const mode of ['true', 'false']) expect.soft(() => prepare('api', mode)).toThrow();
+      const targetPath = join(directory, 'target.json');
+      const predecessorEnv = {
+        RELEASE_OPERATION: 'publish-bounded-001',
+        RELEASE_TOOLING: hash('tooling'),
+        RELEASE_TARGET_SNAPSHOT: targetPath,
+      };
+      const starting = {
+        webOrigin: qualification.WEB_ORIGIN,
+        apiOrigin: qualification.API_ORIGIN,
+        webVersion: 'deployed-web',
+        apiVersion: 'deployed-api',
+        schema: '0003',
+        sharingMode: 'off',
+        installation: 'original',
+        api: hash('original'),
+      };
+      const pair = { api: inquiry.api, web: inquiry.web, assets: inquiry.assets };
+      const result = { ...pair, tooling: predecessorEnv.RELEASE_TOOLING, status: 'passed' };
+      const predecessor = {
+        ...pair,
+        starting,
+        build: 'bounded-001',
+        schema: '0003',
+        migrations: [],
+        sharingMode: 'off',
+        archivedFeed: 'photo-free',
+        boundedFeed: '/public/001/bootstrap',
+        deadlineVerified: true,
+        rehearsals: { T076a: result, T076b: result, T076c: result, T076k: result },
+      };
+      writeFileSync(evidencePath, JSON.stringify({ predecessor }));
+      writeFileSync(targetPath, JSON.stringify(starting));
+      expect.soft(() => prepare('api', 'false', predecessorEnv)).not.toThrow();
+      const staged = JSON.parse(
+        readFileSync(join(directory, '.wrangler/release-api.jsonc'), 'utf8'),
+      );
+      expect.soft(staged.vars.RELEASE_START_CLOSED).toBe(qualification.RELEASE_ID);
+      expect.soft(staged.d1_databases[0]).not.toHaveProperty('migrations_dir');
+      expect.soft(() => prepare('web', 'false', predecessorEnv)).not.toThrow();
+      const installed = { ...starting, installation: 'qualified', api: pair.api };
+      writeFileSync(targetPath, JSON.stringify(installed));
+      expect.soft(() => prepare('web', 'false', predecessorEnv)).toThrow();
+      writeFileSync(
+        evidencePath,
+        JSON.stringify({ predecessor: { ...predecessor, starting: installed } }),
+      );
+      expect.soft(() => prepare('api', 'false', predecessorEnv)).toThrow();
+      expect.soft(() => prepare('web', 'false', predecessorEnv)).not.toThrow();
+      writeFileSync(evidencePath, JSON.stringify(evidence));
       for (const markdown of [
         acceptance('unknown', exposure),
         acceptance('exposed_without_deadline', exposure),
@@ -476,12 +660,15 @@ test(
         acceptance('exposed_without_deadline', { history, closures: [closure] }),
       );
       expect.soft(prepare('web').toString()).toContain('approved exposure exception');
-      const resolvedHistory = { ...history, cacheClearedAt: reviewed };
+      const cleared = '2026-11-11T00:00:00.000Z';
+      const resolvedHistory = { ...history, cacheClearedAt: cleared };
       const identified = {
         ...closure,
+        soleFrom: cleared,
         lastPossiblePortraitResponseAt: transition,
         lastResponseEvidence: 'legacy feed logs and cache history',
       };
+      writeFileSync(historyPath, JSON.stringify(resolvedHistory));
       writeFileSync(
         acceptancePath,
         acceptance('exposed_without_deadline', {
@@ -496,6 +683,78 @@ test(
       );
       expect.soft(() => prepare('web')).toThrow();
       writeFileSync(acceptancePath, acceptance('no_public_portraits', exposure));
+      // Approval cannot fill a gap, replace an independent read, or start the soak early.
+      for (const mode of ['true', 'false']) expect.soft(() => prepare('api', mode)).toThrow();
+      writeFileSync(historyPath, JSON.stringify(history));
+      expect
+        .soft(() => prepare('preflight', 'false', { RELEASE_DESCRIPTION_SNAPSHOT: '' }))
+        .not.toThrow();
+      expect
+        .soft(() => prepare('check-api', 'false', { RELEASE_DESCRIPTION_SNAPSHOT: '' }))
+        .not.toThrow();
+      expect
+        .soft(() => prepare('check-web', 'false', { RELEASE_DESCRIPTION_SNAPSHOT: '' }))
+        .not.toThrow();
+      expect.soft(() => prepare('api', 'false', { RELEASE_DESCRIPTION_SNAPSHOT: '' })).toThrow();
+      for (const partial of [
+        { ...history, gaps: [{ from: null, until: epoch, source: 'missing routing logs' }] },
+        { ...history, gaps: [{ from: epoch, until: transition, builds: [] }] },
+        {
+          ...history,
+          intervals: [{ ...history.intervals[0], from: undefined }, history.intervals[1]],
+        },
+        { ...history, intervals: [{ ...history.intervals[0], builds: [] }, history.intervals[1]] },
+        {
+          ...history,
+          intervals: [{ ...history.intervals[0], builds: [hash('missing')] }, history.intervals[1]],
+        },
+        { ...history, cacheClearedAt: '2026-11-11T00:00:00.001Z' },
+        {
+          ...history,
+          intervals: [
+            history.intervals[0],
+            { ...history.intervals[1], until: cleared, builds: [], noPublicTraffic: true },
+            { ...history.intervals[1], from: cleared },
+          ],
+        },
+      ]) {
+        const markdown = acceptance('unknown', { history: partial, closures: [closure] });
+        expect.soft(() => checkedExposure(markdown, history.target)).toThrow();
+      }
+      const privateStart = {
+        ...history,
+        intervals: [
+          { ...history.intervals[0], builds: [], noPublicTraffic: true },
+          history.intervals[1],
+        ],
+      };
+      expect(
+        checkedExposure(
+          acceptance('no_public_portraits', { history: privateStart, closures: [] }, false),
+          history.target,
+        ),
+      ).toEqual([nextWeb + ' verified_deadline']);
+      expect(checkedExposure(acceptance('no_public_portraits', exposure), history.target)).toEqual([
+        priorWeb + ' no_public_portraits',
+        nextWeb + ' verified_deadline',
+      ]);
+      const restarted = {
+        ...history,
+        intervals: [
+          history.intervals[0],
+          { ...history.intervals[1], until: cleared, builds: [], noPublicTraffic: true },
+          { ...history.intervals[1], from: cleared },
+        ],
+      };
+      expect(
+        checkedExposure(
+          acceptance('unknown', {
+            history: restarted,
+            closures: [{ ...closure, soleFrom: cleared }],
+          }),
+          history.target,
+        ),
+      ).toContain(priorWeb + ' approved exposure exception');
       for (const [group, [name, contents]] of Object.entries(files)) {
         const file = join(archive, group, name);
         writeFileSync(
@@ -539,6 +798,20 @@ test(
       );
       expect.soft(() => prepare('api')).toThrow();
       writeFileSync(evidencePath, JSON.stringify(evidence));
+      prepare('api', 'true');
+      const enabled = JSON.parse(
+        readFileSync(join(directory, '.wrangler/release-api.jsonc'), 'utf8'),
+      );
+      expect(enabled.vars).toMatchObject({
+        SESSION_SHARING_ENABLED: 'true',
+        VERIFICATION_DELIVERY_DIGEST: evidence.t073.deliveryDigest,
+      });
+      prepare('web', 'true');
+      const enabledWeb = JSON.parse(
+        readFileSync(join(directory, '.wrangler/release-web.jsonc'), 'utf8'),
+      );
+      expect(enabledWeb.vars).not.toHaveProperty('VERIFICATION_DELIVERY_DIGEST');
+      expect(enabledWeb.vars).not.toHaveProperty('SESSION_SHARING_ENABLED');
       prepare('api');
       const config = JSON.parse(
         readFileSync(join(directory, '.wrangler/release-api.jsonc'), 'utf-8'),
@@ -549,6 +822,10 @@ test(
       expect.soft(config.workers_dev).toBe(false);
       expect.soft(config.preview_urls).toBe(false);
       expect.soft(config.vars.SESSION_SHARING_ENABLED).toBe('false');
+      expect.soft(config.vars.RELEASE_TARGET).toBe('fixture-api');
+      expect.soft(config.version_metadata).toEqual({ binding: 'RELEASE_VERSION' });
+      expect.soft(config.vars).not.toHaveProperty('RELEASE_CREDENTIALS');
+      expect.soft(config.triggers.crons).toEqual(['*/5 * * * *', '0 3 * * *']);
       expect(config.durable_objects.bindings).toContainEqual({
         name: 'SCHEDULED_OPERATIONS',
         class_name: 'ScheduledOperations',

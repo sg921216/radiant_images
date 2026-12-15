@@ -60,7 +60,9 @@ export async function restoreStatus(env: Env) {
   if (!row) throw new Error('lifecycle_state_missing');
   return row.status;
 }
-export async function createBackup(env: Env, now: Date): Promise<string> {
+export async function createBackup(env: Env, now: Date, runId?: string): Promise<string> {
+  if (runId !== undefined && !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(runId))
+    throw new Error('invalid_backup_run');
   if (await restoreStatus(env)) throw new Error('restore_in_progress');
   await requireStorageCapacity(env, BACKUP_MAX_BYTES);
   await ensureDeletionLedger(env);
@@ -99,14 +101,35 @@ export async function createBackup(env: Env, now: Date): Promise<string> {
   const serialized = JSON.stringify(snapshot);
   const text = JSON.stringify({ sha256: await sha256(serialized), snapshot });
   if (new TextEncoder().encode(text).length > BACKUP_MAX_BYTES) throw new Error('backup_too_large');
-  const key = `backups/${ulid(now.getTime())}.json`;
-  await env.RECOVERY.put(key, text, {
+  const key = `backups/${runId ?? ulid(now.getTime())}.json`;
+  const written = await env.RECOVERY.put(key, text, {
+    onlyIf: { etagDoesNotMatch: '*' },
     httpMetadata: { contentType: 'application/json' },
-    customMetadata: { createdAt: snapshot.createdAt, expiresAt: snapshot.expiresAt },
+    customMetadata: {
+      createdAt: snapshot.createdAt,
+      expiresAt: snapshot.expiresAt,
+      ...(runId && { runId }),
+    },
   });
+  if (!written) throw new Error('backup_collision');
   const saved = await env.RECOVERY.get(key);
   if (!saved || (await saved.text()) !== text) throw new Error('backup_verification_failed');
   return key;
+}
+export async function verifyScheduledBackup(env: Env, runId: string) {
+  if (!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(runId)) return false;
+  const object = await env.RECOVERY.get(`backups/${runId}.json`);
+  if (!object || object.size > BACKUP_MAX_BYTES || object.customMetadata?.runId !== runId)
+    return false;
+  const raw = await object.json<{ snapshot: unknown }>();
+  const { snapshot, sha256: checksum } = envelopeSchema.parse(raw);
+  validateManifest(snapshot.tables, snapshot.version);
+  return (
+    snapshot.version === (await databaseVersion(env.DB)) &&
+    snapshot.createdAt === object.customMetadata.createdAt &&
+    snapshot.expiresAt === object.customMetadata.expiresAt &&
+    (await sha256(JSON.stringify(raw.snapshot))) === checksum
+  );
 }
 export async function restoreBackup(
   env: Env,

@@ -8,8 +8,19 @@ import { fallbackAudit } from './services/audit';
 import { privateSourcePrefix } from './services/recoveryEvidence';
 import { databaseVersion } from './services/backupFormat';
 import { historyRepairStatements } from './services/verificationHistory';
-async function repairHistory(env: Env) {
-  if ((await databaseVersion(env.DB)) === 2) await env.DB.batch(historyRepairStatements(env.DB));
+
+// Only raise this after all issued operations have a known outcome.
+export class SettledScheduleFailure extends Error {}
+
+async function repairHistory(env: Env, runId?: string) {
+  const changes = (await databaseVersion(env.DB)) === 2 ? historyRepairStatements(env.DB) : [];
+  if (runId)
+    changes.push(
+      env.DB.prepare(
+        "INSERT INTO audit_events(id, actor, action, outcome, request_id) VALUES (?1, 'system', 'scheduled.history', 'ok', ?1)",
+      ).bind(runId),
+    );
+  if (changes.length) await env.DB.batch(changes);
 }
 export async function maintain(env: Env, runtime: Runtime, repair = true): Promise<void> {
   if (await restoreStatus(env)) throw new Error('restore_in_progress');
@@ -45,13 +56,13 @@ export async function maintain(env: Env, runtime: Runtime, repair = true): Promi
   for (const prefix of ['backups/', privateSourcePrefix])
     for (const object of await allObjects(env.RECOVERY, prefix)) {
       const expires = Date.parse(object.customMetadata?.expiresAt ?? '');
-      if (!Number.isFinite(expires)) throw new Error('backup_expiry_missing');
+      if (!Number.isFinite(expires)) throw new SettledScheduleFailure('backup_expiry_missing');
       if (now.getTime() >= expires) await removeVerified(env.RECOVERY, [object.key]);
     }
   await maintainMedia(env, now);
   await expireDeletionReceipts(env, now);
 }
-export async function healthSignal(env: Env, runtime: Runtime) {
+export async function healthSignal(env: Env, runtime: Runtime, runId?: string) {
   const config = await env.DB.prepare('SELECT sender_address FROM site_config WHERE id=1').first<{
     sender_address: string;
   }>();
@@ -88,6 +99,7 @@ export async function healthSignal(env: Env, runtime: Runtime) {
   const value = { at: runtime.now().toISOString(), gmail, failures: counts };
   await env.RECOVERY.put('health/latest.json', JSON.stringify(value), {
     httpMetadata: { contentType: 'application/json' },
+    ...(runId && { customMetadata: { runId } }),
   });
   if (gmail !== 'verified')
     fallbackAudit(
@@ -101,6 +113,7 @@ async function trackOperation(
   runtime: Runtime,
   name: 'maintenance' | 'backup',
   action: () => Promise<unknown>,
+  runId?: string,
 ) {
   const startedAt = runtime.now().toISOString();
   const previousObject = await env.RECOVERY.get(`operations/${name}.json`);
@@ -128,26 +141,51 @@ async function trackOperation(
           ? { ...(lastSucceededAt ? { lastSucceededAt } : {}) }
           : { finishedAt: runtime.now().toISOString() }),
       }),
-      { httpMetadata: { contentType: 'application/json', cacheControl: 'no-store' } },
+      {
+        httpMetadata: { contentType: 'application/json', cacheControl: 'no-store' },
+        ...(runId && { customMetadata: { runId } }),
+      },
     );
   await save('running');
   try {
     await action();
-    await save('ok');
   } catch (error) {
-    // A failed status write leaves a running/stale record, also detected independently.
-    await save('error').catch(() => undefined);
+    await save('error');
     throw error;
   }
+  // Never replace an acknowledged success with an error after losing the reply.
+  await save('ok');
 }
-export async function runScheduled(cron: string, env: Env, runtime: Runtime): Promise<void> {
+export type ScheduledStep = 'maintenance' | 'backup' | 'history' | 'health';
+export type StepJournal = (step: ScheduledStep, effect: () => Promise<void>) => Promise<void>;
+export async function runScheduled(
+  cron: string,
+  env: Env,
+  runtime: Runtime,
+  step: StepJournal = async (_, effect) => {
+    await effect();
+  },
+  runId?: string,
+): Promise<void> {
   try {
     const daily = cron === '0 3 * * *';
-    await trackOperation(env, runtime, 'maintenance', () => maintain(env, runtime, !daily));
+    await step('maintenance', () =>
+      trackOperation(env, runtime, 'maintenance', () => maintain(env, runtime, !daily), runId),
+    );
     if (daily) {
-      await trackOperation(env, runtime, 'backup', () => createBackup(env, runtime.now()));
-      await repairHistory(env);
-      await healthSignal(env, runtime);
+      await step('backup', () =>
+        trackOperation(
+          env,
+          runtime,
+          'backup',
+          () => createBackup(env, runtime.now(), runId),
+          runId,
+        ),
+      );
+      await step('history', () => repairHistory(env, runId));
+      await step('health', async () => {
+        await healthSignal(env, runtime, runId);
+      });
     }
   } catch {
     fallbackAudit(
@@ -159,5 +197,5 @@ export async function runScheduled(cron: string, env: Env, runtime: Runtime): Pr
 }
 
 export async function scheduled(event: ScheduledController, env: Env): Promise<void> {
-  await env.SCHEDULED_OPERATIONS.getByName('recovery').run(event.cron);
+  await env.SCHEDULED_OPERATIONS.getByName('recovery').run(event.cron, event.scheduledTime);
 }

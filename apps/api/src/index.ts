@@ -35,6 +35,7 @@ import { audit, fallbackAudit } from './services/audit';
 import { publicationActions, PublicationRefusal, ownerSaveSection } from './services/publication';
 import { restoreStatus } from './services/backup';
 import { scheduled } from './scheduled';
+import { withWriteAdmission } from './services/writeAdmission';
 import { authenticate } from './services/session';
 import { isGalleryMutation } from './services/galleryMutations';
 import { bulkReadKey } from './services/bulkReads';
@@ -50,6 +51,7 @@ import { ulid } from 'ulid';
 export { JpegValidator } from './services/jpegValidator';
 export { GalleryMutations } from './services/galleryMutations';
 export { ScheduledOperations } from './services/scheduledOperations';
+export { ReleaseOperations } from './releaseOperations';
 export { BulkReads } from './services/bulkReads';
 export function createApp(
   runtime: Runtime = productionRuntime,
@@ -60,7 +62,7 @@ export function createApp(
   // every route on the first request, consuming the Free Worker's CPU headroom.
   const app = new Hono<AppEnv>({ router: new TrieRouter() });
   app.use('*', async (c, next) => {
-    c.set('requestId', c.env.trialDispatchId ?? crypto.randomUUID());
+    c.set('requestId', c.env.releaseOperationId ?? c.env.trialDispatchId ?? crypto.randomUUID());
     c.header('X-Request-Id', c.get('requestId'));
     c.header('X-Content-Type-Options', 'nosniff');
     c.header('Referrer-Policy', 'no-referrer');
@@ -315,7 +317,8 @@ export function createApp(
 }
 const app = createApp(productionRuntime, true);
 async function serve(request: Request, env: Env, ctx: ExecutionContext) {
-  if (env.TRIAL_TARGET !== 'live-mail-trial') return app.fetch(request, env, ctx);
+  if (env.TRIAL_TARGET !== 'live-mail-trial')
+    return withWriteAdmission(request, env, (bindings) => app.fetch(request, bindings, ctx));
   const path = new URL(request.url).pathname;
   if (
     request.method === 'POST' &&

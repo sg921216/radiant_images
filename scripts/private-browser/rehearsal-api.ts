@@ -1,4 +1,6 @@
 import { createApp } from '../../apps/api/src';
+import { withWriteAdmission } from '../../apps/api/src/services/writeAdmission';
+export { ReleaseOperations } from '../../apps/api/src/releaseOperations';
 import type { Env } from '../../apps/api/src/env';
 import { productionRuntime, type Runtime } from '../../apps/api/src/services/runtime';
 import type { EmailOutcome } from '../../apps/api/src/services/email';
@@ -7,10 +9,10 @@ import { rehearsalWriteDatabase } from './write-barrier';
 export { JpegValidator, GalleryMutations, BulkReads } from '../../apps/api/src';
 
 import { ScheduledOperations as BaseScheduledOperations } from '../../apps/api/src/services/scheduledOperations';
-import { scheduled, runScheduled } from '../../apps/api/src/scheduled';
+import { scheduled, runScheduled, type StepJournal } from '../../apps/api/src/scheduled';
 export class ScheduledOperations extends BaseScheduledOperations {
-  protected override async execute(cron: string) {
-    await runScheduled(cron, this.env, rehearsalRuntime(this.env as Bindings));
+  protected override async execute(cron: string, step: StepJournal, runId: string) {
+    await runScheduled(cron, this.env, rehearsalRuntime(this.env as Bindings), step, runId);
   }
 }
 type Bindings = Env & {
@@ -78,6 +80,8 @@ export default {
         body: JSON.stringify({ operationId }),
       }),
     );
-    return createApp(runtime, true).fetch(request, { ...env, DB });
+    return withWriteAdmission(request, { ...env, DB }, (admitted) =>
+      createApp(runtime, true).fetch(request, admitted),
+    );
   },
 };
