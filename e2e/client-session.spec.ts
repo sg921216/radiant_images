@@ -1009,3 +1009,121 @@ test('a category rename reaches the verified summary and new email preview while
   await expect(visitor.getByText('This page is not available.')).toBeVisible();
   await noSummary(visitor, record);
 });
+
+for (const expired of [false, true]) {
+  test(
+    'suspension and reactivation with two browsers and a pending code ' +
+      (expired ? 'at expiry' : 'before expiry'),
+    async ({ page, browser, request }) => {
+      await setup(page, request);
+      const s = await shareRecord(page, 'Birch');
+      await using forgotten = await browser.newPage();
+      await using retained = await browser.newPage();
+      await using fresh = await browser.newPage();
+      await open(forgotten, s.path);
+      await verify(forgotten, request, s);
+      await setTime(request, baseTime + 60000);
+      await open(retained, s.path);
+      const deadline = await verify(retained, request, s);
+      const issuedAt = baseTime + 120000;
+      await setTime(request, issuedAt);
+      await issue(request, s);
+      const pending = await syntheticSessionCode(request, s.email);
+      const count = await sentCount(request);
+      expect(count).toBe(3);
+      const view = (p: Page) =>
+        p.waitForResponse(
+          (r) => r.url().endsWith('/client-session/view') && r.request().method() === 'POST',
+        );
+      const submit = () =>
+        fresh.evaluate(
+          async ({ token, code, url }) => {
+            const response = await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ token, code }),
+            });
+            return response.status;
+          },
+          { token: s.path.slice(3), code: pending, url: apiOrigin() + '/client-session/verify' },
+        );
+      const probe = await owner<{ id: string }>(page, '', 'POST', {
+        firstName: 'Activation',
+        lastName: 'Control',
+        email: 'activation@example.invalid',
+        sessionTypeId: '01K00000000000000000000003',
+      });
+      const transition = async (operation: 'promote' | 'activate-sharing') =>
+        request.post(apiOrigin() + '/__test/control', {
+          headers: {
+            'X-Synthetic-Test': 'local-only',
+            Authorization:
+              'Bearer ' + (await page.evaluate(() => sessionStorage.getItem('radiant.owner'))),
+          },
+          data: { operation, clientId: probe.id },
+        });
+      // An on pair must refuse a second activation before any deployment.
+      expect((await transition('activate-sharing')).status()).toBe(409);
+      const off = await transition('promote');
+      expect(off.status()).toBe(200);
+      expect(await off.json()).toMatchObject({
+        sharingMode: 'off',
+        issued: 0,
+        sent: 0,
+        ownerActivity: true,
+      });
+      for (const p of [forgotten, retained]) {
+        const [reply] = await Promise.all([view(p), p.reload()]);
+        expect(reply.status()).toBe(404);
+        await expect(p.getByText(/not available|unavailable/i).first()).toBeVisible();
+        await noSummary(p, s);
+      }
+      await open(fresh, s.path);
+      expect(await submit()).toBe(404);
+      const forgetReply = forgotten.waitForResponse(
+        (r) => r.url().endsWith('/client-session/forget') && r.request().method() === 'POST',
+      );
+      await forgotten.getByRole('button', { name: forget }).click();
+      expect((await forgetReply).status()).toBe(404);
+      expect(await sentCount(request)).toBe(count);
+      const on = await transition('activate-sharing');
+      expect(on.status()).toBe(200);
+      expect(await on.json()).toMatchObject({
+        sharingMode: 'on',
+        issued: 0,
+        sent: 0,
+        ownerActivity: true,
+        revoked: 'not_available',
+      });
+      const check = await shareRecord(page, 'Probe');
+      await open(fresh, check.path);
+      await expect(fresh.getByRole('button', { name: requestCode })).toBeVisible();
+      await noSummary(fresh, check);
+      await revoke(page, check.id);
+      await fresh.reload();
+      await expect(fresh.getByText(/not available|unavailable/i).first()).toBeVisible();
+      await forgotten.reload();
+      await expect(forgotten.getByRole('button', { name: requestCode })).toBeVisible();
+      await noSummary(forgotten, s);
+      const [reply] = await Promise.all([view(retained), retained.reload()]);
+      expect((await reply.json()).expiresAt === deadline).toBe(true);
+      await expect.poll(() => has(retained, s.message)).toBe(true);
+      await setTime(request, issuedAt + 15 * 60000 - (expired ? 0 : 1));
+      await open(fresh, s.path);
+      await expect(fresh.getByRole('button', { name: requestCode })).toBeVisible();
+      const verifyReply = fresh.waitForResponse(
+        (r) => r.url().endsWith('/client-session/verify') && r.request().method() === 'POST',
+      );
+      await enter(fresh, request, s);
+      expect((await verifyReply).status()).toBe(expired ? 400 : 200);
+      if (expired) await noSummary(fresh, s);
+      else await expect.poll(() => has(fresh, s.message)).toBe(true);
+      expect(await submit()).toBe(400);
+      await setTime(request, Date.parse(deadline));
+      await retained.reload();
+      await expect(retained.getByRole('button', { name: requestCode })).toBeVisible();
+      await noSummary(retained, s);
+      expect(await sentCount(request)).toBe(count);
+    },
+  );
+}

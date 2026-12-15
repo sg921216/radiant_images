@@ -1,5 +1,12 @@
 import { SERVICE_CATEGORY_IDS } from '@radiant/shared';
 import { env } from 'cloudflare:workers';
+import { evictDurableObject } from 'cloudflare:test';
+import { controlFixture } from './helpers/release';
+import { withWriteAdmission } from '../src/services/writeAdmission';
+import {
+  hasVerificationDeliveryEvidence,
+  senderProfileId,
+} from '../src/services/verificationDelivery';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { createApp } from './helpers/app';
 import { ownerHeaders } from './helpers/owner';
@@ -8,6 +15,7 @@ import { sha256 } from '../src/services/crypto';
 import type { Runtime } from '../src/services/runtime';
 import { TrialConfiguration } from '../../../scripts/live-mail-trial-configuration';
 import { trialStore } from '../../../scripts/live-mail-trial-store';
+import { verificationStore } from '../../../scripts/release-verification-store';
 let headers: Record<string, string>;
 beforeEach(async () => {
   await seedLocalDatabase(env.DB, true);
@@ -239,4 +247,125 @@ test('provider outage and audit failure cannot partially update settings, and ol
     ).status,
   ).toBe(400);
   expect(f.sent).toHaveLength(0);
+});
+
+test('V1 opening drains a private Settings save and fences retries through restart and an unknown edge outcome', async () => {
+  const { call, reader, stub } = await controlFixture();
+  const key = 'release/studio/owner';
+  const attempt = { releaseId: 'active', openingId: 'attempt-one' };
+  const claim = {
+    intent: {
+      releaseId: attempt.releaseId,
+      target: 'studio',
+      schema: '0004',
+      intended: { apiVersion: 'deployed-api', sharingMode: 'on' },
+    },
+    phase: 'resume',
+    opening: { openingId: attempt.openingId, state: 'requested' },
+  };
+  await stub().writeRelease(key, null, JSON.stringify(claim));
+  const gate = (op: string, body: object = attempt, token?: string) =>
+    call('release/settings/' + op, body, token);
+  for (const op of ['hold', 'release']) {
+    expect.soft((await gate(op, attempt, '')).status).toBe(401);
+    expect.soft((await gate(op, attempt, reader)).status).toBe(403);
+    expect.soft((await gate(op, { releaseId: 'active' })).status).toBe(400);
+    expect.soft((await gate(op, { ...attempt, releaseId: 'outsider' })).status).toBe(409);
+    expect.soft((await gate(op, { ...attempt, openingId: 'past' })).status).toBe(409);
+  }
+  const f = fixture();
+  const target = { ...env, RELEASE_TARGET: 'studio', SESSION_SHARING_ENABLED: 'true' };
+  const saved = () =>
+    env.DB.prepare('SELECT inquiry_recipient FROM site_config WHERE id=1').first(
+      'inquiry_recipient',
+    );
+  const before = await saved();
+  let resume!: () => void, entered!: () => void;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const wait = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const save = (recipient: string, held = false) => {
+    const req = new Request('https://api.example.invalid/admin/config', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ ...draft, inquiryRecipient: recipient }),
+    });
+    return withWriteAdmission(req, target, async (b) => {
+      if (held) {
+        entered();
+        await wait;
+      }
+      return f.app.request(req, {}, b);
+    });
+  };
+  const first = save(draft.inquiryRecipient, true);
+  await started;
+  const draining = await gate('hold');
+  const retry = 'retry@example.invalid';
+  const refused = await save(retry);
+  const inFlight = await saved();
+  resume();
+  expect((await first).status).toBe(200);
+  expect.soft(draining.status).toBe(202);
+  expect.soft(refused.status).toBe(503);
+  expect.soft(inFlight === before).toBe(true);
+  expect.soft((await gate('hold')).status).toBe(200);
+  expect((await saved()) === draft.inquiryRecipient).toBe(true);
+  await evictDurableObject(stub());
+  expect((await gate('release')).status).toBe(409);
+  expect((await save(retry)).status).toBe(503);
+  const edit = await stub().beginWrite('client-edit');
+  expect(edit).toBeTruthy();
+  expect((await gate('hold')).status).toBe(200);
+  await stub().finishWrite(edit!);
+  const row = (await stub().readRelease(key))!;
+  const record = JSON.parse(row.value);
+  record.phase = 'block';
+  record.opening.state = 'confirmed';
+  record.opening.outcome = 'blocked';
+  expect(await stub().writeRelease(key, row.version, JSON.stringify(record))).toBe(true);
+  for (let n = 0; n < 2; n++) expect((await gate('release')).status).toBe(200);
+  expect((await gate('hold')).status).toBe(409);
+  expect((await save(retry)).status).toBe(200);
+  expect((await saved()) === retry).toBe(true);
+  expect(
+    await env.DB.prepare(
+      "SELECT count(*) n FROM audit_events WHERE action='config.saved' AND outcome='ok'",
+    ).first('n'),
+  ).toBe(2);
+  expect(f.sent).toHaveLength(0);
+});
+
+test('the private release summary stored in R2 is readable by Settings and resists stale replacement', async () => {
+  const store = verificationStore(env.RECOVERY, 'fixture-recovery');
+  await expect(store.read('release/studio/owner')).rejects.toThrow();
+  await expect(store.write('release/studio/owner', null, '{}')).rejects.toThrow();
+  const deliveryDigest = 'd'.repeat(64);
+  const target = { ...env, VERIFICATION_DELIVERY_DIGEST: deliveryDigest };
+  const primary = 'connected@example.invalid';
+  const profile = await senderProfileId(primary, draft.senderAddress);
+  const key = 'verification-delivery/' + deliveryDigest + '/' + profile + '.json';
+  const summary = JSON.stringify({
+    status: 'passed',
+    runId: 'cohort',
+    deliveryDigest,
+    senderProfileId: profile,
+    started: 10,
+    summaryCount: 10,
+    receivedWithinFiveMinutes: 10,
+  });
+  expect(await store.write(key, null, summary)).toBe(true);
+  const first = (await store.read(key))!;
+  expect(first.value).toBe(summary);
+  expect(await hasVerificationDeliveryEvidence(target, primary, draft.senderAddress)).toBe(true);
+  expect(await hasVerificationDeliveryEvidence(target, primary, 'other@example.invalid')).toBe(
+    false,
+  );
+  expect(await store.write(key, null, '{}')).toBe(false);
+  expect(await store.write(key, first.version, summary.replace('cohort', 'later'))).toBe(true);
+  expect(await store.write(key, first.version, '{}')).toBe(false);
+  expect(await hasVerificationDeliveryEvidence(target, primary, draft.senderAddress)).toBe(true);
 });

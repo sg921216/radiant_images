@@ -2,8 +2,10 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createApp } from '../apps/api/src';
 import { withWriteAdmission } from '../apps/api/src/services/writeAdmission';
+import { ScheduledOperations } from '../apps/api/src/services/scheduledOperations';
 import type { Env } from '../apps/api/src/env';
 import { resetSynthetic } from './adapter';
+import { transitionSharing } from './sharing-transition';
 import { changeDiscovery } from './discovery-data';
 import { assertLocalTarget } from '../scripts/local-target';
 import {
@@ -22,6 +24,44 @@ import {
 } from '../packages/shared/src';
 type Mode = 'accepted' | 'rejected' | 'lost' | 'captcha_failed' | 'captcha_outage';
 type HarnessEnv = Env & { DECODER_ORIGIN?: string };
+export class SyntheticOperations extends ScheduledOperations {
+  resetRelease() {
+    return this.ctx.storage.deleteAll();
+  }
+}
+
+async function settingsHold(env: Env, hold: boolean) {
+  const stub = env.SCHEDULED_OPERATIONS.getByName('recovery');
+  const key = 'release/local/owner';
+  const prior = await stub.readRelease(key);
+  const releaseId = 'local-release';
+  const record = hold
+    ? {
+        intent: {
+          releaseId,
+          target: 'local',
+          schema: '0004',
+          intended: { apiVersion: 'local-api', sharingMode: 'on' },
+        },
+        phase: 'resume',
+        opening: { openingId: crypto.randomUUID(), state: 'requested' },
+      }
+    : JSON.parse(prior!.value);
+  if (!hold) {
+    record.phase = 'block';
+    record.opening.state = 'confirmed';
+    record.opening.outcome = 'blocked';
+  }
+  if (!(await stub.writeRelease(key, prior?.version ?? null, JSON.stringify(record))))
+    throw Error('Concurrent fixture');
+  const result = await stub.control(
+    'local',
+    'release/settings/' + (hold ? 'hold' : 'release'),
+    true,
+    { releaseId, openingId: record.opening.openingId },
+  );
+  if (result.status !== 200) throw Error('Fixture hold failed');
+}
 const initialClock = '2026-11-13T12:00:00.000Z';
 export function createSyntheticHarness(
   initial = initialClock,
@@ -129,6 +169,12 @@ export function createSyntheticHarness(
         if (url.pathname === '/__test/discovery' && request.method === 'POST')
           return changeDiscovery(env, await request.json());
         if (url.pathname === '/__test/reset' && request.method === 'POST') {
+          if (env.RELEASE_TARGET === 'local') {
+            const local = env.SCHEDULED_OPERATIONS.getByName(
+              'recovery',
+            ) as DurableObjectStub<ScheduledOperations> & { resetRelease(): Promise<void> };
+            await local.resetRelease();
+          }
           await resetSynthetic(env);
           mode = 'accepted';
           providerDelay = 0;
@@ -148,7 +194,42 @@ export function createSyntheticHarness(
             providerDelay?: number;
             sharingEnabled?: boolean;
             qualifyPortraitSender?: boolean;
+            settingsHold?: boolean;
+            operation?: 'promote' | 'activate-sharing';
+            clientId?: string;
           };
+          if (value.operation) {
+            if (!value.clientId || !['promote', 'activate-sharing'].includes(value.operation))
+              return new Response(null, { status: 400 });
+            const authorization = request.headers.get('Authorization') ?? '';
+            return transitionSharing(env, value.operation, value.clientId, {
+              enabled: sharingEnabled ?? env.SESSION_SHARING_ENABLED === 'true',
+              deploy: async (enabled) => {
+                sharingEnabled = enabled;
+                await setClock(new Date(now.getTime() + 1).toISOString());
+              },
+              attempts: () => attempts,
+              send: async (path, method, data) => {
+                const probe = new Request(env.API_ORIGIN + path, {
+                  method,
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Origin: env.WEB_ORIGIN,
+                    ...(path.startsWith('/admin/') && { Authorization: authorization }),
+                  },
+                  ...(data && { body: JSON.stringify(data) }),
+                });
+                const bindings = {
+                  ...env,
+                  SESSION_SHARING_ENABLED: String(sharingEnabled),
+                  VERIFICATION_DELIVERY_DIGEST: trialDigest,
+                };
+                const handler = (app ??= testApp(env.DECODER_ORIGIN));
+                return withWriteAdmission(probe, bindings, (b) => handler.fetch(probe, b));
+              },
+            });
+          }
+          if (value.settingsHold !== undefined) await settingsHold(env, value.settingsHold);
           if (value.mode) mode = value.mode;
           if (value.now) await setClock(value.now);
           if (value.sharingEnabled !== undefined) sharingEnabled = value.sharingEnabled;

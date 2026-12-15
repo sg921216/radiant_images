@@ -1,4 +1,5 @@
 import { z } from '../packages/shared/src/validation';
+import { sharingProof } from './release-probe';
 
 // The original Worker has no release binding. Use the same conditional store
 // as the private mail trial, in a distinct namespace, until permanent handoff.
@@ -21,6 +22,7 @@ const intent = z.strictObject({
   releaseId: id,
   operation: z.enum(['first-install', 'publish-bounded-001', 'promote', 'activate-sharing']),
   schema: z.enum(['0003', '0004']),
+  signingGeneration: digest.optional(),
   starting: versions,
   intended: deployment,
 });
@@ -68,7 +70,48 @@ const legacyWork = z
       ids.size === 0
     );
   });
-const recovery = z.strictObject({ pair: deployment, excludedKeys: z.array(z.string().min(1)) });
+const recovery = z.strictObject({
+  pair: deployment,
+  excludedKeys: z.array(z.string().min(1)),
+  signingGeneration: digest.optional(),
+  strategy: z.enum(['code', 'repair', 'backup', 'bookmark']).optional(),
+  sourcePauseId: id.optional(),
+});
+const signing = z
+  .strictObject({ approved: digest, retired: z.array(digest), pending: digest.optional() })
+  .refine((s) => !s.retired.includes(s.approved) && (!s.pending || s.retired.includes(s.pending)));
+const retiredProof = z.object({
+  link: z.literal('not_available'),
+  code: z.literal('not_available'),
+  grant: z.literal('not_available'),
+});
+const probe = deployment
+  .extend({
+    signingGeneration: digest,
+    retired: retiredProof.optional(),
+    target: id,
+    releaseId: id,
+    pauseId: id,
+    checkedAt: z.iso.datetime({ precision: 3 }),
+    webBlocked: z.literal(true),
+    apiBlocked: z.literal(true),
+  })
+  .and(sharingProof);
+const opening = z.strictObject({
+  openingId: id,
+  state: z.enum(['requested', 'draining', 'held', 'confirmed', 'released']),
+  outcome: z.enum(['open', 'blocked']).optional(),
+});
+const delivery = deployment.strip().extend({
+  releaseId: id,
+  senderProfileId: digest,
+  destinationProfileId: digest,
+  inquiryRunId: id,
+  verificationRunId: id.optional(),
+  deliveryDigest: digest.optional(),
+  apiBlocked: z.literal(true),
+  webBlocked: z.literal(true),
+});
 const clearance = z.strictObject({
   releaseId: id,
   pauseId: id,
@@ -77,10 +120,21 @@ const clearance = z.strictObject({
 });
 const record = z.strictObject({
   intent,
+  signing: signing.optional(),
+  previous: deployment.optional(),
+  previousGeneration: digest.optional(),
+  initialCutover: z.literal(true).optional(),
+  legacyInquiry: z
+    .strictObject({ pauseId: id, expiresAt: z.iso.datetime({ precision: 3 }).nullable() })
+    .optional(),
   phase: z.enum(['claimed', ...action.options, 'finished']),
   legacy: legacyWork.optional(),
   capture: z.strictObject({ pauseId: id }).optional(),
   writeResume: z.strictObject({ releaseId: id, pauseId: id }).optional(),
+  resumeAt: z.iso.datetime().optional(),
+  probe: probe.optional(),
+  opening: opening.optional(),
+  delivery: delivery.optional(),
   recovery: recovery.optional(),
   clearance: clearance.optional(),
   pending: z.strictObject({ action, token: id }).nullable(),
@@ -134,8 +188,10 @@ export class ReleaseOwner {
       if (!same(row.state.intent, this.plan)) throw Error('Another release owns this target');
       return;
     }
+    let previous: State['previous'];
+    let keys: State['signing'];
     if (row) {
-      const previous = row.state.recovery?.pair ?? row.state.intent.intended;
+      previous = row.state.recovery?.pair ?? row.state.intent.intended;
       if (
         original ||
         row.store !== this.coordinator ||
@@ -149,11 +205,29 @@ export class ReleaseOwner {
       )
         throw Error('Invalid successor release');
       const next = this.plan.intended;
+      if (this.plan.schema === '0004') {
+        const prior = row.state.signing;
+        const approved = this.plan.signingGeneration;
+        if (
+          !approved ||
+          (row.state.intent.schema === '0004' && !prior) ||
+          prior?.pending ||
+          prior?.retired.includes(approved)
+        )
+          throw Error('Missing or retired signing generation');
+        const rotate = prior && prior.approved !== approved;
+        if (rotate && this.plan.operation !== 'promote')
+          throw Error('Mode change cannot rotate a key');
+        keys = rotate
+          ? { approved, retired: [...prior.retired, prior.approved], pending: prior.approved }
+          : { approved, retired: prior?.retired ?? [] };
+      }
       if (this.plan.operation === 'activate-sharing') {
         if (
           this.plan.schema !== '0004' ||
           row.state.intent.schema !== '0004' ||
           previous.sharingMode !== 'off' ||
+          next.apiVersion === previous.apiVersion ||
           next.sharingMode !== 'on' ||
           previous.api !== next.api ||
           previous.web !== next.web ||
@@ -178,6 +252,9 @@ export class ReleaseOwner {
       throw Error('Original target requires first installation');
     await this.save(row?.store ?? this.initial, row?.version ?? null, {
       intent: this.plan,
+      ...(keys && { signing: keys, previous, previousGeneration: row?.state.signing?.approved }),
+      ...(this.plan.schema === '0004' &&
+        row?.state.intent.schema === '0003' && { initialCutover: true }),
       phase: 'claimed',
       pending: null,
     });
@@ -188,6 +265,73 @@ export class ReleaseOwner {
     if (!row || row.state.phase === 'finished' || !same(row.state.intent, this.plan))
       throw Error('Release owner or manifest mismatch');
     return row;
+  }
+
+  async beginOpening() {
+    const { store, state, version } = await this.owned();
+    if (this.plan.schema !== '0004' || state.phase !== 'resume' || state.pending)
+      throw Error('Expected a resumed V1 release');
+    if (!state.opening) {
+      state.opening = { openingId: crypto.randomUUID(), state: 'requested' };
+      await this.save(store, version, state);
+    }
+    return { releaseId: this.plan.releaseId, openingId: state.opening.openingId };
+  }
+
+  async retireSigningKey(control: (route: string, body: object) => Promise<Response>) {
+    const { state } = await this.owned();
+    if (
+      state.phase !== 'capture' ||
+      !state.capture ||
+      state.pending ||
+      !state.signing?.retired.length
+    )
+      throw Error('Signing retirement requires a verified capture');
+    const releaseId = this.plan.releaseId,
+      pauseId = state.capture.pauseId;
+    const response = await control('release/retire', { releaseId, pauseId });
+    if (response.status !== 200) throw Error('Signing retirement incomplete');
+    const proof = z
+      .object({ releaseId: id, pauseId: id, remaining: z.literal(0) })
+      .parse(await response.json());
+    const after = (await this.owned()).state;
+    if (
+      proof.releaseId !== releaseId ||
+      proof.pauseId !== pauseId ||
+      after.capture?.pauseId !== pauseId ||
+      after.signing?.approved !== state.signing.approved ||
+      after.signing.pending
+    )
+      throw Error('Unverified signing retirement');
+  }
+
+  async confirmOpening(openingId: string, external: unknown) {
+    const { store, state, version } = await this.owned();
+    const attempt = state.opening;
+    if (!attempt || attempt.openingId !== openingId || state.pending)
+      throw Error('Unresolved opening attempt');
+    const expected = state.recovery?.pair ?? this.plan.intended;
+    const blocked = state.phase === 'block';
+    if (blocked) {
+      const closure = z
+        .object({ target: id, apiBlocked: z.literal(true), webBlocked: z.literal(true) })
+        .parse(external);
+      if (closure.target !== this.plan.target) throw Error('Wrong closure target');
+    } else {
+      const checks = result.parse(external);
+      if (
+        state.phase !== 'open' ||
+        checks.apiVersion !== expected.apiVersion ||
+        checks.webVersion !== expected.webVersion
+      )
+        throw Error('Unverified public deployment');
+    }
+    const outcome = blocked ? 'blocked' : 'open';
+    if (attempt.state === 'released' && attempt.outcome === outcome) return;
+    if (!['held', 'draining', 'confirmed'].includes(attempt.state))
+      throw Error('Settings hold missing');
+    state.opening = { openingId, state: 'confirmed', outcome };
+    await this.save(store, version, state);
   }
 
   async handoff() {
@@ -218,21 +362,46 @@ export class ReleaseOwner {
 
   // Persist intent before the provider call. On interruption the only way to
   // advance is to read back the provider outcome under the exact same owner.
-  async perform(action: Action, change: () => Promise<void>, evidence?: unknown) {
+  async perform(
+    action: Action,
+    change: () => Promise<void>,
+    evidence?: unknown,
+    beforeOpening?: () => Promise<void>,
+  ) {
     const { store, state, version } = await this.owned();
     if (state.pending) throw Error('Reconcile the pending operation first');
     const initial = store === this.initial;
+    const activation = this.plan.operation === 'activate-sharing';
     const allowed: Record<Action, State['phase'][]> = {
       block: initial ? ['claimed'] : ['claimed', 'open', 'resume'],
       triggers: ['block'],
       'deploy-api': initial ? ['triggers'] : ['capture'],
-      'deploy-web': initial ? [] : ['capture', 'deploy-api'],
+      'deploy-web': initial || activation ? [] : ['capture', 'deploy-api'],
       capture: initial ? [] : ['block', 'deploy-api'],
       rollback: initial ? [] : ['capture', 'deploy-api', 'deploy-web'],
-      resume: initial ? [] : ['deploy-web', 'rollback'],
+      resume: initial ? [] : [activation ? 'deploy-api' : 'deploy-web', 'rollback'],
       open: initial ? [] : ['resume'],
     };
     if (!allowed[action].includes(state.phase)) throw Error('Unexpected release phase');
+    if (
+      this.plan.schema === '0004' &&
+      ['deploy-api', 'deploy-web', 'resume', 'rollback', 'open'].includes(action)
+    ) {
+      if (
+        !state.signing ||
+        state.signing.pending ||
+        state.signing.approved !== this.plan.signingGeneration
+      )
+        throw Error('Signing retirement pending or unverified');
+      if (state.initialCutover && !state.legacyInquiry)
+        throw Error('Unverified legacy inquiry expiry');
+      if (
+        (action === 'resume' || action === 'open') &&
+        state.legacyInquiry?.expiresAt &&
+        Date.parse(state.legacyInquiry.expiresAt) > Date.now()
+      )
+        throw Error('Legacy inquiry claims still active');
+    }
     if (initial && action === 'deploy-api') {
       const work = legacyWork.safeParse(evidence);
       if (!work.success || work.data.releaseId !== this.plan.releaseId)
@@ -240,12 +409,57 @@ export class ReleaseOwner {
       state.legacy = work.data;
     }
     if (action === 'capture') {
+      if (state.opening && state.opening.state !== 'released')
+        throw Error('Resolve Settings hold before recovery');
       const { pauseId } = z.object({ pauseId: id }).parse(evidence);
       if (state.writeResume?.pauseId === pauseId) throw Error('Fresh recovery point required');
       state.capture = { pauseId };
     }
     if (action === 'rollback') {
       const restored = recovery.parse(evidence);
+      if (this.plan.schema === '0004') {
+        if (!state.signing || restored.signingGeneration !== state.signing.approved)
+          throw Error('Recovery requires the approved signing generation');
+        const prior = state.previous;
+        if (activation && (!prior || JSON.stringify(prior) !== JSON.stringify(restored.pair)))
+          throw Error('Activation recovery requires the verified off deployment');
+        if (state.writeResume) {
+          if (
+            !state.capture ||
+            restored.sourcePauseId !== state.capture.pauseId ||
+            (restored.strategy !== 'code' && restored.strategy !== 'repair')
+          )
+            throw Error('Post-resume recovery must preserve the latest drained data');
+          if (
+            restored.strategy === 'code' &&
+            (state.initialCutover ||
+              !prior ||
+              prior.api !== restored.pair.api ||
+              prior.web !== restored.pair.web ||
+              prior.assets !== restored.pair.assets ||
+              prior.sharingMode !== restored.pair.sharingMode)
+          )
+            throw Error('Incompatible rollback on the current schema');
+          if (
+            restored.strategy === 'repair' &&
+            (restored.pair.apiVersion === prior?.apiVersion ||
+              restored.pair.sharingMode !== this.plan.intended.sharingMode)
+          )
+            throw Error('Repair requires a compatible V1 deployment');
+        }
+        if (
+          prior &&
+          state.previousGeneration !== state.signing.approved &&
+          prior.sharingMode === 'on' &&
+          (restored.pair.api !== prior.api ||
+            restored.pair.web !== prior.web ||
+            restored.pair.assets !== prior.assets ||
+            restored.pair.webVersion !== prior.webVersion ||
+            restored.pair.sharingMode !== 'on' ||
+            restored.pair.apiVersion === prior.apiVersion)
+        )
+          throw Error('Unqualified signing rollback');
+      }
       if (!state.capture || state.capture.pauseId === state.writeResume?.pauseId)
         throw Error('Cannot restore a point from before writes resumed');
       if (
@@ -262,9 +476,54 @@ export class ReleaseOwner {
       const { pauseId } = z.object({ pauseId: id }).parse(evidence);
       if (state.capture?.pauseId !== pauseId) throw Error('Mismatched resume closure');
       state.writeResume = { releaseId: this.plan.releaseId, pauseId };
+      state.resumeAt = now();
+      delete state.probe;
+      delete state.opening;
+      delete state.delivery;
+    }
+    if (action === 'open' && this.plan.schema === '0004') {
+      const observed = z.object({ probe }).safeParse(evidence);
+      if (!observed.success) throw Error('Missing private release probe');
+      const actual = observed.data.probe;
+      const expected = state.recovery?.pair ?? this.plan.intended;
+      if (
+        actual.signingGeneration !== state.signing?.approved ||
+        (state.recovery &&
+          state.previousGeneration &&
+          state.previousGeneration !== state.signing.approved &&
+          expected.sharingMode === 'on' &&
+          !actual.retired)
+      )
+        throw Error('Missing signing controls for the recovered deployment');
+      if (
+        !state.resumeAt ||
+        actual.checkedAt < state.resumeAt ||
+        actual.checkedAt > now() ||
+        actual.target !== this.plan.target ||
+        actual.releaseId !== this.plan.releaseId ||
+        actual.pauseId !== state.writeResume?.pauseId ||
+        JSON.stringify(deployment.strip().parse(actual)) !== JSON.stringify(expected)
+      )
+        throw Error('Stale or mismatched production probe');
+      state.probe = actual;
+      const verified = z.object({ openingId: id, delivery }).parse(evidence);
+      const match = verified.delivery;
+      if (
+        state.opening?.state !== 'held' ||
+        state.opening.openingId !== verified.openingId ||
+        match.releaseId !== this.plan.releaseId ||
+        JSON.stringify(deployment.strip().parse(match)) !== JSON.stringify(expected) ||
+        (expected.sharingMode === 'on'
+          ? !match.verificationRunId || !match.deliveryDigest
+          : !!match.verificationRunId)
+      )
+        throw Error('Missing final delivery match under Settings hold');
+      state.delivery = match;
     }
     if (action === 'open' && state.recovery?.excludedKeys.length) {
-      const verified = clearance.parse(evidence);
+      const verified = clearance.parse(
+        this.plan.schema === '0004' ? z.object({ clearance }).parse(evidence).clearance : evidence,
+      );
       const keys = new Set(verified.keys);
       if (
         verified.releaseId !== this.plan.releaseId ||
@@ -274,6 +533,9 @@ export class ReleaseOwner {
         throw Error('Incomplete derivative cache clearance');
       state.clearance = verified;
     }
+    // A failed summary read-back is safe to retry. It must not leave an
+    // indeterminate edge request or run until the entire proof has passed.
+    if (action === 'open') await beforeOpening?.();
     const pending = { action, token: crypto.randomUUID() };
     await this.save(store, version, { ...state, pending });
     await change();
@@ -307,6 +569,11 @@ export class ReleaseOwner {
       store !== this.coordinator ||
       state.pending ||
       state.phase !== 'open' ||
+      (this.plan.schema === '0004' &&
+        (state.opening?.state !== 'released' ||
+          state.opening.outcome !== 'open' ||
+          !state.delivery ||
+          !state.probe)) ||
       !state.openedAt ||
       !checks.success ||
       checks.data.apiVersion !== expected.apiVersion ||

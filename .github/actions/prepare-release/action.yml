@@ -37,9 +37,10 @@ runs:
         prefix="$RECOVERY_BUCKET/releases/$API_WORKER_NAME/$RELEASE_ID"
         pnpm exec wrangler r2 object get "$prefix/$RELEASE_PACKAGE_SHA256.zip" --remote --file .wrangler/release.zip
         pnpm exec wrangler r2 object get "$prefix/qualification.json" --remote --file .wrangler/qualification.json
-        if [[ "$RELEASE_OPERATION" == publish-bounded-001 ]]; then
+        if [[ "$RELEASE_OPERATION" == publish-bounded-001 || "$SESSION_SHARING_ENABLED" == true ]]; then
           pnpm exec wrangler r2 object get "$prefix/target.json" --remote --file .wrangler/target.json
-        else
+        fi
+        if [[ "$RELEASE_OPERATION" != publish-bounded-001 ]]; then
           pnpm exec wrangler r2 object get "$prefix/serving-history.json" --remote --file .wrangler/serving-history.json
         fi
     - shell: bash

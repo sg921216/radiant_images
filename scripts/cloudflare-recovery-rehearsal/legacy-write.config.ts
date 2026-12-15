@@ -24,10 +24,12 @@ export default {
   ...api,
   resolve: {
     alias: [
-      {
-        find: '../apps/api/src/services/writeAdmission',
-        replacement: resolve('apps/api/src/services/writeAdmission.ts'),
-      },
+      // Only the application handler and its own dependencies come from 001.
+      // These release controls are supplied by the current rehearsal harness.
+      ...['writeAdmission', 'sessionShare'].map((service) => ({
+        find: '../apps/api/src/services/' + service,
+        replacement: resolve('apps/api/src/services/' + service + '.ts'),
+      })),
       { find: '../apps/api/src', replacement: join(stage, 'apps/api/src') },
     ],
   },
@@ -40,6 +42,6 @@ export default {
     ],
     setupFiles: ['apps/api/tests/legacy-questionnaire.setup.ts'],
     testNamePattern:
-      /the selected owner date edit|pause|retains release ownership|unreadable inventory|indeterminate send|scheduled reconciliation|redelivery of the daily/,
+      /the selected owner date edit|last inquiry claim|pause|retains release ownership|unreadable inventory|indeterminate send|scheduled reconciliation|redelivery of the daily/,
   },
 };

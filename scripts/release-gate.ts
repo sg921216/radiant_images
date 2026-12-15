@@ -73,13 +73,63 @@ function checkTasks(feature: '001' | '002', source: string, sharing: boolean, bo
 }
 
 export function releaseGate(predecessor: string, values: Settings, candidate: string) {
-  if (values.RELEASE_OPERATION && values.RELEASE_OPERATION !== 'promote')
-    throw Error('Expected an ordinary V1 promotion.');
   const sharing = values.SESSION_SHARING_ENABLED === 'true';
+  if (
+    values.RELEASE_OPERATION &&
+    values.RELEASE_OPERATION !== 'promote' &&
+    !(sharing && values.RELEASE_OPERATION === 'activate-sharing')
+  )
+    throw Error('Expected V1 promotion or protected activation with sharing on.');
   checkTasks('001', predecessor, sharing);
   checkTasks('002', candidate, sharing);
   checkSettings(values);
   return sharing;
+}
+
+const runningPair = artifacts.extend({
+  apiOrigin: z.url(),
+  webOrigin: z.url(),
+  apiVersion: version,
+  webVersion: version,
+  signingGeneration: digest,
+  schema: z.literal('0004'),
+  sharingMode: z.enum(['on', 'off']),
+});
+const productionStart = z.object({
+  target: version,
+  releaseId: version,
+  owner: version.nullable(),
+  deployed: runningPair,
+  verified: runningPair.extend({
+    external: z.literal('passed'),
+    target: z.literal('production'),
+    rollbackAvailable: z.literal(true),
+  }),
+});
+
+// Compare the independent deployment read to the last verified production
+// record before either upload. A candidate rehearsal cannot establish this.
+export function checkEnabledStart(
+  values: Settings,
+  observation: unknown,
+  intended: ReleaseDigests,
+) {
+  const parsed = productionStart.safeParse(observation);
+  if (!parsed.success) throw Error('Missing verified production starting state');
+  const { target, owner, releaseId, deployed, verified } = parsed.data;
+  const activation = values.RELEASE_OPERATION === 'activate-sharing';
+  if (
+    releaseId !== values.RELEASE_ID ||
+    target !== values.API_WORKER_NAME ||
+    (owner !== null && owner !== releaseId) ||
+    deployed.webOrigin !== values.WEB_ORIGIN ||
+    deployed.apiOrigin !== values.API_ORIGIN ||
+    !isDeepStrictEqual(deployed, runningPair.parse(verified)) ||
+    deployed.sharingMode !== (activation ? 'off' : 'on') ||
+    (activation && !isDeepStrictEqual(artifacts.parse(deployed), intended))
+  )
+    throw Error('Production start does not match the requested sharing transition');
+  return deployed;
 }
 
 // Separate from V1 promotion. Only this operation may proceed before historical

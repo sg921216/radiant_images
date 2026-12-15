@@ -19,6 +19,8 @@ import { defaultDescriptions } from '../../packages/shared/src/schemas/siteConte
 import { DatabaseSync } from 'node:sqlite';
 import { zipSync } from 'fflate';
 import { unpackRelease } from '../release-package';
+import { openV1, releaseSettings } from '../release-ingress';
+import { ReleaseOwner, type ReleaseIntent, type ReleaseStore } from '../release-owner';
 
 function checkWorkerRoutes(rules: string[]) {
   const routed = (path: string) =>
@@ -111,6 +113,15 @@ function releaseFixture(directory: string) {
     target: 'private-candidate',
     status: 'passed',
     finalMode: 'off',
+    enabledProbe: {
+      apiVersion: 'private-enabled-version',
+      webVersion: candidateInfo.webVersion,
+      sharingMode: 'on',
+      shared: true,
+      view: 'verification_required',
+      revoked: 'not_available',
+      sent: 0,
+    },
     checkedAt: '2026-11-28T12:00:00.000Z',
   };
   const inquiry = {
@@ -188,6 +199,7 @@ function releaseFixture(directory: string) {
     RELEASE_SENDER_PROFILE: sender,
     RELEASE_DESTINATION_PROFILE: destination,
     VERIFICATION_DELIVERY_DIGEST: deliveryDigest,
+    RECOVERY_BUCKET: 'fixture-recovery',
     RELEASE_DESCRIPTION_SNAPSHOT: snapshotPath,
     RELEASE_ID: closureRead.releaseId,
     RELEASE_PAUSE_ID: closureRead.pauseId,
@@ -555,7 +567,6 @@ test(
             API_WORKER_NAME: 'fixture-api',
             D1_DATABASE_NAME: 'fixture-db',
             MEDIA_BUCKET: 'fixture-media',
-            RECOVERY_BUCKET: 'fixture-recovery',
             OWNER_ALLOWLIST: 'owner@example.test',
             GOOGLE_CLIENT_ID: 'fixture-client-id',
             SESSION_SHARING_ENABLED: flag,
@@ -798,7 +809,84 @@ test(
       );
       expect.soft(() => prepare('api')).toThrow();
       writeFileSync(evidencePath, JSON.stringify(evidence));
-      prepare('api', 'true');
+      const running = {
+        apiOrigin: qualification.API_ORIGIN,
+        webOrigin: qualification.WEB_ORIGIN,
+        api: inquiry.api,
+        web: inquiry.web,
+        assets: inquiry.assets,
+        apiVersion: 'production-api',
+        webVersion: 'production-web',
+        schema: '0004',
+        sharingMode: 'off',
+        signingGeneration: hash('active-generation'),
+      };
+      const production = (pair = running) => ({
+        target: 'fixture-api',
+        releaseId: qualification.RELEASE_ID,
+        owner: null,
+        deployed: pair,
+        verified: { ...pair, external: 'passed', target: 'production', rollbackAvailable: true },
+      });
+      const enabledStart = { ...running, sharingMode: 'on' };
+      const checkStart = (start: unknown, operation = 'promote', flag = 'true') => {
+        writeFileSync(targetPath, JSON.stringify(start));
+        return prepare('preflight', flag, {
+          RELEASE_OPERATION: operation,
+          RELEASE_TARGET_SNAPSHOT: targetPath,
+        });
+      };
+      const activate = (start: unknown) => checkStart(start, 'activate-sharing');
+      for (const invalid of [
+        null,
+        {},
+        production(),
+        { ...production(enabledStart), owner: 'competitor' },
+        { ...production(enabledStart), deployed: { ...enabledStart, apiVersion: 'wrong' } },
+        { ...production(enabledStart), deployed: { ...enabledStart, sharingMode: 'off' } },
+        {
+          ...production(enabledStart),
+          verified: { ...production(enabledStart).verified, external: 'failed' },
+        },
+      ])
+        expect.soft(() => checkStart(invalid)).toThrow();
+      expect.soft(() => checkStart(production(enabledStart))).not.toThrow();
+      for (const enabledProbe of [
+        undefined,
+        { ...candidateProof.enabledProbe, sent: 1 },
+        { ...candidateProof.enabledProbe, apiVersion: candidateProof.apiVersion },
+        { ...candidateProof.enabledProbe, webVersion: 'unrelated' },
+      ]) {
+        writeFileSync(
+          evidencePath,
+          JSON.stringify({ ...evidence, t074: { ...candidateProof, enabledProbe } }),
+        );
+        expect.soft(() => checkStart(production(enabledStart))).toThrow();
+      }
+      writeFileSync(evidencePath, JSON.stringify(evidence));
+      expect.soft(() => activate(production())).not.toThrow();
+      for (const invalid of [
+        production(enabledStart),
+        { ...production(), owner: 'other' },
+        null,
+        production({ ...running, api: hash('unqualified') }),
+        production({ ...running, web: hash('unqualified') }),
+        { ...production(), verified: { ...production().verified, rollbackAvailable: false } },
+      ])
+        expect.soft(() => activate(invalid)).toThrow();
+      expect.soft(() => checkStart(production(), 'activate-sharing', 'false')).toThrow();
+      for (const item of ['T072', 'T073']) {
+        const tasks = join(directory, 'specs/002-radiant-images-v1-intent/tasks.md');
+        const original = readFileSync(tasks, 'utf8');
+        writeFileSync(tasks, original.replace('- [X] ' + item + ' ', '- [ ] ' + item + ' '));
+        expect.soft(() => activate(production())).toThrow(new RegExp(item));
+        writeFileSync(tasks, original);
+      }
+      writeFileSync(evidencePath, JSON.stringify({ ...evidence, t073: null }));
+      expect.soft(() => activate(production())).toThrow();
+      writeFileSync(evidencePath, JSON.stringify(evidence));
+      writeFileSync(targetPath, JSON.stringify(production(enabledStart)));
+      prepare('api', 'true', { RELEASE_TARGET_SNAPSHOT: targetPath });
       const enabled = JSON.parse(
         readFileSync(join(directory, '.wrangler/release-api.jsonc'), 'utf8'),
       );
@@ -806,7 +894,7 @@ test(
         SESSION_SHARING_ENABLED: 'true',
         VERIFICATION_DELIVERY_DIGEST: evidence.t073.deliveryDigest,
       });
-      prepare('web', 'true');
+      prepare('web', 'true', { RELEASE_TARGET_SNAPSHOT: targetPath });
       const enabledWeb = JSON.parse(
         readFileSync(join(directory, '.wrangler/release-web.jsonc'), 'utf8'),
       );
@@ -902,4 +990,436 @@ test(
         }
       }
     }),
+);
+
+function privateRecovery() {
+  const rows = new Map<string, { version: string; value: string }>();
+  let readable = true;
+  const store: ReleaseStore & { bucket: string } = {
+    bucket: 'fixture-recovery',
+    read: async (key) => (readable ? (rows.get(key) ?? null) : null),
+    write: async (key, version, value) => {
+      if ((rows.get(key)?.version ?? null) !== version) return false;
+      rows.set(key, { version: crypto.randomUUID(), value });
+      return true;
+    },
+  };
+  return {
+    store,
+    rows,
+    readable: (value: boolean) => {
+      readable = value;
+    },
+  };
+}
+
+test.each(['off', 'on'] as const)(
+  'final %s delivery read follows Settings drain and survives a lost edge reply',
+  (sharingMode) =>
+    withRelease(async ({ qualification, evidencePath, evidence, hash }) => {
+      writeFileSync(evidencePath, JSON.stringify(evidence));
+      const { api, web, assets, senderProfileId, destinationProfileId } = evidence.t071;
+      const releaseId = qualification.RELEASE_ID;
+      const plan: ReleaseIntent = {
+        releaseId,
+        target: 'production',
+        operation: 'promote',
+        schema: '0004',
+        signingGeneration: api,
+        starting: { apiVersion: 'prior', webVersion: 'earlier' },
+        intended: { api, web, assets, apiVersion: 'api', webVersion: 'web', sharingMode },
+      };
+      const settings = {
+        ...qualification,
+        RELEASE_API_VERSION: 'api',
+        RELEASE_WEB_VERSION: 'web',
+        SESSION_SHARING_ENABLED: String(sharingMode === 'on'),
+      };
+      const read = () => JSON.parse(row.value);
+      let row = {
+        version: 'first',
+        value: JSON.stringify({
+          intent: plan,
+          signing: { approved: api, retired: [] },
+          phase: 'capture',
+          capture: { pauseId: 'pause' },
+          pending: null,
+        }),
+      };
+      const permanent: ReleaseStore = {
+        read: async () => row,
+        write: async (_, v, value) => {
+          if (row.version !== v) return false;
+          row = { version: crypto.randomUUID(), value };
+          return true;
+        },
+      };
+      const owner = () =>
+        new ReleaseOwner(
+          {
+            read: async () => ({
+              version: '1',
+              value: JSON.stringify({ coordinator: true, target: plan.target, releaseId }),
+            }),
+            write: async () => false,
+          },
+          permanent,
+          plan,
+        );
+      const noop = async () => {};
+      await owner().perform('deploy-api', noop);
+      await owner().perform('deploy-web', noop);
+      await owner().perform('resume', noop, { pauseId: 'pause' });
+      const common = { releaseId, ...plan.intended, webBlocked: true, apiBlocked: true };
+      const probe = {
+        ...common,
+        target: plan.target,
+        signingGeneration: api,
+        pauseId: 'pause',
+        checkedAt: new Date().toISOString(),
+        ownerActivity: true,
+        issued: 0,
+        sent: 0,
+        ...(sharingMode === 'on'
+          ? { shared: true, view: 'verification_required', revoked: 'not_available' }
+          : { owner: 'session_sharing_off', clients: Array(4).fill('not_available') }),
+      };
+      let draining = true,
+        opens = 0,
+        observations = 0;
+      const control = async (route: string, attempt: object) => {
+        const state = read();
+        expect(attempt).toEqual({ releaseId, openingId: state.opening.openingId });
+        if (route.endsWith('/release')) {
+          expect(state.opening.state).toBe('confirmed');
+          state.opening.state = 'released';
+        } else {
+          if (draining) return Response.json(attempt, { status: 202 });
+          state.opening.state = 'held';
+        }
+        await permanent.write('', row.version, JSON.stringify(state));
+        return Response.json(attempt);
+      };
+      const current = {
+        ...common,
+        apiOrigin: settings.API_ORIGIN,
+        webOrigin: settings.WEB_ORIGIN,
+        senderProfileId,
+        destinationProfileId,
+        deliveryDigest: evidence.t073.deliveryDigest,
+      };
+      verifyDeployedDelivery(settings, current);
+      current.destinationProfileId = hash('saved after first read');
+      const recovery = privateRecovery();
+      const run = () =>
+        openV1(owner(), settings, probe, {
+          recovery: recovery.store,
+          control,
+          observe: async () => {
+            observations++;
+            expect(read().opening.state).toBe('held');
+            return current;
+          },
+          open: async () => {
+            opens++;
+            throw Error('lost edge reply');
+          },
+        });
+      await expect(run()).rejects.toThrow(/draining/);
+      expect(observations).toBe(0);
+      draining = false;
+      await expect(run()).rejects.toThrow(/delivery settings/);
+      expect(opens).toBe(0);
+      const attempt = await owner().beginOpening();
+      settings.RELEASE_DESTINATION_PROFILE = current.destinationProfileId;
+      evidence.t071.destinationProfileId = current.destinationProfileId;
+      evidence.t071.runId = 'new-recipient';
+      writeFileSync(evidencePath, JSON.stringify(evidence));
+      if (sharingMode === 'on') {
+        current.deliveryDigest = hash('other-api');
+        await expect(run()).rejects.toThrow(/delivery settings/);
+        current.deliveryDigest = evidence.t073.deliveryDigest;
+        expect(recovery.rows.size).toBe(0);
+        recovery.store.bucket = 'other-recovery';
+        await expect(run()).rejects.toThrow(/recovery bucket/);
+        expect(recovery.rows.size).toBe(0);
+        recovery.store.bucket = 'fixture-recovery';
+        recovery.readable(false);
+        await expect(run()).rejects.toThrow(/verification.*read/i);
+        expect(opens).toBe(0);
+        expect(read().opening.state).toBe('held');
+        recovery.readable(true);
+      }
+      await expect(run()).rejects.toThrow('lost edge reply');
+      if (sharingMode === 'on') {
+        const t = evidence.t073;
+        const key = 'verification-delivery/' + t.deliveryDigest + '/' + t.senderProfileId + '.json';
+        expect(recovery.rows.size).toBe(1);
+        expect(JSON.parse(recovery.rows.get(key)!.value)).toEqual({
+          status: 'passed',
+          runId: t.runId,
+          deliveryDigest: t.deliveryDigest,
+          senderProfileId: t.senderProfileId,
+          started: t.started,
+          summaryCount: t.summaryCount,
+          receivedWithinFiveMinutes: t.receivedWithinFiveMinutes,
+        });
+      } else expect(recovery.rows.size).toBe(0);
+      expect(read()).toMatchObject({
+        delivery: {
+          inquiryRunId: 'new-recipient',
+          destinationProfileId: current.destinationProfileId,
+          ...(sharingMode === 'on' && { verificationRunId: 'verification-run' }),
+        },
+        pending: { action: 'open' },
+        opening: { state: 'held' },
+      });
+      const external = { api: true, web: true, apiVersion: 'api', webVersion: 'web' };
+      await expect(releaseSettings(owner(), attempt, control, external)).rejects.toThrow();
+      await expect(run()).rejects.toThrow();
+      expect(opens).toBe(1);
+      await owner().reconcile('open', async () => true);
+      await expect(
+        releaseSettings(owner(), attempt, control, { ...external, web: false }),
+      ).rejects.toThrow();
+      await expect(owner().finish(external)).rejects.toThrow();
+      await releaseSettings(owner(), attempt, control, external);
+      await owner().finish(external);
+      expect(read().phase).toBe('finished');
+    }),
+);
+
+test.each([
+  'activation',
+  'late recipient',
+  'enabled update',
+  'late sender',
+  'failed probe',
+] as const)('V1 production transition and recovery with %s', (scenario) =>
+  withRelease(async (f) => {
+    const { qualification, evidence, evidencePath, hash, archive } = f;
+    const { api, web, assets } = evidence.t071;
+    const releaseId = qualification.RELEASE_ID,
+      target = 'api-worker';
+    const activation = scenario === 'activation' || scenario === 'late recipient';
+    const candidate = {
+      api,
+      web,
+      assets,
+      sharingMode: 'on' as const,
+      apiVersion: 'promoted-api',
+      webVersion: 'public-web',
+    };
+    const priorBytes = 'export default {previous:true};';
+    const entry = join(archive, 'api/index.js');
+    writeFileSync(entry, priorBytes);
+    const previousDigest = releaseManifests(archive).api.sha256;
+    writeFileSync(entry, f.files.api[1]);
+    const previous = {
+      ...candidate,
+      api: activation ? api : previousDigest,
+      apiVersion: 'prior-api',
+      sharingMode: activation ? ('off' as const) : ('on' as const),
+    };
+    const signingGeneration = hash('approved key');
+    const plan: ReleaseIntent = {
+      target,
+      releaseId,
+      schema: '0004',
+      signingGeneration,
+      operation: activation ? 'activate-sharing' : 'promote',
+      intended: candidate,
+      starting: { apiVersion: previous.apiVersion, webVersion: previous.webVersion },
+    };
+    const at = '2026-12-10T00:00:00.000Z';
+    let record = {
+      version: 'start',
+      value: JSON.stringify({
+        intent: { ...plan, operation: 'promote', releaseId: 'prior', intended: previous },
+        phase: 'finished',
+        pending: null,
+        openedAt: at,
+        signing: { approved: signingGeneration, retired: [] },
+        finished: { at, result: { api: true, web: true, ...plan.starting } },
+      }),
+    };
+    const store: ReleaseStore = {
+      read: async () => record,
+      write: async (_, version, value) => {
+        if (version !== record.version) return false;
+        record = { value, version: crypto.randomUUID() };
+        return true;
+      },
+    };
+    const owner = () =>
+      new ReleaseOwner(
+        {
+          read: async () => ({
+            version: 'v',
+            value: JSON.stringify({ coordinator: true, target, releaseId: 'prior' }),
+          }),
+          write: async () => false,
+        },
+        store,
+        plan,
+      );
+    const control = async (path: string, attempt: object) => {
+      const state = JSON.parse(record.value);
+      expect(attempt).toEqual({ releaseId, openingId: state.opening.openingId });
+      if (path.endsWith('hold')) {
+        expect(state.phase).toBe('resume');
+        state.opening.state = 'held';
+      } else {
+        expect(state.opening.state).toBe('confirmed');
+        state.opening.state = 'released';
+      }
+      await store.write('', record.version, JSON.stringify(state));
+      return Response.json(attempt);
+    };
+    let blocked = false;
+    const noop = async () => {};
+    const settings = {
+      ...qualification,
+      SESSION_SHARING_ENABLED: 'true',
+      RELEASE_API_VERSION: candidate.apiVersion,
+      RELEASE_WEB_VERSION: candidate.webVersion,
+    };
+    const saveProof = () => writeFileSync(evidencePath, JSON.stringify(evidence));
+    saveProof();
+    qualifyCandidate(settings);
+    await owner().claim(false);
+    const capture = async (pauseId: string) => {
+      await owner().perform('block', async () => {
+        blocked = true;
+      });
+      await owner().perform('capture', noop, { pauseId });
+    };
+    await capture('initial');
+    await owner().perform('deploy-api', noop);
+    if (!activation) await owner().perform('deploy-web', noop);
+    await owner().perform('resume', noop, { pauseId: 'initial' });
+    let pair: ReleaseIntent['intended'] = candidate;
+    let pauseId = 'initial';
+    let senderProfileId = evidence.t071.senderProfileId,
+      destinationProfileId = evidence.t071.destinationProfileId;
+    const observe = async () => ({
+      ...pair,
+      releaseId,
+      apiOrigin: settings.API_ORIGIN,
+      webOrigin: settings.WEB_ORIGIN,
+      senderProfileId,
+      destinationProfileId,
+      deliveryDigest: settings.VERIFICATION_DELIVERY_DIGEST,
+      apiBlocked: blocked,
+      webBlocked: blocked,
+    });
+    verifyDeployedDelivery(settings, await observe());
+    const recovery = privateRecovery();
+    const open = async () => {
+      const probe = {
+        ...pair,
+        releaseId,
+        target,
+        pauseId,
+        signingGeneration,
+        ownerActivity: true,
+        issued: 0,
+        sent: 0,
+        checkedAt: new Date().toISOString(),
+        webBlocked: blocked,
+        apiBlocked: blocked,
+        ...(pair.sharingMode === 'on'
+          ? {
+              shared: true,
+              view: 'verification_required',
+              revoked:
+                scenario === 'failed probe' && pair === candidate ? 'unknown' : 'not_available',
+            }
+          : { owner: 'session_sharing_off', clients: Array(4).fill('not_available') }),
+      };
+      return openV1(owner(), settings, probe, {
+        recovery: recovery.store,
+        control,
+        observe,
+        open: async () => {
+          blocked = false;
+        },
+      });
+    };
+    if (scenario === 'late recipient') destinationProfileId = hash('acknowledged recipient');
+    if (scenario === 'late sender') senderProfileId = hash('acknowledged sender');
+    if (
+      scenario === 'late sender' ||
+      scenario === 'late recipient' ||
+      scenario === 'failed probe'
+    ) {
+      await expect(open()).rejects.toThrow();
+      expect(blocked).toBe(true);
+      const attempt = await owner().beginOpening();
+      await owner().perform('block', noop);
+      await releaseSettings(owner(), attempt, control, {
+        target,
+        apiBlocked: blocked,
+        webBlocked: blocked,
+      });
+      pauseId = 'new';
+      await owner().perform('capture', noop, { pauseId });
+      await owner().perform('rollback', noop, {
+        pair: previous,
+        signingGeneration,
+        excludedKeys: [],
+        strategy: 'code',
+        sourcePauseId: pauseId,
+      });
+      pair = previous;
+      if (!activation) writeFileSync(entry, priorBytes);
+      await owner().perform('resume', noop, { pauseId });
+      settings.SESSION_SHARING_ENABLED = String(pair.sharingMode === 'on');
+      settings.RELEASE_API_VERSION = pair.apiVersion;
+      await expect(open()).rejects.toThrow();
+      expect(blocked).toBe(true);
+      settings.RELEASE_SENDER_PROFILE = senderProfileId;
+      settings.RELEASE_DESTINATION_PROFILE = destinationProfileId;
+      Object.assign(evidence.t071, {
+        api: pair.api,
+        runId: 'recovered-inquiry',
+        senderProfileId,
+        destinationProfileId,
+      });
+      evidence.t074.api = pair.api;
+      if (!activation) {
+        settings.VERIFICATION_DELIVERY_DIGEST = hash('original delivery');
+        Object.assign(evidence.t073, { senderProfileId });
+        saveProof();
+        await expect(open()).rejects.toThrow(/verification/);
+        expect(blocked).toBe(true);
+        Object.assign(evidence.t073, {
+          runId: 'recovered-code',
+          deliveryDigest: settings.VERIFICATION_DELIVERY_DIGEST,
+          delivery: settings.VERIFICATION_DELIVERY_DIGEST,
+        });
+      }
+      saveProof();
+    }
+    const successful = await open();
+    expect(blocked).toBe(false);
+    const result = {
+      web: true,
+      api: true,
+      apiVersion: pair.apiVersion,
+      webVersion: pair.webVersion,
+    };
+    await releaseSettings(owner(), successful, control, result);
+    await owner().finish(result);
+    const final = JSON.parse(record.value);
+    expect(final.probe).toMatchObject({ ...pair, sent: 0, issued: 0 });
+    expect(final.delivery).toMatchObject({
+      inquiryRunId: evidence.t071.runId,
+      senderProfileId,
+      destinationProfileId,
+    });
+    expect(final.delivery.verificationRunId).toBe(
+      pair.sharingMode === 'on' ? evidence.t073.runId : undefined,
+    );
+  }),
 );

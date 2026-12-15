@@ -4,12 +4,16 @@ import { expect } from 'vitest';
 import { ReleaseOperations } from '../../src';
 import { sha256 } from '../../src/services/crypto';
 export async function controlFixture(
-  deployment: { version: string; enabled: string } = { version: 'deployed-api', enabled: 'true' },
+  deployment: { version: string; enabled: string; auth?: string } = {
+    version: 'deployed-api',
+    enabled: 'true',
+  },
 ) {
   const operator = crypto.randomUUID(),
     reader = crypto.randomUUID();
   const bindings = {
     ...env,
+    AUTH_KEY: deployment.auth ?? env.AUTH_KEY,
     RELEASE_TARGET: 'studio',
     RELEASE_VERSION: { id: deployment.version, tag: 'test', timestamp: new Date().toISOString() },
     SESSION_SHARING_ENABLED: deployment.enabled,

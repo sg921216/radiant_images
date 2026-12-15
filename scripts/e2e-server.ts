@@ -20,6 +20,7 @@ import { unzipSync } from 'fflate';
 import { setTimeout as delay } from 'node:timers/promises';
 import { localImageServer } from './local-image-server';
 import { migrateSynthetic } from './test-setup';
+import { stagePredecessor } from './stage-predecessor';
 import type { Env } from '../apps/api/src/env';
 import type { RecoveredSessionResponses } from './session-rotation-fixture';
 
@@ -115,7 +116,7 @@ export async function launchStack() {
       VITE_WEB_ORIGIN: web,
       VITE_API_ORIGIN: api,
     };
-    const apiState = join(directory, 'api-state');
+    let apiState = join(directory, 'api-state');
     const webProject = await stageWeb(root, directory);
     const literal = (path: string) => JSON.stringify(path.replaceAll('\\', '/'));
     const config = join(directory, 'api.toml');
@@ -203,12 +204,12 @@ export async function launchStack() {
       await serve(webPort, web, webConfig, join(directory, 'web-state')),
     ];
     // The API's bootstrap needs seeded content. The loopback-only clock is readable on a fresh DB.
-    async function ready() {
+    async function ready(legacy = false) {
       for (let tries = 0; tries < 100; tries++) {
         if (workers.some((child) => child.exitCode !== null || child.signalCode !== null))
           throw new Error('An isolated Worker exited during startup.');
         const healthy = await Promise.all(
-          [web + '/robots.txt', api + '/__test/clock'].map((url) =>
+          [web + '/robots.txt', api + (legacy ? '/__test/messages' : '/__test/clock')].map((url) =>
             fetch(url, {
               headers: { 'X-Synthetic-Test': 'local-only' },
               signal: AbortSignal.timeout(1000),
@@ -372,15 +373,23 @@ export async function launchStack() {
       }
       return { rotate, rollback, checkRecoveredAccess };
     }
-    async function servePreviousContact() {
+    async function servePreviousContact(mode: 'web' | 'original' | 'bounded' = 'web') {
       const revision = 'bfed491b7ad99422e07d10e144a664737dfddd3a';
-      const source = join(directory, 'previous-source');
+      const prior = await mkdtemp(join(directory, 'previous-'));
+      const source = join(prior, 'source');
       const archive = spawnSync(
         'git',
         [
           'archive',
           '--format=zip',
           revision,
+          'apps/api/src',
+          'apps/api/package.json',
+          'e2e/worker.ts',
+          'e2e/adapter.ts',
+          'e2e/performance-data.ts',
+          'e2e/wrangler.toml',
+          'scripts/local-target.ts',
           'apps/web/app',
           'apps/web/worker.ts',
           'apps/web/wrangler.toml',
@@ -422,7 +431,8 @@ export async function launchStack() {
           'junction',
         );
       }
-      const project = await stageWeb(root, join(directory, 'previous-build'), source);
+      if (mode === 'bounded') await stagePredecessor(root, source);
+      const project = await stageWeb(root, join(prior, 'build'), source);
       await build([router, 'build'], 'previous Contact bundle', project);
       for (const script of ['sitemap', 'security'])
         await build(
@@ -437,13 +447,60 @@ export async function launchStack() {
           .replace(/^main = .+$/m, 'main = ' + literal(join(source, 'apps/web/worker.ts')))
           .replace('workers_dev = true', 'workers_dev = false'),
       );
-      async function switchWeb(nextConfig: string) {
+      async function switchWeb(nextConfig: string, legacy = false) {
         await stopProcess(workers[1]!);
         workers[1] = await serve(webPort, web, nextConfig, join(directory, 'web-state'));
-        await ready();
+        await ready(legacy);
       }
-      await switchWeb(previousConfig);
-      return () => switchWeb(webConfig);
+      if (mode === 'web') {
+        await switchWeb(previousConfig);
+        return () => switchWeb(webConfig);
+      }
+      const apiRoot = join(source, 'apps/api');
+      const { dependencies } = JSON.parse(await readFile(join(apiRoot, 'package.json'), 'utf8'));
+      for (const name of Object.keys(dependencies)) {
+        const dest = join(apiRoot, 'node_modules', name);
+        await mkdir(dirname(dest), { recursive: true });
+        const dep =
+          name === '@radiant/shared'
+            ? join(source, 'packages/shared')
+            : join(root, 'apps/api/node_modules', name);
+        await symlink(await realpath(dep), dest, 'junction');
+      }
+      const previousApi = join(source, 'e2e/wrangler.toml');
+      await writeFile(
+        previousApi,
+        (await readFile(previousApi, 'utf8'))
+          .replace(/^WEB_ORIGIN = .+$/m, 'WEB_ORIGIN = ' + literal(web))
+          .replace(/^API_ORIGIN = .+$/m, 'API_ORIGIN = ' + literal(api)),
+      );
+      // Instrument only the archived synthetic provider. Leave the original handlers intact.
+      const provider = join(source, 'e2e/worker.ts');
+      await writeFile(
+        provider,
+        (await readFile(provider, 'utf8'))
+          .replace('http://127.0.0.1:8790/validate', decoderOrigin + '/validate')
+          .replace('let sent:', 'let attempts = 0;\nlet sent:')
+          .replace('sent = [];', 'sent = []; attempts = 0;')
+          .replace("if (url.endsWith('/messages/send')) {", '$& attempts++;')
+          .replace('count: sent.length', 'attempts, count: sent.length'),
+      );
+      apiState = join(prior, 'api-state');
+      migrateSynthetic(api, previousApi, apiState);
+      await stopProcess(workers[0]!);
+      workers[0] = await serve(apiPort, api, previousApi, apiState);
+      await switchWeb(previousConfig, true);
+      const reset = await fetch(api + '/__test/reset', {
+        method: 'POST',
+        headers: { 'X-Synthetic-Test': 'local-only' },
+      });
+      if (!reset.ok) throw new Error('Failed to seed 001 storage.');
+      return async () => {
+        await stopProcess(workers[0]!);
+        migrateSynthetic(api, config, apiState);
+        workers[0] = await serve(apiPort, api, config, apiState);
+        await switchWeb(webConfig);
+      };
     }
     return { web, api, ready, stop, recoverFixture, captureSessionApi, servePreviousContact };
   } catch (error) {

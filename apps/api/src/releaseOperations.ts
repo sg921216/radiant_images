@@ -1,6 +1,7 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { sessionSharingEnabled, type Env } from './env';
 import { sha256 } from './services/crypto';
+import { sessionGeneration } from './services/sessionShare';
 
 // Named service binding only. This entry point is not mounted in the public Hono app.
 export class ReleaseOperations extends WorkerEntrypoint<Env> {
@@ -37,6 +38,9 @@ export class ReleaseOperations extends WorkerEntrypoint<Env> {
               'v1/schedules/pause',
               'v1/schedules/resume',
               'v1/schedules/reconcile',
+              'v1/release/settings/hold',
+              'v1/release/settings/release',
+              'v1/release/retire',
               'v1/recovery/capture/begin',
               'v1/recovery/capture/finish',
               'v1/recovery/reconcile-write',
@@ -49,7 +53,9 @@ export class ReleaseOperations extends WorkerEntrypoint<Env> {
         route.slice(3),
         operator,
         body,
-        deployed,
+        deployed && route === 'v1/schedules/resume'
+          ? { ...deployed, generation: await sessionGeneration(this.env) }
+          : deployed,
       );
       return respond(result.status, result.body);
     } catch {

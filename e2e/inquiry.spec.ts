@@ -221,13 +221,14 @@ for (const extended of [false, true]) {
     },
   );
 }
-async function fill(page: Page) {
+async function fill(page: Page, legacy = false) {
   await syntheticCaptcha(page);
   await page.goto('/contact');
   await page.getByLabel('First name', { exact: true }).fill('Avery');
   await page.getByLabel('Last name', { exact: true }).fill('Example');
   await page.getByLabel('Email address', { exact: true }).fill('avery@example.invalid');
-  await page.getByLabel('Session type', { exact: true }).selectOption({ label: 'Family' });
+  if (legacy) await page.getByLabel('Shoot type', { exact: true }).selectOption('family');
+  else await page.getByLabel('Session type', { exact: true }).selectOption({ label: 'Family' });
   await page.getByLabel('Message', { exact: true }).fill('A synthetic family inquiry.');
   await page.getByRole('button', { name: 'Complete test verification' }).click();
 }
@@ -552,115 +553,135 @@ test('the previous built Contact preserves its draft and the current form requir
   await expect(next.getByRole('status')).toContainText('accepted for delivery');
   expect(await sentCount(request)).toBe(1);
 });
-for (const mode of ['accepted', 'rejected', 'lost'] as const)
-  test(
-    'pending inquiry survives a failed publication refresh with ' + mode + ' delivery',
-    async ({ page, request }) => {
-      const email = 'studio-recovery@example.invalid';
-      await signInOwner(page, request);
-      const configured = await page.evaluate(
-        async ({ api, email }) => {
-          const headers = {
-            Authorization: 'Bearer ' + sessionStorage.getItem('radiant.owner'),
-            'Content-Type': 'application/json',
-          };
-          const settings = (await (
-            await fetch(api + '/admin/config', { headers })
-          ).json()) as Record<string, unknown>;
-          return (
-            await fetch(api + '/admin/config', {
-              method: 'PUT',
-              headers,
-              body: JSON.stringify({ ...settings, publicContactEmail: email }),
-            })
-          ).status;
-        },
-        { api: apiOrigin(), email },
-      );
-      expect(configured).toBe(200);
-      await fill(page);
-      await expect(page.getByRole('link', { name: email })).toBeVisible();
-      await control(request, { mode });
-      let resume!: () => void,
-        observe!: (status: number) => void,
-        posts = 0;
-      const gate = new Promise<void>((r) => (resume = r)),
-        result = new Promise<number>((r) => (observe = r));
-      await page.route(apiOrigin() + '/inquiries', async (route) => {
-        posts++;
-        const response = await route.fetch();
-        observe(response.status());
-        await gate;
-        await route.fulfill({ response });
-      });
-      const feed = apiOrigin() + '/public/v1/bootstrap';
-      await page.getByRole('button', { name: 'Send inquiry' }).click();
-      const status = mode === 'accepted' ? 202 : mode === 'rejected' ? 502 : 504;
-      try {
-        expect(await result).toBe(status);
-        await page.route(feed, (route) => route.abort());
-        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-        await expect(page.getByRole('button', { name: /load the form again/i })).toBeVisible();
-        await expect(page.getByRole('link', { name: email }).first()).toHaveAttribute(
-          'href',
-          'mailto:' + email,
-        );
-      } finally {
-        resume();
-      }
-      const outcome =
-        mode === 'accepted'
-          ? /accepted for delivery/i
-          : mode === 'rejected'
-            ? /was not sent/i
-            : /may have been sent/i;
-      await expect(page.getByText(outcome).first()).toBeVisible();
-      await page.unroute(feed);
-      await page.getByRole('button', { name: /load the form again/i }).click();
-      await expect(page.getByLabel('First name', { exact: true })).toHaveValue('Avery');
-      await expect(page.getByText(outcome).first()).toBeVisible();
-      const attempts = async () =>
-        Number(
-          (
-            await (
-              await request.get(apiOrigin() + '/__test/messages', {
-                headers: { 'X-Synthetic-Test': 'local-only' },
-              })
-            ).json()
-          ).attempts,
-        );
-      expect(posts).toBe(1);
-      expect(await attempts()).toBe(1);
-      if (mode === 'lost') {
-        await page.route(feed, (route) => route.abort());
-        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-        await expect(page.getByRole('button', { name: /load the form again/i })).toBeVisible();
-        await expect(page.getByRole('link', { name: email }).first()).toHaveAttribute(
-          'href',
-          'mailto:' + email,
-        );
-        await expect(page.getByRole('button', { name: 'Start a new submission' })).toBeDisabled();
-        await page.unroute(feed);
-        await page.getByRole('button', { name: /load the form again/i }).click();
-        await expect(page.getByLabel('Message', { exact: true })).toHaveValue(
-          'A synthetic family inquiry.',
-        );
-        await page.getByRole('button', { name: 'Rebekah confirmed receipt' }).click();
-        await expect(page.getByRole('status')).toContainText('Receipt confirmed');
-        expect(posts).toBe(1);
-        expect(await attempts()).toBe(1);
-      }
-      if (mode === 'rejected') {
-        await control(request, { mode: 'accepted' });
-        await page.getByRole('button', { name: 'Complete test verification' }).click();
-        await page.getByRole('button', { name: 'Send inquiry' }).click();
-        await expect(page.getByText(/accepted for delivery/i)).toBeVisible();
-        expect(posts).toBe(2);
-        expect(await attempts()).toBe(2);
-        expect(await sentCount(request)).toBe(1);
-      }
-    },
-  );
+for (const version of ['v1', '001'] as const)
+  for (const mode of ['accepted', 'rejected', 'lost'] as const)
+    test(
+      version + ' pending inquiry survives a failed publication refresh with ' + mode + ' delivery',
+      async ({ page, request, stack }) => {
+        const legacy = version === '001';
+        if (legacy) test.setTimeout(120000);
+        const restore = legacy ? await stack.servePreviousContact('bounded') : undefined;
+        try {
+          const email = 'studio-recovery@example.invalid';
+          await signInOwner(page, request);
+          const configured = await page.evaluate(
+            async ({ api, email }) => {
+              const headers = {
+                Authorization: 'Bearer ' + sessionStorage.getItem('radiant.owner'),
+                'Content-Type': 'application/json',
+              };
+              const settings = (await (
+                await fetch(api + '/admin/config', { headers })
+              ).json()) as Record<string, unknown>;
+              return (
+                await fetch(api + '/admin/config', {
+                  method: 'PUT',
+                  headers,
+                  body: JSON.stringify({ ...settings, publicContactEmail: email }),
+                })
+              ).status;
+            },
+            { api: apiOrigin(), email },
+          );
+          expect(configured).toBe(200);
+          await fill(page, legacy);
+          await expect(page.getByRole('link', { name: email })).toBeVisible();
+          await control(request, { mode });
+          let resume!: () => void,
+            observe!: (status: number) => void,
+            posts = 0;
+          const gate = new Promise<void>((r) => (resume = r)),
+            result = new Promise<number>((r) => (observe = r));
+          await page.route(apiOrigin() + '/inquiries', async (route) => {
+            posts++;
+            const response = await route.fetch();
+            observe(response.status());
+            await gate;
+            await route.fulfill({ response });
+          });
+          const feed = apiOrigin() + '/public/' + version + '/bootstrap';
+          await page.getByRole('button', { name: 'Send inquiry' }).click();
+          const status = mode === 'accepted' ? 202 : mode === 'rejected' ? 502 : 504;
+          try {
+            expect(await result).toBe(status);
+            await page.route(feed, (route) => route.abort());
+            const failed = page.waitForEvent('requestfailed', (r) => r.url() === feed);
+            await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+            await failed;
+            await expect(page.getByRole('button', { name: /load the form again/i })).toBeVisible({
+              timeout: 2000,
+            });
+            await expect(page.getByRole('link', { name: email }).first()).toHaveAttribute(
+              'href',
+              'mailto:' + email,
+            );
+          } finally {
+            resume();
+          }
+          const outcome =
+            mode === 'accepted'
+              ? /accepted for delivery/i
+              : mode === 'rejected'
+                ? /was not sent/i
+                : /may have been sent/i;
+          await expect(page.getByText(outcome).first()).toBeVisible();
+          await expect(page.getByLabel('Message', { exact: true })).toHaveValue(
+            'A synthetic family inquiry.',
+          );
+          await expect(page.locator('form button[type="submit"]')).toBeDisabled();
+          expect(await sentCount(request)).toBe(mode === 'rejected' ? 0 : 1);
+          await page.unroute(feed);
+          await page.getByRole('button', { name: /load the form again/i }).click();
+          await expect(page.getByLabel('First name', { exact: true })).toHaveValue('Avery');
+          await expect(page.getByText(outcome).first()).toBeVisible();
+          const attempts = async () =>
+            Number(
+              (
+                await (
+                  await request.get(apiOrigin() + '/__test/messages', {
+                    headers: { 'X-Synthetic-Test': 'local-only' },
+                  })
+                ).json()
+              ).attempts,
+            );
+          expect(posts).toBe(1);
+          expect(await attempts()).toBe(1);
+          expect(await sentCount(request)).toBe(mode === 'rejected' ? 0 : 1);
+          if (mode === 'lost') {
+            await page.route(feed, (route) => route.abort());
+            await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+            await expect(page.getByRole('button', { name: /load the form again/i })).toBeVisible();
+            await expect(page.getByRole('link', { name: email }).first()).toHaveAttribute(
+              'href',
+              'mailto:' + email,
+            );
+            await expect(
+              page.getByRole('button', { name: 'Start a new submission' }),
+            ).toBeDisabled();
+            await page.unroute(feed);
+            await page.getByRole('button', { name: /load the form again/i }).click();
+            await expect(page.getByLabel('Message', { exact: true })).toHaveValue(
+              'A synthetic family inquiry.',
+            );
+            await page.getByRole('button', { name: 'Rebekah confirmed receipt' }).click();
+            await expect(page.getByRole('status')).toContainText('Receipt confirmed');
+            expect(posts).toBe(1);
+            expect(await attempts()).toBe(1);
+          }
+          if (mode === 'rejected') {
+            await control(request, { mode: 'accepted' });
+            await page.getByRole('button', { name: 'Complete test verification' }).click();
+            await page.getByRole('button', { name: 'Send inquiry' }).click();
+            await expect(page.getByText(/accepted for delivery/i)).toBeVisible();
+            expect(posts).toBe(2);
+            expect(await attempts()).toBe(2);
+            expect(await sentCount(request)).toBe(1);
+          }
+        } finally {
+          await restore?.();
+        }
+      },
+    );
 test('an offered service preselection accepts a past newborn due date and an independent timeframe', async ({
   page,
   request,

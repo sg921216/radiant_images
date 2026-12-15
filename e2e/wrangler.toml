@@ -4,6 +4,7 @@ compatibility_date = "2026-11-13"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = false
 [vars]
+RELEASE_TARGET = "local"
 SESSION_SHARING_ENABLED = "true"
 DECODER_ORIGIN = "http://127.0.0.1:8790"
 WEB_ORIGIN = "http://127.0.0.1:4173"
@@ -27,10 +28,16 @@ bucket_name = "radiant-e2e-media"
 binding = "RECOVERY"
 bucket_name = "radiant-e2e-recovery"
 [[durable_objects.bindings]]
+name = "SCHEDULED_OPERATIONS"
+class_name = "SyntheticOperations"
+[[durable_objects.bindings]]
 name = "SYNTHETIC_COORDINATOR"
 class_name = "SyntheticCoordinator"
 [[migrations]]
 tag = "synthetic-coordinator-v1"
 new_sqlite_classes = ["SyntheticCoordinator"]
+[[migrations]]
+tag = "synthetic-operations-v1"
+new_sqlite_classes = ["SyntheticOperations"]
 [observability]
 enabled = false

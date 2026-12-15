@@ -1,6 +1,12 @@
 import { env } from 'cloudflare:workers';
 import { runInDurableObject, evictDurableObject } from 'cloudflare:test';
 import { controlFixture } from './helpers/release';
+import { clientSessionFixture, needsVerification } from './helpers/client-session';
+import { disable } from './helpers/session-sharing';
+import { sessionGeneration } from '../src/services/sessionShare';
+import { createApp } from './helpers/app';
+import { withWriteAdmission } from '../src/services/writeAdmission';
+import { probeSharing } from '../../../scripts/release-probe';
 import {
   ReleaseOwner,
   type ReleaseStore,
@@ -708,3 +714,190 @@ test.each([
     expect(await objects()).toEqual(before);
   },
 );
+
+test.each(['off', 'on'] as const)(
+  'private %s probe uses normal owner activity and sends no mail after resume',
+  async (mode) => {
+    const f = await clientSessionFixture();
+    const clientId = await f.owner.client();
+    const { call, status, writeOwner } = await controlFixture({
+      version: 'deployed-api',
+      enabled: String(mode === 'on'),
+    });
+    const releaseId = 'release';
+    await writeOwner(releaseId, undefined, mode);
+    await call('schedules/pause', { releaseId });
+    const { pauseId } = await status();
+    const bindings = {
+      ...f.owner.bindings,
+      RELEASE_TARGET: 'studio',
+      SESSION_SHARING_ENABLED: String(mode === 'on'),
+    };
+    const app = createApp(f.runtime);
+    const before = await env.DB.prepare('SELECT last_seen_at FROM sessions').first<string>(
+      'last_seen_at',
+    );
+    f.advanceTo(1000);
+    let signedIn = true;
+    const send = (path: string, method: string, data?: object) => {
+      const owner = path.startsWith('/admin/');
+      const request = new Request('https://api.example.invalid' + path, {
+        method,
+        headers: owner && signedIn ? f.owner.headers : { 'Content-Type': 'application/json' },
+        ...(data && { body: JSON.stringify(data) }),
+      });
+      return withWriteAdmission(request, bindings, (b) => app.request(request, {}, b));
+    };
+    const measure = async () => ({
+      lastSeen: await env.DB.prepare('SELECT last_seen_at FROM sessions').first<string>(
+        'last_seen_at',
+      ),
+      issued: await env.DB.prepare('SELECT count(*) n FROM client_session_codes').first<number>(
+        'n',
+      ),
+      sent: f.mail.length,
+    });
+    const probe = () =>
+      probeSharing({ clientId, webOrigin: bindings.WEB_ORIGIN, mode, send, measure });
+    await expect(probe()).rejects.toThrow();
+    await writeOwner(releaseId, pauseId, mode);
+    expect((await call('schedules/resume', { releaseId, pauseId })).status).toBe(200);
+    expect(await status()).toMatchObject({ state: 'running', writes: { state: 'open' } });
+    signedIn = false;
+    await expect(probe()).rejects.toThrow();
+    expect((await measure()).lastSeen).toBe(before);
+    signedIn = true;
+    const observed = await probe();
+    expect(observed).toMatchObject({
+      ownerActivity: true,
+      issued: 0,
+      sent: 0,
+      ...(mode === 'off'
+        ? { owner: 'session_sharing_off', clients: Array(4).fill('not_available') }
+        : { shared: true, view: 'verification_required', revoked: 'not_available' }),
+    });
+    expect((await measure()).lastSeen).not.toBe(before);
+    expect(await f.owner.links(clientId)).toBe(0);
+    expect(f.mail).toHaveLength(0);
+  },
+);
+
+test('a signing rotation interrupted before retirement blocks resume and rejects a retired rollback binding', async () => {
+  const f = await clientSessionFixture();
+  const one = await f.open('first@example.invalid');
+  const two = await f.open('second@example.invalid');
+  const outgoing = await sessionGeneration(f.owner.bindings);
+  const replacement = { ...f.owner.bindings, AUTH_KEY: crypto.randomUUID() };
+  const approved = await sessionGeneration(replacement);
+  const grants = [];
+  for (const share of [one, two])
+    grants.push(await f.redeem(share.token, await f.issue(share.token)));
+  f.advanceTo(61000);
+  await f.issue(one.token);
+  const code = await f.issue(two.token);
+  const mail = f.mail.length;
+  const releaseId = 'rotate',
+    key = 'release/studio/owner';
+  const { call, status, stub, writeOwner, reader } = await controlFixture();
+  await writeOwner(releaseId);
+  expect((await call('schedules/pause', { releaseId })).status).toBe(200);
+  const { pauseId } = await status();
+  const closure = { releaseId, pauseId };
+  for (const operation of ['begin', 'finish'])
+    expect((await call('recovery/capture/' + operation, closure)).status).toBe(200);
+  const record = async () => JSON.parse((await stub().readRelease(key))!.value);
+  const write = async (value: object) => {
+    const previous = (await stub().readRelease(key))!;
+    expect(await stub().writeRelease(key, previous.version, JSON.stringify(value))).toBe(true);
+  };
+  const candidate = { apiVersion: 'deployed-api', sharingMode: 'on' };
+  await write({
+    intent: { target: 'studio', releaseId, schema: '0004', intended: candidate },
+    phase: 'capture',
+    capture: { pauseId },
+    writeResume: closure,
+    signing: { approved, retired: [outgoing], pending: outgoing },
+  });
+  const resume = 'schedules/resume';
+  const retire = 'release/retire';
+  await evictDurableObject(stub());
+  expect.soft((await call(resume, closure)).status).toBe(409);
+  expect.soft((await call(retire, closure, reader)).status).toBe(403);
+  expect.soft((await call(retire, { ...closure, releaseId: 'other' })).status).toBe(409);
+  expect.soft((await call(retire, closure)).status).toBe(200);
+  const inventory = () =>
+    env.DB.prepare(
+      `SELECT (SELECT count(*) FROM client_session_links WHERE retired_at IS NULL) active,
+    (SELECT count(*) FROM client_session_links WHERE retired_at IS NOT NULL) retired,
+    (SELECT count(*) FROM client_session_codes) codes,(SELECT count(*) FROM client_session_grants) grants`,
+    ).first();
+  expect(await inventory()).toEqual({ active: 0, retired: 2, codes: 0, grants: 0 });
+  const revisions = async () =>
+    (await env.DB.prepare('SELECT sharing_revision FROM clients ORDER BY id').all()).results;
+  const after = await revisions();
+  await evictDurableObject(stub());
+  expect((await call(retire, closure)).status).toBe(200);
+  expect(await revisions()).toEqual(after);
+  const saved = await record();
+  expect(saved.signing).toEqual({ approved, retired: [outgoing] });
+  await write({
+    ...saved,
+    phase: 'rollback',
+    recovery: { pair: { ...candidate, apiVersion: 'recovered' } },
+  });
+  for (const [auth, expected] of [
+    [env.AUTH_KEY, 409],
+    ['', 503],
+    [replacement.AUTH_KEY, 200],
+  ] as const) {
+    const runtime = await controlFixture({ version: 'recovered', enabled: 'true', auth });
+    expect((await runtime.call(resume, closure)).status).toBe(expected);
+    expect((await status()).writes.state).toBe(expected === 200 ? 'open' : 'closed');
+  }
+  f.owner.bindings.AUTH_KEY = replacement.AUTH_KEY;
+  expect((await f.owner.read(one.id)).linkState).toBe('replacement_required');
+  const token = two.token;
+  for (const response of [
+    await f.call('view', { token }),
+    await f.call('verify', { token, code }),
+    await f.call('view', { token, rememberedAccess: grants[1]!.rememberedAccess }),
+  ])
+    expect(response.status).toBe(404);
+  const fresh = await f.open('replacement@example.invalid');
+  await needsVerification(await f.call('view', { token: fresh.token }));
+  expect((await f.owner.set(fresh.id, disable(fresh.shared))).status).toBe(200);
+  expect((await f.call('view', { token: fresh.token })).status).toBe(404);
+  expect(f.mail).toHaveLength(mail);
+});
+
+test('missing, obsolete and unreadable resume markers leave both admissions paused after eviction', async () => {
+  const { stub, call, status, writeOwner } = await controlFixture();
+  const releaseId = 'one',
+    key = 'release/studio/owner';
+  await writeOwner(releaseId);
+  await call('schedules/pause', { releaseId });
+  const { pauseId } = await status();
+  for (const [writeResume, code] of [
+    [undefined, 409],
+    [{ releaseId, pauseId: 'old' }, 409],
+    [{ releaseId: 'old', pauseId }, 409],
+    ['unreadable', 503],
+  ] as const) {
+    const row = (await stub().readRelease(key))!;
+    await stub().writeRelease(
+      key,
+      row.version,
+      JSON.stringify({ ...JSON.parse(row.value), writeResume }),
+    );
+    await evictDurableObject(stub());
+    expect((await call('schedules/resume', { releaseId, pauseId })).status).toBe(code);
+    expect(await status()).toMatchObject({
+      state: 'paused',
+      pauseId,
+      writes: { state: 'closed', active: 0 },
+    });
+    expect(await stub().beginWrite('settings')).toBeNull();
+    for (const cron of ['0 3 * * *', '*/5 * * * *']) await scheduled(event(cron), env);
+    expect((await env.RECOVERY.list()).objects).toHaveLength(0);
+  }
+});

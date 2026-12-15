@@ -125,6 +125,23 @@ export function qualifyCandidate(values: Settings) {
     throw Error('Missing matching inquiry trial and delivery settings.');
   let verificationRunId: string | undefined;
   if (values.SESSION_SHARING_ENABLED === 'true') {
+    const on = z
+      .object({
+        apiVersion: identifier,
+        webVersion: identifier,
+        sharingMode: z.literal('on'),
+        shared: z.literal(true),
+        view: z.literal('verification_required'),
+        revoked: z.literal('not_available'),
+        sent: z.literal(0),
+      })
+      .safeParse(t074.enabledProbe);
+    if (
+      !on.success ||
+      on.data.apiVersion === t074.apiVersion ||
+      on.data.webVersion !== t074.webVersion
+    )
+      throw Error('Missing distinct enabled rehearsal for the qualified candidate');
     const delivery = values.VERIFICATION_DELIVERY_DIGEST;
     if (
       !delivery ||
@@ -152,6 +169,7 @@ export function qualifyCandidate(values: Settings) {
     sender,
     destination,
     verificationRunId,
+    verificationCount: verificationRunId ? (t073.started as number) : undefined,
   };
 }
 
@@ -162,7 +180,7 @@ export function qualifiedArchive(values: Settings) {
 }
 
 export function verifyDeployedDelivery(values: Settings, observed: unknown) {
-  const { manifests, inquiryRunId, sender, destination, verificationRunId } =
+  const { manifests, inquiryRunId, sender, destination, verificationRunId, verificationCount } =
     qualifyCandidate(values);
   const result = deployment.safeParse(observed);
   if (!result.success) throw Error('Incomplete delivery observation under closure.');
@@ -183,7 +201,11 @@ export function verifyDeployedDelivery(values: Settings, observed: unknown) {
     actual.destinationProfileId !== destination
   )
     throw Error('Deployed pair or delivery settings differ from the qualified release.');
-  return { ...actual, inquiryRunId, ...(verificationRunId && { verificationRunId }) };
+  return {
+    ...actual,
+    inquiryRunId,
+    ...(verificationRunId && { verificationRunId, verificationCount }),
+  };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

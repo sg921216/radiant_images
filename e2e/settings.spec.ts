@@ -114,3 +114,35 @@ test('@smoke changing a verified sender while sharing is on requires matching de
   );
   expect(await sentCount(request)).toBe(0);
 });
+
+test('a Settings hold preserves a refused draft for one explicit retry', async ({
+  page,
+  request,
+}) => {
+  await signInOwner(page, request);
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  const input = page.getByLabel('Private inquiry recipient');
+  const save = page.getByRole('button', { name: 'Save settings' });
+  const recipient = 'retry@example.invalid';
+  const replies: number[] = [];
+  page.on('response', (res) => {
+    if (res.url().endsWith('/admin/config') && res.request().method() === 'PUT')
+      replies.push(res.status());
+  });
+  await input.fill(recipient);
+  await control(request, { settingsHold: true });
+  try {
+    await save.click();
+    await expect.poll(() => replies).toEqual([503]);
+    await expect(page.getByRole('status')).toContainText(/try again/i);
+    await expect(input).toHaveValue(recipient);
+  } finally {
+    await control(request, { settingsHold: false });
+  }
+  await save.click();
+  await expect(page.getByRole('status')).toContainText('Settings saved');
+  await page.reload();
+  await expect(input).toHaveValue(recipient);
+  expect(replies).toEqual([503, 200]);
+  expect(await sentCount(request)).toBe(0);
+});

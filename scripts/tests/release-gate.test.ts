@@ -350,6 +350,7 @@ test('an ordinary promotion cannot enable a fresh or verified off target before 
   const next: ReleaseIntent = {
     ...intent,
     releaseId: 'next',
+    signingGeneration: pair.api,
     schema: '0004',
     operation: 'promote',
     starting: { apiVersion: external.apiVersion, webVersion: external.webVersion },
@@ -363,6 +364,7 @@ test('an ordinary promotion cannot enable a fresh or verified off target before 
     JSON.stringify({ coordinator: true, target: 'studio', releaseId: 'one' }),
   );
   const verified = {
+    signing: { approved: pair.api, retired: [] },
     intent: { ...intent, schema: '0004', operation: 'promote' },
     phase: 'finished',
     pending: null,
@@ -664,3 +666,332 @@ test.each(['purged', 'expired'])(
     });
   },
 );
+
+const v1: ReleaseIntent = {
+  ...intent,
+  signingGeneration: pair.api,
+  releaseId: 'v1',
+  operation: 'promote',
+  schema: '0004',
+  intended: { ...intent.intended, apiVersion: 'v1-api', webVersion: 'v1-web' },
+};
+async function releaseAtCapture(plan = v1) {
+  const initial = releaseStore(),
+    permanent = releaseStore();
+  const key = 'release/studio/owner';
+  await initial.write(
+    key,
+    null,
+    JSON.stringify({ coordinator: true, target: plan.target, releaseId: plan.releaseId }),
+  );
+  await permanent.write(
+    key,
+    null,
+    JSON.stringify({
+      intent: plan,
+      signing: { approved: pair.api, retired: [] },
+      phase: 'capture',
+      pending: null,
+      capture: { pauseId: 'drained' },
+    }),
+  );
+  const owner = () => new ReleaseOwner(initial, permanent, plan);
+  const state = async () => JSON.parse((await permanent.read(key))!.value);
+  return { owner, state, permanent, key };
+}
+const productionProbe = (plan = v1) => ({
+  signingGeneration: plan.signingGeneration,
+  releaseId: plan.releaseId,
+  target: plan.target,
+  pauseId: 'drained',
+  ...plan.intended,
+  checkedAt: new Date().toISOString(),
+  ownerActivity: true,
+  webBlocked: true,
+  apiBlocked: true,
+  issued: 0,
+  sent: 0,
+  ...(plan.intended.sharingMode === 'off'
+    ? {
+        owner: 'session_sharing_off',
+        clients: ['not_available', 'not_available', 'not_available', 'not_available'],
+      }
+    : { shared: true, view: 'verification_required', revoked: 'not_available' }),
+});
+test.each(['off', 'on'] as const)(
+  'V1 %s opening needs a fresh private probe on this resumed pair',
+  async (sharingMode) => {
+    const plan = { ...v1, intended: { ...v1.intended, sharingMode } };
+    const { owner, permanent, key } = await releaseAtCapture(plan);
+    await owner().perform('deploy-api', change);
+    await owner().perform('deploy-web', change);
+    await owner().perform('resume', change, { pauseId: 'drained' });
+    let opened = 0;
+    const { openingId } = await owner().beginOpening();
+    const row = (await permanent.read(key))!;
+    const claim = JSON.parse(row.value);
+    claim.opening.state = 'held';
+    await permanent.write(key, row.version, JSON.stringify(claim));
+    const delivery = {
+      ...plan.intended,
+      releaseId: plan.releaseId,
+      webBlocked: true,
+      apiBlocked: true,
+      senderProfileId: pair.api,
+      destinationProfileId: pair.assets,
+      inquiryRunId: 'inquiry',
+      ...(sharingMode === 'on' && { verificationRunId: 'verification', deliveryDigest: pair.web }),
+    };
+    const open = (probe?: unknown) =>
+      owner().perform(
+        'open',
+        async () => {
+          opened++;
+        },
+        { probe, openingId, delivery },
+      );
+    const good = productionProbe(plan);
+    for (const patch of [
+      { target: 'private-candidate' },
+      { releaseId: 'stale' },
+      { pauseId: 'prior' },
+      { apiVersion: 'other' },
+      { webVersion: 'old' },
+      { assets: pair.api },
+      { checkedAt: '2026-01-01T00:00:00.000Z' },
+      { checkedAt: '2099-01-01T00:00:00.000Z' },
+      { ownerActivity: false },
+      { apiBlocked: false },
+      { webBlocked: false },
+      { sent: 1 },
+      { issued: 1 },
+      ...(sharingMode === 'off'
+        ? [{ owner: 'unauthorized' }, { clients: ['not_available'] }]
+        : [{ shared: false }, { view: 'verified' }, { revoked: 'available' }]),
+    ])
+      await expect(open({ ...good, ...patch })).rejects.toThrow();
+    await expect(open()).rejects.toThrow();
+    expect(opened).toBe(0);
+    await open(good);
+    expect(opened).toBe(1);
+  },
+);
+
+test('a late Settings save invalidates the earlier inquiry match before V1 opening', async () => {
+  const { owner } = await releaseAtCapture();
+  await owner().perform('deploy-api', change);
+  await owner().perform('deploy-web', change);
+  await owner().perform('resume', change, { pauseId: 'drained' });
+  const earlier = {
+    ...v1.intended,
+    releaseId: v1.releaseId,
+    destinationProfileId: pair.api,
+    senderProfileId: pair.web,
+    inquiryRunId: 'previous',
+  };
+  const current = { ...earlier, destinationProfileId: pair.assets };
+  let open = false;
+  await expect(
+    owner().perform(
+      'open',
+      async () => {
+        open = true;
+      },
+      {
+        probe: productionProbe(),
+        delivery: earlier,
+        current,
+      },
+    ),
+  ).rejects.toThrow();
+  expect(open).toBe(false);
+});
+
+test('an enabled rollback cannot resume a pending rotation or reopen without both signing controls', async () => {
+  const previous = { ...v1.intended, sharingMode: 'on' as const };
+  const plan: ReleaseIntent = {
+    ...v1,
+    intended: { ...previous, api: pair.web, apiVersion: 'update' },
+  };
+  const { owner, permanent, key, state } = await releaseAtCapture(plan);
+  await owner().perform('deploy-api', change);
+  await owner().perform('deploy-web', change);
+  const held = await state();
+  const update = async (value: object) =>
+    permanent.write(key, (await permanent.read(key))!.version, JSON.stringify(value));
+  const recovered = { ...previous, apiVersion: 'rebound' };
+  const rotation = { approved: pair.api, retired: [pair.assets], pending: pair.assets };
+  const withRotation = { ...held, signing: rotation, previous, previousGeneration: pair.assets };
+  await update(withRotation);
+  await expect(owner().perform('resume', change, { pauseId: 'drained' })).rejects.toThrow();
+  await update({ ...withRotation, signing: { ...rotation, pending: undefined } });
+  for (const patch of [
+    { signingGeneration: pair.assets },
+    { signingGeneration: undefined },
+    { pair: previous },
+    { pair: { ...recovered, api: pair.assets } },
+  ]) {
+    await expect(
+      owner().perform('rollback', change, {
+        pair: recovered,
+        excludedKeys: [],
+        signingGeneration: pair.api,
+        ...patch,
+      }),
+    ).rejects.toThrow();
+  }
+  await owner().perform('rollback', change, {
+    pair: recovered,
+    excludedKeys: [],
+    signingGeneration: pair.api,
+  });
+  await owner().perform('resume', change, { pauseId: 'drained' });
+  const { openingId } = await owner().beginOpening();
+  const snapshot = await state();
+  snapshot.opening.state = 'held';
+  await update(snapshot);
+  const probe = {
+    ...productionProbe({ ...plan, intended: recovered }),
+    signingGeneration: pair.api,
+    retired: { link: 'not_available', code: 'not_available', grant: 'not_available' },
+  };
+  const delivery = {
+    ...recovered,
+    releaseId: v1.releaseId,
+    apiBlocked: true,
+    webBlocked: true,
+    inquiryRunId: 'inquiry',
+    senderProfileId: pair.api,
+    destinationProfileId: pair.assets,
+    verificationRunId: 'tested',
+    deliveryDigest: pair.api,
+  };
+  const open = (patch: object) =>
+    owner().perform('open', change, { openingId, probe: { ...probe, ...patch }, delivery });
+  for (const change of [
+    { signingGeneration: undefined },
+    { signingGeneration: pair.assets },
+    { apiVersion: previous.apiVersion },
+    { retired: undefined },
+    { retired: { ...probe.retired, grant: 'verified' } },
+    { shared: false },
+    { revoked: 'available' },
+    { sent: 1 },
+  ])
+    await expect(open(change)).rejects.toThrow();
+  await open({});
+  expect((await state()).probe).toMatchObject({
+    signingGeneration: pair.api,
+    apiVersion: recovered.apiVersion,
+    retired: probe.retired,
+  });
+});
+
+test('a recovered V1 pair without a known signing generation cannot be deployed', async () => {
+  const { owner } = await releaseAtCapture();
+  await expect(
+    owner().perform('rollback', change, { pair: v1.intended, excludedKeys: [] }),
+  ).rejects.toThrow();
+});
+
+test('rotation preserves prior retirements across claim and retry and rejects reuse before any effect', async () => {
+  const original = releaseStore(),
+    permanent = releaseStore(),
+    key = 'release/studio/owner';
+  await original.write(
+    key,
+    null,
+    JSON.stringify({ coordinator: true, releaseId: 'one', target: 'studio' }),
+  );
+  const oldPlan = { ...v1, signingGeneration: pair.web };
+  const { apiVersion, webVersion } = oldPlan.intended;
+  const at = '2026-12-01T00:00:00.000Z';
+  await permanent.write(
+    key,
+    null,
+    JSON.stringify({
+      intent: oldPlan,
+      phase: 'finished',
+      pending: null,
+      openedAt: at,
+      finished: { at, result: { apiVersion, webVersion, web: true, api: true } },
+      signing: { approved: pair.web, retired: [pair.assets] },
+    }),
+  );
+  const next = {
+    ...v1,
+    releaseId: 'rotate',
+    starting: { apiVersion, webVersion },
+    intended: { ...v1.intended, apiVersion: 'rebound' },
+  };
+  const owner = (signingGeneration = pair.api) =>
+    new ReleaseOwner(original, permanent, { ...next, signingGeneration });
+  await expect(owner(pair.assets).claim(false)).rejects.toThrow();
+  await owner().claim(false);
+  await owner().perform('block', change);
+  await owner().perform('capture', change, { pauseId: 'cutover' });
+  await expect(
+    owner().retireSigningKey(async () => {
+      throw Error('lost reply');
+    }),
+  ).rejects.toThrow('lost reply');
+  await owner().claim(false);
+  await expect(owner().perform('deploy-api', change)).rejects.toThrow();
+  const row = (await permanent.read(key))!;
+  const record = JSON.parse(row.value);
+  expect(record.signing).toEqual({
+    approved: pair.api,
+    retired: [pair.assets, pair.web],
+    pending: pair.web,
+  });
+  const success = async () =>
+    Response.json({ releaseId: 'rotate', pauseId: 'cutover', remaining: 0 });
+  await expect(owner().retireSigningKey(success)).rejects.toThrow();
+  await owner().retireSigningKey(async (path, body) => {
+    expect(path).toBe('release/retire');
+    expect(body).toEqual({ releaseId: 'rotate', pauseId: 'cutover' });
+    delete record.signing.pending;
+    await permanent.write(key, row.version, JSON.stringify(record));
+    return success();
+  });
+  await owner().perform('deploy-api', change);
+});
+
+test('protected activation only deploys the API flag and recovers the exact off version on failure', async () => {
+  const start = v1.intended;
+  const plan: ReleaseIntent = {
+    ...v1,
+    operation: 'activate-sharing',
+    intended: { ...start, apiVersion: 'active', sharingMode: 'on' },
+  };
+  const { owner, permanent, key } = await releaseAtCapture(plan);
+  const row = (await permanent.read(key))!;
+  await permanent.write(
+    key,
+    row.version,
+    JSON.stringify({ ...JSON.parse(row.value), previous: start, previousGeneration: pair.api }),
+  );
+  await owner().perform('deploy-api', change);
+  await expect(owner().perform('deploy-web', change)).rejects.toThrow();
+  await owner().perform('resume', change, { pauseId: 'drained' });
+  await expect(
+    owner().perform('open', change, { probe: { ...productionProbe(plan), revoked: 'available' } }),
+  ).rejects.toThrow();
+  await owner().perform('block', change);
+  await owner().perform('capture', change, { pauseId: 'after' });
+  const rollback = (pair: ReleaseIntent['intended']) =>
+    owner().perform('rollback', change, {
+      pair,
+      sourcePauseId: 'after',
+      strategy: 'code',
+      signingGeneration: plan.signingGeneration,
+      excludedKeys: [],
+    });
+  await expect(rollback({ ...start, apiVersion: 'unknown' })).rejects.toThrow();
+  await rollback(start);
+  await owner().perform('resume', change, { pauseId: 'after' });
+  expect(
+    parse(readFileSync('.github/workflows/release.yml', 'utf8')).on.workflow_dispatch.inputs
+      .operation.options,
+  ).toContain('activate-sharing');
+});

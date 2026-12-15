@@ -1,6 +1,13 @@
-import { applyD1Migrations, reset, evictDurableObject } from 'cloudflare:test';
+import { applyD1Migrations, reset, evictDurableObject, runInDurableObject } from 'cloudflare:test';
+import { sessionGeneration } from '../src/services/sessionShare';
 import { controlFixture } from './helpers/release';
 import { captureRecovery } from '../../../scripts/release-capture';
+import {
+  ReleaseOwner,
+  type ReleaseIntent,
+  type ReleaseStore,
+} from '../../../scripts/release-owner';
+import { trialStore } from '../../../scripts/live-mail-trial-store';
 import { env } from 'cloudflare:workers';
 import type { PricingRevision } from '@radiant/shared';
 import { expect, onTestFinished, test, vi } from 'vitest';
@@ -1568,3 +1575,369 @@ test('native bookmark reconciliation preserves a later questionnaire submission 
   expect((await submit(tokens.submitted)).status).toBe(409);
   expect(provider).not.toHaveBeenCalled();
 });
+
+test.each(['held', 'empty', 'failed read'])(
+  'the last inquiry claim before migration fences resume after restart (%s)',
+  async (scenario) => {
+    const legacy = (
+      await env.DB.prepare('PRAGMA table_info(clients)').all<{ name: string }>()
+    ).results.some((row) => row.name === 'shoot_type');
+    await seedLocalDatabase(env.DB, true, legacy ? '001' : 'V1');
+    const ops = await controlFixture({ version: 'deployed-api', enabled: 'false' });
+    const key = 'release/studio/owner',
+      releaseId = 'first-cutover';
+    const claim = {
+      intent: {
+        target: 'studio',
+        releaseId,
+        schema: '0004',
+        intended: { apiVersion: 'deployed-api', sharingMode: 'off' },
+      },
+      phase: 'block',
+      initialCutover: true,
+      signing: { approved: await sessionGeneration(env), retired: [] },
+    };
+    await ops.stub().writeRelease(key, null, JSON.stringify(claim));
+    const start = Date.parse('2026-11-13T12:00:00.000Z');
+    const harness = createSyntheticHarness(new Date(start).toISOString());
+    let entered!: () => void, release!: () => void;
+    const ready = new Promise<void>((r) => {
+      entered = r;
+    });
+    const barrier = new Promise<void>((r) => {
+      release = r;
+    });
+    const local = {
+      ...env,
+      RELEASE_TARGET: 'studio',
+      WEB_ORIGIN: 'http://127.0.0.1:4173',
+      API_ORIGIN: 'http://127.0.0.1:8787',
+      SCHEDULED_OPERATIONS: new Proxy(env.SCHEDULED_OPERATIONS, {
+        get(target, key) {
+          if (key !== 'getByName') return Reflect.get(target, key);
+          return () => ({
+            beginWrite: async () => {
+              const id = await ops.stub().beginWrite('mail');
+              entered();
+              await barrier;
+              return id;
+            },
+            finishWrite: (id: string) => ops.stub().finishWrite(id),
+          });
+        },
+      }),
+    };
+    const send = () =>
+      harness.fetch(
+        new Request(local.API_ORIGIN + '/inquiries', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            firstName: 'Avery',
+            lastName: 'Fixture',
+            email: 'test@example.invalid',
+            contactMethod: 'email',
+            ...(legacy ? { shootType: 'family' } : { sessionTypeId: '01K00000000000000000000003' }),
+            turnstileToken: 'synthetic',
+          }),
+        }),
+        local,
+      );
+    const pending = scenario === 'held' ? send() : null;
+    if (pending) await ready;
+    const paused = await ops.call('schedules/pause', { releaseId });
+    expect(paused.status).toBe(pending ? 202 : 200);
+    const { pauseId } = await ops.status();
+    const closure = { releaseId, pauseId };
+    const begin = () => ops.call('recovery/capture/begin', closure);
+    if (pending) {
+      expect((await begin()).status).toBe(409);
+      release();
+      expect((await pending).status).toBe(202);
+      await env.DB.prepare('INSERT INTO inquiry_dedupe(hash,expires_at) VALUES(?,?)')
+        .bind('a'.repeat(64), new Date(start + 50000).toISOString())
+        .run();
+    }
+    if (scenario === 'failed read') {
+      await env.DB.exec('ALTER TABLE inquiry_dedupe RENAME TO unreadable_claims');
+      expect((await begin()).status).toBe(503);
+      expect(await ops.status()).toMatchObject({ state: 'paused', captureState: 'idle' });
+      return;
+    }
+    expect((await begin()).status).toBe(200);
+    expect((await ops.call('recovery/capture/finish', closure)).status).toBe(200);
+    const row = (await ops.stub().readRelease(key))!;
+    const state = JSON.parse(row.value);
+    expect
+      .soft(state.legacyInquiry)
+      .toEqual({ pauseId, expiresAt: pending ? new Date(start + 120000).toISOString() : null });
+    state.writeResume = closure;
+    state.capture = { pauseId };
+    state.phase = 'deploy-web';
+    await ops.stub().writeRelease(key, row.version, JSON.stringify(state));
+    if (legacy) await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+    await env.DB.exec('DELETE FROM inquiry_dedupe');
+    const resume = async (at: number) => {
+      await evictDurableObject(ops.stub());
+      await runInDurableObject(ops.stub(), async (instance) => {
+        Reflect.set(instance, 'utcNow', () => at);
+      });
+      return (await ops.call('schedules/resume', closure)).status;
+    };
+    if (pending) {
+      expect(await resume(start + 119999)).toBe(409);
+      expect(await ops.stub().beginWrite('mail')).toBeNull();
+    }
+    expect(await resume(start + (pending ? 120000 : 0))).toBe(200);
+    const op = await ops.stub().beginWrite('mail');
+    expect(op).toBeTruthy();
+    await ops.stub().finishWrite(op!);
+  },
+);
+
+test.each(['private', 'public'] as const)(
+  'an acknowledged date survives a failed %s probe after write resume',
+  async (stage) => {
+    await seedLocalDatabase(env.DB, true);
+    const releaseId = 'release',
+      key = 'release/studio/owner';
+    const original = trialStore(env.RECOVERY);
+    const ops = await controlFixture({ version: 'candidate', enabled: 'false' });
+    const permanent: ReleaseStore = {
+      read: (key) => ops.stub().readRelease(key),
+      write: (key, previous, value) => ops.stub().writeRelease(key, previous, value),
+    };
+    const signingGeneration = await sessionGeneration(env);
+    const previous = {
+      api: 'a'.repeat(64),
+      web: 'b'.repeat(64),
+      assets: 'c'.repeat(64),
+      webVersion: 'before-web',
+      apiVersion: 'before-api',
+      sharingMode: 'off' as const,
+    };
+    const intended = {
+      ...previous,
+      apiVersion: 'candidate',
+      webVersion: 'candidate-web',
+      api: 'd'.repeat(64),
+    };
+    const plan: ReleaseIntent = {
+      releaseId,
+      target: 'studio',
+      operation: 'promote',
+      schema: '0004',
+      signingGeneration,
+      starting: { apiVersion: previous.apiVersion, webVersion: previous.webVersion },
+      intended,
+    };
+    const initial = stage === 'public';
+    await original.write(
+      key,
+      null,
+      JSON.stringify({ coordinator: true, target: 'studio', releaseId: 'first' }),
+    );
+    const at = '2026-12-01T00:00:00.000Z';
+    await permanent.write(
+      key,
+      null,
+      JSON.stringify({
+        intent: {
+          ...plan,
+          releaseId: 'first',
+          schema: initial ? '0003' : '0004',
+          intended: previous,
+        },
+        ...(!initial && { signing: { approved: signingGeneration, retired: [] } }),
+        phase: 'finished',
+        openedAt: at,
+        pending: null,
+        finished: { at, result: { ...plan.starting, api: true, web: true } },
+      }),
+    );
+    const owner = () => new ReleaseOwner(original, permanent, plan);
+    let blocked = true;
+    const local = {
+      ...env,
+      RELEASE_TARGET: 'studio',
+      WEB_ORIGIN: 'http://127.0.0.1:4173',
+      API_ORIGIN: 'http://127.0.0.1:8787',
+      SESSION_SHARING_ENABLED: 'false',
+    };
+    const harness = createSyntheticHarness();
+    let headers = await ownerHeaders(local);
+    const send = (path: string, method = 'GET', data?: object) =>
+      harness.fetch(
+        new Request(local.API_ORIGIN + path, {
+          method,
+          headers,
+          ...(data && { body: JSON.stringify(data) }),
+        }),
+        local,
+      );
+    const input = {
+      firstName: 'Avery',
+      lastName: 'Fixture',
+      email: 'example@example.invalid',
+      sessionTypeId: '01K00000000000000000000003',
+      sessionDate: '2027-01-01',
+    };
+    const created = await send('/admin/clients', 'POST', input);
+    const { id } = await created.json<{ id: string }>();
+    const path = '/admin/clients/' + id;
+    const read = async () =>
+      (await send(path)).json<{ sessionDate: string; sharingRevision: string }>();
+    const noop = async () => {};
+    const protect = async () => {
+      expect(blocked).toBe(true);
+      expect((await ops.call('schedules/pause', { releaseId })).status).toBe(200);
+      const { pauseId } = await ops.status();
+      let backup = '';
+      await owner().perform(
+        'capture',
+        async () => {
+          const point = await captureRecovery({ releaseId, pauseId }, ops.call, {
+            backup: () => createBackup(env, new Date()),
+            bookmark: async () => crypto.randomUUID(),
+            verify: async (key) => !!(await env.RECOVERY.head(key)),
+          });
+          backup = point.backup;
+        },
+        { pauseId },
+      );
+      const snapshot = await (await env.RECOVERY.get(backup))!.json<{
+        snapshot: { tables: { clients: { id: string; session_date: string }[] } };
+      }>();
+      return {
+        pauseId,
+        date: snapshot.snapshot.tables.clients.find((row) => row.id === id)!.session_date,
+      };
+    };
+    await owner().claim(false);
+    await owner().perform('block', noop);
+    const before = await protect();
+    expect(before.date).toBe(input.sessionDate);
+    await owner().perform('deploy-api', noop);
+    await owner().perform('deploy-web', noop);
+    const resume = () =>
+      owner().perform(
+        'resume',
+        async () => {
+          expect(
+            (await ops.call('schedules/resume', { releaseId, pauseId: before.pauseId })).status,
+          ).toBe(200);
+          if (stage === 'private') throw Error('lost resume reply');
+        },
+        { pauseId: before.pauseId },
+      );
+    if (stage === 'private') {
+      await expect(resume()).rejects.toThrow('lost resume reply');
+      await evictDurableObject(ops.stub());
+      await owner().reconcile('resume', async () => (await ops.status()).writes.state === 'open');
+    } else await resume();
+    const attempt = await owner().beginOpening();
+    if (stage === 'public') {
+      expect((await ops.call('release/settings/hold', attempt)).status).toBe(200);
+      const snapshot = { ...intended, releaseId, apiBlocked: true, webBlocked: true };
+      await expect(
+        owner().perform(
+          'open',
+          async () => {
+            blocked = false;
+            throw Error('lost edge reply');
+          },
+          {
+            ...attempt,
+            probe: {
+              ...snapshot,
+              signingGeneration,
+              target: 'studio',
+              pauseId: before.pauseId,
+              checkedAt: new Date().toISOString(),
+              ownerActivity: true,
+              issued: 0,
+              sent: 0,
+              owner: 'session_sharing_off',
+              clients: Array(4).fill('not_available'),
+            },
+            delivery: {
+              ...snapshot,
+              inquiryRunId: 'inquiries',
+              senderProfileId: previous.web,
+              destinationProfileId: previous.api,
+            },
+          },
+        ),
+      ).rejects.toThrow('lost edge reply');
+    }
+    const changed = '2027-02-03';
+    const saved = await send(path, 'PUT', {
+      ...input,
+      expectedRevision: (await read()).sharingRevision,
+      sessionDate: changed,
+    });
+    expect(saved.status).toBe(200);
+    const requestId = saved.headers.get('X-Request-Id');
+    await evictDurableObject(ops.stub());
+    expect(blocked).toBe(stage === 'private');
+    if (stage === 'public') {
+      await owner().reconcile('open', async () => !blocked);
+      await expect(owner().finish({ api: false, web: true, ...plan.starting })).rejects.toThrow();
+    } else {
+      await expect(
+        owner().perform('open', noop, { probe: { owner: 'unauthorized' } }),
+      ).rejects.toThrow();
+      expect((await ops.call('release/settings/hold', attempt)).status).toBe(200);
+    }
+    await owner().perform('block', async () => {
+      blocked = true;
+    });
+    await owner().confirmOpening(attempt.openingId, {
+      target: 'studio',
+      apiBlocked: blocked,
+      webBlocked: blocked,
+    });
+    expect((await ops.call('release/settings/release', attempt)).status).toBe(200);
+    const current = await protect();
+    expect(current.date).toBe(changed);
+    expect(current.pauseId).not.toBe(before.pauseId);
+    const pair = initial ? { ...intended, apiVersion: 'repair' } : previous;
+    const recover = (evidence: object) =>
+      owner().perform('rollback', noop, { pair, excludedKeys: [], signingGeneration, ...evidence });
+    await expect(recover({})).rejects.toThrow();
+    for (const strategy of ['backup', 'bookmark'])
+      await expect(recover({ strategy, sourcePauseId: before.pauseId })).rejects.toThrow();
+    if (initial)
+      await expect(
+        recover({ pair: previous, strategy: 'code', sourcePauseId: current.pauseId }),
+      ).rejects.toThrow();
+    await recover({ strategy: initial ? 'repair' : 'code', sourcePauseId: current.pauseId });
+    const restored = await controlFixture({ version: pair.apiVersion, enabled: 'false' });
+    await owner().perform(
+      'resume',
+      async () => {
+        expect(
+          (await restored.call('schedules/resume', { releaseId, pauseId: current.pauseId })).status,
+        ).toBe(200);
+      },
+      { pauseId: current.pauseId },
+    );
+    headers = await ownerHeaders(local);
+    expect((await read()).sessionDate).toBe(changed);
+    expect(
+      await env.DB.prepare(
+        "SELECT count(*) n FROM audit_events WHERE action='client.edited' AND outcome='ok' AND request_id=?",
+      )
+        .bind(requestId)
+        .first('n'),
+    ).toBe(1);
+    const inbox = await harness.fetch(
+      new Request(local.API_ORIGIN + '/__test/messages', {
+        headers: { 'X-Synthetic-Test': 'local-only' },
+      }),
+      local,
+    );
+    expect(await inbox.json()).toMatchObject({ attempts: 0, count: 0 });
+    expect(blocked).toBe(true);
+  },
+);

@@ -1,7 +1,7 @@
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { workerFirstPaths } from '../apps/web/app/lib/marketingPaths';
-import { boundedReleaseGate, releaseGate } from './release-gate';
+import { boundedReleaseGate, releaseGate, checkEnabledStart } from './release-gate';
 import {
   qualifiedArchive,
   qualifyCandidate,
@@ -58,6 +58,16 @@ export function prepareRelease(
       return { archive, sharing: false, bounded: true };
     }
     const sharing = releaseGate(predecessor, values, candidate);
+    if (sharing && kind !== 'verify-delivery') {
+      if (values.RELEASE_OPERATION === 'activate-sharing' && kind === 'web')
+        throw Error('Activation changes only the API configuration');
+      const { manifests } = qualifyCandidate(values);
+      checkEnabledStart(values, evidence('RELEASE_TARGET_SNAPSHOT'), {
+        api: manifests.api.sha256,
+        web: manifests.web.sha256,
+        assets: manifests.assets.sha256,
+      });
+    }
     const exposure = checkedExposure(
       readFileSync(resolve(root, 'specs/002-radiant-images-v1-intent/acceptance.md'), 'utf8'),
       values.WEB_ORIGIN!,

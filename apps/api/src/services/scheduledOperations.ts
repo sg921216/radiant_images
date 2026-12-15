@@ -3,6 +3,7 @@ import type { Env } from '../env';
 import { runScheduled, SettledScheduleFailure, type StepJournal } from '../scheduled';
 import { ulid } from 'ulid';
 import { verifyScheduledBackup } from './backup';
+import { retireSessionGeneration } from './sessionShare';
 import { productionRuntime } from './runtime';
 import { z } from 'zod';
 
@@ -16,10 +17,35 @@ const closure = z.strictObject({
   pauseId: id,
   captureState: z.enum(['idle', 'held', 'finished']),
 });
-const deployment = z.object({ apiVersion: id, sharingMode: z.enum(['off', 'on']) });
+const generation = z.string().regex(/^[a-f0-9]{64}$/);
+const deployment = z.object({
+  apiVersion: id,
+  sharingMode: z.enum(['off', 'on']),
+  generation: generation.optional(),
+});
+const settingsAttempt = z.strictObject({ releaseId: id, openingId: id });
+const opening = z.object({
+  openingId: id,
+  state: z.enum(['requested', 'draining', 'held', 'confirmed', 'released']),
+  outcome: z.enum(['open', 'blocked']).optional(),
+});
 type Deployment = z.infer<typeof deployment>;
 const claim = z.object({
-  intent: z.object({ target: id, releaseId: id, intended: deployment }),
+  intent: z.object({
+    target: id,
+    releaseId: id,
+    intended: deployment,
+    schema: z.enum(['0003', '0004']).optional(),
+  }),
+  opening: opening.optional(),
+  capture: z.object({ pauseId: id }).optional(),
+  initialCutover: z.literal(true).optional(),
+  legacyInquiry: z
+    .strictObject({ pauseId: id, expiresAt: z.iso.datetime({ precision: 3 }).nullable() })
+    .optional(),
+  signing: z
+    .object({ approved: generation, retired: z.array(generation), pending: generation.optional() })
+    .optional(),
   recovery: z.object({ pair: deployment }).optional(),
   phase: z.string(),
   writeResume: z.object({ releaseId: id, pauseId: id }).optional(),
@@ -73,6 +99,10 @@ export class ScheduledOperations extends DurableObject<Env> {
   private tail: Promise<void> = Promise.resolve();
   private pending = 0;
 
+  protected utcNow() {
+    return Date.now();
+  }
+
   private admission() {
     const kv = this.ctx.storage.kv;
     const saved = kv.get('admission');
@@ -90,6 +120,7 @@ export class ScheduledOperations extends DurableObject<Env> {
 
   beginWrite(kind: z.infer<typeof operation>['kind']) {
     if (this.admission()) return null;
+    if (kind === 'settings' && this.ctx.storage.kv.get('settingsHold') !== undefined) return null;
     const item = operation.parse({ operationId: crypto.randomUUID(), kind });
     this.ctx.storage.kv.put('write/' + item.operationId, item);
     return item.operationId;
@@ -175,6 +206,56 @@ export class ScheduledOperations extends DurableObject<Env> {
     const paused = this.admission();
     if (paused && paused.releaseId !== releaseId) return refuse(409);
     const kv = this.ctx.storage.kv;
+    if (route === 'release/settings/hold' || route === 'release/settings/release') {
+      const attempt = settingsAttempt.safeParse(body);
+      if (!attempt.success) return refuse(400);
+      const { openingId } = attempt.data;
+      const slot = current.opening;
+      if (!owner || current.intent.schema !== '0004' || slot?.openingId !== openingId)
+        return refuse(409);
+      const held = kv.get('settingsHold');
+      if (held !== undefined) {
+        const active = settingsAttempt.parse(held);
+        if (active.releaseId !== releaseId || active.openingId !== openingId) return refuse(409);
+      }
+      // A coordinator operation owns both the hold and the corresponding
+      // claim transition. No external I/O can interleave with admission.
+      const release = route.endsWith('/release');
+      if (release) {
+        if (slot.state === 'released' && held === undefined)
+          return { status: 200, body: attempt.data };
+        if (
+          slot.state !== 'confirmed' ||
+          !slot.outcome ||
+          current.phase !== (slot.outcome === 'open' ? 'open' : 'block')
+        )
+          return refuse(409);
+        if (held === undefined) return refuse(503);
+      } else {
+        if (
+          paused ||
+          current.phase !== 'resume' ||
+          !['requested', 'draining', 'held'].includes(slot.state)
+        )
+          return refuse(409);
+        if ((slot.state === 'requested') !== (held === undefined)) return refuse(503);
+      }
+      const draining = !release && this.writes().some((item) => item.kind === 'settings');
+      const next = release ? 'released' : draining ? 'draining' : 'held';
+      if (next !== slot.state) {
+        const value = JSON.parse(owner.value);
+        value.opening.state = next;
+        this.ctx.storage.transactionSync(() => {
+          if (release) kv.delete('settingsHold');
+          else kv.put('settingsHold', attempt.data);
+          kv.put('release/' + target + '/owner', {
+            version: crypto.randomUUID(),
+            value: JSON.stringify(value),
+          });
+        });
+      }
+      return { status: draining ? 202 : 200, body: attempt.data };
+    }
     if (route === 'schedules/pause') {
       if (!paused)
         kv.put('admission', { releaseId, pauseId: crypto.randomUUID(), captureState: 'idle' });
@@ -268,9 +349,86 @@ export class ScheduledOperations extends DurableObject<Env> {
       return { status: 200, body: { operationId, disposition } };
     }
     if (this.writes().length || this.runs().length) return refuse(409);
+    if (current.initialCutover && route === 'schedules/resume') {
+      if (!current.legacyInquiry) return refuse(503);
+      const { expiresAt } = current.legacyInquiry;
+      if (expiresAt && this.utcNow() < Date.parse(expiresAt)) return refuse(409);
+    }
+    if (
+      route === 'release/retire' ||
+      (route === 'schedules/resume' && current.intent.schema === '0004')
+    ) {
+      const { signing } = current;
+      if (
+        !owner ||
+        !signing ||
+        current.intent.schema !== '0004' ||
+        signing.retired.includes(signing.approved) ||
+        (signing.pending && !signing.retired.includes(signing.pending))
+      )
+        return refuse(503);
+      if (paused.captureState !== 'finished' || current.capture?.pauseId !== pauseId)
+        return refuse(409);
+      if (route === 'release/retire') {
+        if (current.phase !== 'capture' || !signing.retired.length) return refuse(409);
+        if (signing.pending)
+          await retireSessionGeneration(this.env.DB, signing.pending, new Date());
+      } else {
+        if (!deployed?.generation) return refuse(503);
+        if (signing.pending || deployed.generation !== signing.approved) return refuse(409);
+      }
+      // Recheck the primary even on a retry or a restored database. A later
+      // restore must not revive credentials covered by an earlier receipt.
+      const remaining = await this.env.DB.withSession('first-primary')
+        .prepare(
+          `SELECT count(*) AS n FROM client_session_links l WHERE l.generation_id<>?
+          AND (l.retired_at IS NULL OR l.token_hash IS NOT NULL OR l.recipient_hash IS NOT NULL
+          OR EXISTS (SELECT 1 FROM client_session_codes WHERE link_id=l.id)
+          OR EXISTS (SELECT 1 FROM client_session_grants WHERE link_id=l.id))`,
+        )
+        .bind(signing.approved)
+        .first<number>('n');
+      if (remaining !== 0) return refuse(503);
+      const key = 'release/' + target + '/owner';
+      if (this.admission()?.pauseId !== pauseId || this.readRelease(key)?.version !== owner.version)
+        return refuse(409);
+      if (route === 'release/retire') {
+        if (signing.pending) {
+          const value = JSON.parse(owner.value);
+          delete value.signing.pending;
+          kv.put(key, { version: crypto.randomUUID(), value: JSON.stringify(value) });
+        }
+        return { status: 200, body: { releaseId, pauseId, remaining } };
+      }
+    }
     if (route === 'recovery/capture/begin' || route === 'recovery/capture/finish') {
       const begin = route.endsWith('begin');
       if (!begin && paused.captureState === 'idle') return refuse(409);
+      if (current.initialCutover && !current.legacyInquiry) {
+        if (!owner || !begin || paused.captureState !== 'idle') return refuse(503);
+        // Legacy and V1 hash different inputs. Save only the last deadline
+        // outside D1 before migration, even if a later restore clears claims.
+        const last = await this.env.DB.withSession('first-primary')
+          .prepare(
+            `SELECT max(expires_at) AS expiresAt,
+            count(*) FILTER (WHERE strftime('%Y-%m-%dT%H:%M:%fZ',expires_at) IS NOT expires_at) AS invalid
+           FROM inquiry_dedupe`,
+          )
+          .first();
+        const parsed = z
+          .object({ expiresAt: z.iso.datetime({ precision: 3 }).nullable(), invalid: z.literal(0) })
+          .safeParse(last);
+        if (!parsed.success) return refuse(503);
+        const key = 'release/' + target + '/owner';
+        if (
+          this.readRelease(key)?.version !== owner.version ||
+          this.admission()?.pauseId !== pauseId
+        )
+          return refuse(409);
+        const value = JSON.parse(owner.value);
+        value.legacyInquiry = { pauseId, expiresAt: parsed.data.expiresAt };
+        kv.put(key, { version: crypto.randomUUID(), value: JSON.stringify(value) });
+      }
       if (paused.captureState !== 'finished')
         kv.put('admission', { ...paused, captureState: begin ? 'held' : 'finished' });
       return { status: 200, body: this.snapshot(operator) };

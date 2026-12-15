@@ -12,7 +12,7 @@ on:
         type: string
       operation:
         type: choice
-        options: [promote, publish-bounded-001]
+        options: [promote, publish-bounded-001, activate-sharing]
         required: true
       sharing:
         description: Expected session sharing mode
@@ -36,6 +36,7 @@ jobs:
       operation: ${{ inputs.operation }}
       sharing: ${{ inputs.sharing }}
   web:
+    if: inputs.operation != 'activate-sharing'
     needs: [verify, api]
     uses: ./.github/workflows/deploy-web.yml
     with:

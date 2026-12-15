@@ -325,6 +325,8 @@ A subsequent run of the V1 contract and inquiry handler suites exposed 16 failur
 
 On 2026-12-15 all five Settings API tests in `apps/api/tests/config.test.ts` passed on isolated local storage. The sender-change journey in `e2e/settings.spec.ts` passed on desktop and mobile Chromium, desktop Firefox, and desktop and mobile WebKit. It covered refusal, field guidance, draft retention, a qualified save and zero messages. The run used synthetic receipt evidence. The protected activation and rollback trials remain open.
 
+The December 15 T063h rerun passed all seven Settings API tests, including the conditional R2 summary read and the durable Settings hold. The sender refusal, explicit retry after the hold and both pending-code deadlines passed on desktop and mobile Chromium, desktop Firefox and desktop and mobile WebKit. These isolated runs used synthetic mail. See the [local release evidence](./acceptance.md#local-verification--december-15-2026) for coverage and remaining deployment checks.
+
 ## Complexity tracking
 
 The additional persistence is limited to shared categories, owner-managed content, private details and transient proof of access. The broad category migration preserves existing relationships. Keeping earlier recovery copies usable and the release switch reversible justifies the migration rehearsal and the separate restore path. D-01–17 and the alternatives considered are recorded in [research](./research.md).
