@@ -31,6 +31,7 @@ import {
   historyRepairStatements,
 } from './verificationHistory';
 import { requireStorageCapacity } from './storageCapacity';
+import { scheduledPut } from './scheduledEffects';
 const DAY = 86400000;
 export const BACKUP_MAX_BYTES = 16 * 1024 * 1024;
 const transient = [
@@ -102,7 +103,7 @@ export async function createBackup(env: Env, now: Date, runId?: string): Promise
   const text = JSON.stringify({ sha256: await sha256(serialized), snapshot });
   if (new TextEncoder().encode(text).length > BACKUP_MAX_BYTES) throw new Error('backup_too_large');
   const key = `backups/${runId ?? ulid(now.getTime())}.json`;
-  const written = await env.RECOVERY.put(key, text, {
+  const written = await scheduledPut(env, 'RECOVERY', key, text, {
     onlyIf: { etagDoesNotMatch: '*' },
     httpMetadata: { contentType: 'application/json' },
     customMetadata: {

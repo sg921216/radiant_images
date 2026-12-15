@@ -254,6 +254,9 @@ test.each(['normal', 'cancelled', 'lost reply'])(
       },
     ]);
   },
+  // This rehearsal spans two owner edits, coordinator eviction, a verified
+  // backup and resume. Keep the barrier's own polling deadline independent.
+  20_000,
 );
 
 test.each([
@@ -1744,22 +1747,75 @@ test.each(['private', 'public'] as const)(
     expect(before.date).toBe(input.sessionDate);
     await owner().perform('deploy-api', noop);
     await owner().perform('deploy-web', noop);
+    // A refused deployment read must leave the release ready for correction.
+    // Writing a resume marker here would unnecessarily rule out restoration.
+    const observe = async (pair = intended) => ({
+      ...pair,
+      target: 'studio',
+      releaseId,
+      signingGeneration,
+      apiBlocked: blocked,
+      webBlocked: blocked,
+    });
+    for (const deployment of [
+      { version: 'candidate', enabled: 'true' },
+      { version: previous.apiVersion, enabled: 'false' },
+      { version: 'candidate', enabled: '' },
+    ]) {
+      const wrong = await controlFixture(deployment);
+      await expect(owner().resumeDeployment(before.pauseId, wrong.call, observe)).rejects.toThrow();
+    }
+    for (const mismatch of [
+      { webVersion: previous.webVersion },
+      { apiBlocked: false },
+      { webBlocked: false },
+      { signingGeneration: previous.api },
+      { assets: previous.web },
+      { releaseId: 'other' },
+    ])
+      await expect(
+        owner().resumeDeployment(before.pauseId, ops.call, async () => ({
+          ...(await observe()),
+          ...mismatch,
+        })),
+      ).rejects.toThrow();
+    const unstarted = JSON.parse((await permanent.read(key))!.value);
+    expect(unstarted).toMatchObject({ phase: 'deploy-web', pending: null });
+    expect(unstarted).not.toHaveProperty('writeResume');
+    expect(await ops.status()).toMatchObject({ state: 'paused', writes: { state: 'closed' } });
+    let posts = 0;
     const resume = () =>
-      owner().perform(
-        'resume',
-        async () => {
-          expect(
-            (await ops.call('schedules/resume', { releaseId, pauseId: before.pauseId })).status,
-          ).toBe(200);
-          if (stage === 'private') throw Error('lost resume reply');
+      owner().resumeDeployment(
+        before.pauseId,
+        async (route, body) => {
+          const response = await ops.call(route, body);
+          if (route === 'schedules/resume') {
+            posts++;
+            if (stage === 'private') throw Error('lost resume reply');
+          }
+          return response;
         },
-        { pauseId: before.pauseId },
+        observe,
       );
     if (stage === 'private') {
       await expect(resume()).rejects.toThrow('lost resume reply');
       await evictDurableObject(ops.stub());
-      await owner().reconcile('resume', async () => (await ops.status()).writes.state === 'open');
+      await expect(
+        owner().resumeDeployment(before.pauseId, ops.call, () => observe(previous)),
+      ).rejects.toThrow();
+      await expect(
+        owner().resumeDeployment(
+          before.pauseId,
+          async (route) =>
+            route === 'schedules/status'
+              ? Response.json({ writes: { state: 'open' } })
+              : ops.call(route),
+          observe,
+        ),
+      ).rejects.toThrow();
+      await resume();
     } else await resume();
+    expect(posts).toBe(1);
     const attempt = await owner().beginOpening();
     if (stage === 'public') {
       expect((await ops.call('release/settings/hold', attempt)).status).toBe(200);
@@ -1838,15 +1894,10 @@ test.each(['private', 'public'] as const)(
       ).rejects.toThrow();
     await recover({ strategy: initial ? 'repair' : 'code', sourcePauseId: current.pauseId });
     const restored = await controlFixture({ version: pair.apiVersion, enabled: 'false' });
-    await owner().perform(
-      'resume',
-      async () => {
-        expect(
-          (await restored.call('schedules/resume', { releaseId, pauseId: current.pauseId })).status,
-        ).toBe(200);
-      },
-      { pauseId: current.pauseId },
-    );
+    await expect(
+      owner().resumeDeployment(current.pauseId, restored.call, observe),
+    ).rejects.toThrow();
+    await owner().resumeDeployment(current.pauseId, restored.call, () => observe(pair));
     headers = await ownerHeaders(local);
     expect((await read()).sessionDate).toBe(changed);
     expect(

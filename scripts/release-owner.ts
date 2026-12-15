@@ -1,5 +1,6 @@
 import { z } from '../packages/shared/src/validation';
 import { sharingProof } from './release-probe';
+import { drained } from './release-capture';
 import {
   findDuplicatePageDescriptions,
   marketingPageSchema,
@@ -21,6 +22,19 @@ const deployment = versions.extend({
   web: digest,
   assets: digest,
   sharingMode: z.enum(['off', 'on']),
+});
+const serving = deployment.strip().extend({
+  target: id,
+  releaseId: id,
+  apiBlocked: z.literal(true),
+  webBlocked: z.literal(true),
+  signingGeneration: digest.optional(),
+});
+const running = z.object({
+  state: z.literal('running'),
+  pauseId: z.null(),
+  captureState: z.literal('idle'),
+  writes: z.object({ state: z.literal('open') }),
 });
 const intent = z.strictObject({
   target: id,
@@ -106,15 +120,9 @@ const recovery = z.strictObject({
 const signing = z
   .strictObject({ approved: digest, retired: z.array(digest), pending: digest.optional() })
   .refine((s) => !s.retired.includes(s.approved) && (!s.pending || s.retired.includes(s.pending)));
-const retiredProof = z.object({
-  link: z.literal('not_available'),
-  code: z.literal('not_available'),
-  grant: z.literal('not_available'),
-});
 const probe = deployment
   .extend({
     signingGeneration: digest,
-    retired: retiredProof.optional(),
     target: id,
     releaseId: id,
     pauseId: id,
@@ -265,19 +273,21 @@ export class ReleaseOwner {
           ? { approved, retired: [...prior.retired, prior.approved], pending: prior.approved }
           : { approved, retired: prior?.retired ?? [] };
       }
-      if (this.plan.operation === 'activate-sharing') {
+      const suspend = previous.sharingMode === 'on' && next.sharingMode === 'off';
+      if (this.plan.operation === 'activate-sharing' || suspend) {
         if (
           this.plan.schema !== '0004' ||
           row.state.intent.schema !== '0004' ||
-          previous.sharingMode !== 'off' ||
+          (suspend ? this.plan.operation !== 'promote' : previous.sharingMode !== 'off') ||
+          this.plan.signingGeneration !== row.state.signing?.approved ||
           next.apiVersion === previous.apiVersion ||
-          next.sharingMode !== 'on' ||
+          next.sharingMode === previous.sharingMode ||
           previous.api !== next.api ||
           previous.web !== next.web ||
           previous.assets !== next.assets ||
           previous.webVersion !== next.webVersion
         )
-          throw Error('Activation requires the verified off production pair');
+          throw Error('A mode change must preserve the verified production pair');
       } else if (
         next.sharingMode === 'on' &&
         (this.plan.operation !== 'promote' ||
@@ -319,6 +329,76 @@ export class ReleaseOwner {
       await this.save(store, version, state);
     }
     return { releaseId: this.plan.releaseId, openingId: state.opening.openingId };
+  }
+
+  // Verify the two blocked hosts and the serving Worker's own read before
+  // recording intent. A lost POST reply can be resolved from live status.
+  async resumeDeployment(
+    pauseId: string,
+    control: (route: string, body?: object) => Promise<Response>,
+    observe: () => Promise<unknown>,
+  ) {
+    const { state } = await this.owned();
+    const { releaseId, target } = this.plan;
+    const expected = state.recovery?.pair ?? this.plan.intended;
+    const retry = state.pending?.action === 'resume';
+    if (
+      state.capture?.pauseId !== pauseId ||
+      (state.pending && !retry) ||
+      (retry &&
+        (state.writeResume?.pauseId !== pauseId || state.writeResume.releaseId !== releaseId))
+    )
+      throw Error('Unverified resume closure');
+
+    async function read(route: string) {
+      const response = await control(route);
+      if (response.status !== 200) throw Error('Private release read unavailable');
+      return response.json();
+    }
+    async function verifyPair() {
+      const observed = serving.safeParse(await observe());
+      const mode = deployment
+        .pick({ apiVersion: true, sharingMode: true })
+        .safeParse(await read('release/mode'));
+      if (
+        !observed.success ||
+        observed.data.target !== target ||
+        observed.data.releaseId !== releaseId ||
+        observed.data.signingGeneration !== state.signing?.approved ||
+        JSON.stringify(deployment.strip().parse(observed.data)) !== JSON.stringify(expected) ||
+        !mode.success ||
+        mode.data.apiVersion !== expected.apiVersion ||
+        mode.data.sharingMode !== expected.sharingMode
+      )
+        throw Error('Unverified deployment before opening');
+    }
+    await verifyPair();
+    const status = await read('schedules/status');
+    const open = running.safeParse(status).success;
+    if (!open) {
+      const hold = drained.safeParse(status);
+      if (!hold.success || hold.data.pauseId !== pauseId || hold.data.captureState !== 'finished')
+        throw Error('Resume requires the verified capture and both drains');
+    } else if (!retry) throw Error('Unexpected open admissions');
+
+    const resume = async () => {
+      if (!open) {
+        const response = await control('schedules/resume', { releaseId, pauseId });
+        if (response.status !== 200) throw Error('Resume refused');
+      }
+      await verifyPair();
+      if (!running.safeParse(await read('schedules/status')).success)
+        throw Error('Cannot confirm both admissions reopened');
+      return true;
+    };
+    if (retry) return this.reconcile('resume', resume);
+    await this.perform(
+      'resume',
+      async () => {
+        await resume();
+      },
+      { pauseId },
+    );
   }
 
   async retireSigningKey(control: (route: string, body: object) => Promise<Response>) {
@@ -414,15 +494,17 @@ export class ReleaseOwner {
     const { store, state, version } = await this.owned();
     if (state.pending) throw Error('Reconcile the pending operation first');
     const initial = store === this.initial;
-    const activation = this.plan.operation === 'activate-sharing';
+    const modeOnly =
+      this.plan.operation === 'activate-sharing' ||
+      (state.previous?.sharingMode === 'on' && this.plan.intended.sharingMode === 'off');
     const allowed: Record<Action, State['phase'][]> = {
       block: initial ? ['claimed'] : ['claimed', 'open', 'resume'],
       triggers: ['block'],
       'deploy-api': initial ? ['triggers'] : ['capture'],
-      'deploy-web': initial || activation ? [] : ['capture', 'deploy-api'],
+      'deploy-web': initial || modeOnly ? [] : ['capture', 'deploy-api'],
       capture: initial ? [] : ['block', 'deploy-api'],
       rollback: initial ? [] : ['capture', 'deploy-api', 'deploy-web'],
-      resume: initial ? [] : [activation ? 'deploy-api' : 'deploy-web', 'rollback'],
+      resume: initial ? [] : [modeOnly ? 'deploy-api' : 'deploy-web', 'rollback'],
       open: initial ? [] : ['resume'],
     };
     if (!allowed[action].includes(state.phase)) throw Error('Unexpected release phase');
@@ -464,8 +546,8 @@ export class ReleaseOwner {
         if (!state.signing || restored.signingGeneration !== state.signing.approved)
           throw Error('Recovery requires the approved signing generation');
         const prior = state.previous;
-        if (activation && (!prior || JSON.stringify(prior) !== JSON.stringify(restored.pair)))
-          throw Error('Activation recovery requires the verified off deployment');
+        if (modeOnly && (!prior || JSON.stringify(prior) !== JSON.stringify(restored.pair)))
+          throw Error('Mode recovery requires the previous verified deployment');
         if (state.writeResume) {
           if (
             !state.capture ||
@@ -548,7 +630,7 @@ export class ReleaseOwner {
           state.previousGeneration &&
           state.previousGeneration !== state.signing.approved &&
           expected.sharingMode === 'on' &&
-          !actual.retired)
+          (!('retired' in actual) || !actual.retired))
       )
         throw Error('Missing signing controls for the recovered deployment');
       if (

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { idSchema, isoTimeSchema } from '@radiant/shared';
 import type { Env } from '../env';
 import { imageKeys } from './images';
+import { scheduledDelete, scheduledPut } from './scheduledEffects';
 const manifestSchema = z.object({
   id: idSchema,
   createdAt: isoTimeSchema,
@@ -21,10 +22,10 @@ export async function allObjects(bucket: R2Bucket, prefix: string) {
   } while (cursor);
   return objects;
 }
-export async function removeVerified(bucket: R2Bucket, keys: string[]) {
+export async function removeVerified(env: Env, bucket: 'MEDIA' | 'RECOVERY', keys: string[]) {
   for (const key of keys) {
-    await bucket.delete(key);
-    if (await bucket.head(key)) throw new Error('recovery_delete_failed');
+    await scheduledDelete(env, bucket, key);
+    if (await env[bucket].head(key)) throw new Error('recovery_delete_failed');
   }
 }
 export async function restoreMedia(env: Env, id: string, now: Date) {
@@ -46,7 +47,7 @@ export async function restoreMedia(env: Env, id: string, now: Date) {
       `media-recovery/${id}/${key.startsWith('originals/') ? 'original' : key.split('/').at(-1)}`,
     );
     if (!object) throw new Error('media_recovery_incomplete');
-    await env.MEDIA.put(key, object.body, {
+    await scheduledPut(env, 'MEDIA', key, object.body, {
       ...(object.httpMetadata ? { httpMetadata: object.httpMetadata } : {}),
       customMetadata: { createdAt: now.toISOString() },
     });
@@ -67,15 +68,16 @@ export async function maintainMedia(env: Env, now: Date) {
       if (published.has(data.id)) await restoreMedia(env, data.id, now);
       if (now.getTime() >= Date.parse(data.expiresAt))
         await removeVerified(
-          env.RECOVERY,
+          env,
+          'RECOVERY',
           (await allObjects(env.RECOVERY, `media-recovery/${data.id}/`)).map((row) => row.key),
         );
     }
   for (const object of await allObjects(env.RECOVERY, 'media-cleanup/')) {
     const match = /^media-cleanup\/([0-9A-HJKMNP-TV-Z]{26})\.json$/.exec(object.key);
     if (!match) throw new Error('invalid_media_journal');
-    if (!published.has(match[1]!)) await removeVerified(env.MEDIA, imageKeys(match[1]!));
-    await removeVerified(env.RECOVERY, [object.key]);
+    if (!published.has(match[1]!)) await removeVerified(env, 'MEDIA', imageKeys(match[1]!));
+    await removeVerified(env, 'RECOVERY', [object.key]);
   }
   // An hour protects in-flight staging. Unknown keys fail closed instead of becoming public.
   for (const prefix of ['originals/', 'images/'])
@@ -89,7 +91,7 @@ export async function maintainMedia(env: Env, now: Date) {
       ) {
         // Recheck immediately before cleanup in case publication completed during enumeration.
         if (!(await env.DB.prepare('SELECT id FROM gallery_images WHERE id=?').bind(id).first()))
-          await removeVerified(env.MEDIA, [object.key]);
+          await removeVerified(env, 'MEDIA', [object.key]);
       }
     }
   // Also remove partial private copies whose manifest write was interrupted.
@@ -100,5 +102,5 @@ export async function maintainMedia(env: Env, now: Date) {
         Date.parse(object.customMetadata?.createdAt ?? object.uploaded.toISOString()) >=
         28 * 86400000
     )
-      await removeVerified(env.RECOVERY, [object.key]);
+      await removeVerified(env, 'RECOVERY', [object.key]);
 }

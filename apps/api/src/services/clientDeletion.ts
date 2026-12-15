@@ -3,6 +3,7 @@ import { idSchema, isoTimeSchema } from '@radiant/shared';
 import type { Env } from '../env';
 import { ApiFault } from '../middleware/validate';
 import { auditedMutation } from './mutation';
+import { scheduledBatch, scheduledPut, scheduledDelete } from './scheduledEffects';
 const receiptSchema = z.strictObject({ clientId: idSchema, deletedAt: isoTimeSchema });
 const ledgerSchema = z.strictObject({
   ledgerId: z.string().regex(/^[a-f0-9]{32}$/),
@@ -41,16 +42,20 @@ export async function ensureDeletionLedger(env: Env) {
     if (!existing) {
       const old = await env.RECOVERY.list({ prefix: 'client-deletions/', limit: 1 });
       if (old.objects.length) unavailable();
-      await env.RECOVERY.put(
+      await scheduledPut(
+        env,
+        'RECOVERY',
         DELETION_HEAD,
         JSON.stringify({ ledgerId: current.ledgerId, generation: 0, receipts: [] }),
         { onlyIf: { etagDoesNotMatch: '*' } },
       );
     }
     await readHead(env, current.ledgerId);
-    await env.DB.prepare('UPDATE lifecycle_state SET initialized=1 WHERE id=1 AND ledger_id=?')
-      .bind(current.ledgerId)
-      .run();
+    await scheduledBatch(env, [
+      env.DB.prepare('UPDATE lifecycle_state SET initialized=1 WHERE id=1 AND ledger_id=?').bind(
+        current.ledgerId,
+      ),
+    ]);
   }
   return readHead(env, current.ledgerId);
 }
@@ -104,7 +109,8 @@ export async function reconcileDeletions(env: Env) {
   const ledger = await readDeletionLedger(env);
   const deletions = [...ledger.receipts, ...ledger.retiring];
   if (deletions.length)
-    await env.DB.batch(
+    await scheduledBatch(
+      env,
       deletions.map((row) => env.DB.prepare('DELETE FROM clients WHERE id=?').bind(row.clientId)),
     );
   return ledger;
@@ -126,18 +132,20 @@ export async function expireDeletionReceipts(env: Env, now: Date) {
       receipts: head.data.receipts.filter((row) => !ids.has(row.clientId)),
       retiring,
     };
-    const saved = await env.RECOVERY.put(DELETION_HEAD, JSON.stringify(next), {
+    const saved = await scheduledPut(env, 'RECOVERY', DELETION_HEAD, JSON.stringify(next), {
       onlyIf: { etagMatches: head.etag },
     });
     if (!saved) continue;
     for (const row of retiring) {
       const key = `client-deletions/${row.clientId}.json`;
-      await env.RECOVERY.delete(key);
+      await scheduledDelete(env, 'RECOVERY', key);
       if (await env.RECOVERY.head(key)) unavailable();
     }
     // Concurrent new deletions must be retained. A failed CAS leaves a resumable retirement list.
     const latest = await readHead(env, verified.ledgerId);
-    const result = await env.RECOVERY.put(
+    const result = await scheduledPut(
+      env,
+      'RECOVERY',
       DELETION_HEAD,
       JSON.stringify({
         ...latest.data,
@@ -155,7 +163,7 @@ export async function recordClientDeletion(env: Env, clientId: string, deletedAt
   const key = `client-deletions/${clientId}.json`;
   let object = await env.RECOVERY.get(key);
   if (!object) {
-    await env.RECOVERY.put(key, JSON.stringify({ clientId, deletedAt }), {
+    await scheduledPut(env, 'RECOVERY', key, JSON.stringify({ clientId, deletedAt }), {
       onlyIf: { etagDoesNotMatch: '*' },
     });
     object = await env.RECOVERY.get(key);
@@ -175,7 +183,7 @@ export async function recordClientDeletion(env: Env, clientId: string, deletedAt
       generation: head.data.generation + 1,
       receipts: [...head.data.receipts, receipt],
     };
-    const result = await env.RECOVERY.put(DELETION_HEAD, JSON.stringify(next), {
+    const result = await scheduledPut(env, 'RECOVERY', DELETION_HEAD, JSON.stringify(next), {
       onlyIf: { etagMatches: head.etag },
     });
     if (result) return receipt;

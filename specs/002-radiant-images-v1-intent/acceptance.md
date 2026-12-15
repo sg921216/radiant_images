@@ -116,15 +116,15 @@ Every row below is planned until its referenced tests or observations are record
 | T063i | Signing-key retirement | Behavioral failure with controlled fixtures | Open |
 | T063j | Updating an enabled release | Behavioral failure with controlled fixtures | Open |
 | T063k | Predecessor web build | Behavioral failure with controlled fixtures | Open |
-| T065a | Gate evaluation | Passing control and refusal on the implemented workflow | Open |
+| T065a | Gate evaluation | Local qualification and refusal checks passed. Protected upload and serving history remain open. | Open |
 | T065b | Release ownership and private-by-default configuration | Passing control and refusal on the implemented workflow | Open |
 | T065c | Scheduled pause and resume | Passing control and refusal on the implemented workflow | Open |
-| T065d | Ordinary writes, capture hold and interrupted saves | Passing control and refusal on the implemented workflow | Open |
-| T065e | Interrupted scheduled runs | Passing control and refusal on the implemented workflow | Open |
+| T065d | Ordinary writes, capture hold and interrupted saves | Both schemas and the packaged predecessor, see December 15 recovery checks below | Passed locally |
+| T065e | Interrupted scheduled runs | Both schemas and the packaged predecessor, see December 15 recovery checks below | Passed locally |
 | T065f | Description preflight | Local promotion and recovery checks on the serving archive. See the December 15 results below. | Passed locally |
-| T065g | Promoting with sharing off | Passing control and refusal on the implemented workflow | Open |
-| T065h | Activating sharing | Passing control and refusal on the implemented workflow | Open |
-| T065i | Signing-key retirement | Passing control and refusal on the implemented workflow | Open |
+| T065g | Promoting with sharing off | Local suspension, recovery and resume checks passed. The protected promotion and opening sequence remains open. | Open |
+| T065h | Activating sharing | Local reactivation and sender checks passed. The protected activation and delivery trial remain open. | Open |
+| T065i | Signing-key retirement | Local retirement and rollback probes passed. The protected deployment must still bind and verify the recovered version. | Open |
 | T065j | Updating an enabled release | Passing control and refusal on the implemented workflow | Open |
 | T065k | Predecessor and rollback builds | Passing control and refusal on the implemented workflow | Open |
 | T076a | Gate evaluation | Rehearsal target, build IDs and observed outcome | Open |
@@ -1234,3 +1234,55 @@ During simultaneous full-suite, browser and package checks, two packaged tests e
 ### T069 · Local checks after the capture and packaging changes, December 15
 
 `pnpm check` passed when run on its own. Formatting, lint, type checks and production builds passed. Vitest reported 1,133 passes across 95 files. The one opt-in diagnostic test skipped by default passed separately with `RI_VERIFY_DIAGNOSTIC=1`. The standalone two-stack isolation case passed. `pnpm security:dependencies` passed the configured moderate threshold. The initial secret scan flagged static test credentials in three files. After switching those fixtures to random values, the final scans blocked zero of 706 source files and zero of two diagnostic files. The full hosted cross-browser matrix, print inspection and protected release evidence remain open.
+
+### T065d and T065e · December 15 recovery checks
+
+The local test baseline was `84888d5` with these changes, Node 24.14.0, pnpm 12.18.0 and Wrangler 4.162.0. Each selection below used `pnpm exec vitest run apps/api/tests/scheduled-dispatch.test.ts -t "<selection>"` on isolated D1, R2 and coordinator storage.
+
+| Requirement and selection | Observed before the change | Observed after the change |
+| --- | --- | --- |
+| QR-005e/g · `interrupted Settings transaction` | Both a committed save and an abandoned save returned 503 during reconciliation. | Both passed. Each outcome survived eviction. The later transaction lost, one audit remained and capture could finish. |
+| QR-005e · `private pause capture` | After both captures finished, a replacement runner refused the drained closure on both rollback paths. | Both passed. It revalidated the same stored copy and returned the sealed bookmark with no further bookmark calls. A different pending operation was refused. |
+| QR-005g · `scheduled reconciliation after an interrupted` | All four lost replies returned 503 despite a committed effect. | All passed after D1 cleanup, ledger initialization, orphan removal and daily backup. A corrupt daily copy kept the run active. After verification the separate cutover copy succeeded. |
+| QR-005g · `fences later effects` | A committed cleanup with its reply still in flight could not be cancelled. The worker reached health after the reply arrived. | Cancellation drained the run. Returning the original reply started no later writes. |
+| QR-005g · `confuse the receipts` | Six writes had only five distinct IDs across D1 and R2. | All six IDs were distinct after the step name was included. |
+
+The four focused API suites (scheduled dispatch, operations, config and recovery rehearsal) passed 123 cases. `pnpm exec vitest run --config scripts/cloudflare-recovery-rehearsal/legacy-write.config.ts` passed 42 selected cases. The subsequent sealed-capture extension passed both cases and the replacement-runner control. The offline package commands in the quickstart passed 36 cases with `packaged-001.config.ts`, including both rollback permission checks. The fixture ZIP SHA-256 was `ca12763c7731913de7d1bb99e2a96ac50e3846c28fb0e8e0656f74c94be2c938` and the API manifest was `0383f059d12252da3091ac0fc735c258c589ae27b1a8072d9f0c5c9aa128b801`. Web modules and assets matched the earlier T065k fixture. D1 bookmarks and rewinds used the controlled provider. Unresolved external effects keep capture closed. Hosted evidence remains under T076.
+
+At 22:31 UTC a read-only Cloudflare inventory using the existing Wrangler login found no zone Worker routes. The app and API domains both pointed to `ri-t071-tester`. The Worker list included `radiant-images-api` and `radiant-images-web-rehearsal` but lacked `radiant-images-web`. The apex still pointed to `radiant-images-branding`. The production mapping check remains blocked.
+
+### T065a, T065g and T065i · December 15 release controls
+
+The following checks used local isolated deployments and synthetic observations. Each selection ran with `pnpm exec vitest run` followed by the arguments shown.
+
+| Selection | Observed before the change | Observed after the change |
+| --- | --- | --- |
+| `scripts/tests/release-config.test.ts -t "T074 requires"` | Both tests failed. Twenty-eight altered observations passed despite missing or mismatched evidence. | Both passed. The release gate checks origins, migration, version pair, final off time, private outcomes and the ordering of the separate enabled check. |
+| `scripts/tests/release-gate.test.ts scripts/tests/release-config.test.ts -t "suspension\|prepared configs"` | Three cases failed. Preparation could skip reading the starting pair or prepare a web upload, and the durable claim allowed a substituted release. | Both jobs check the starting pair. Suspension preserves code, assets, web version and signing generation. All 52 cases across the three release suites passed. |
+| `apps/api/tests/scheduled-dispatch.test.ts -t "a signing rotation"` | Retirement on the wrong outgoing version or generation returned 200. The private probe ignored retired inputs. Seven assertions failed. | Retirement refused both mismatches. The expanded five-case selection with `scripts/tests/release-gate.test.ts` passed for rotation, signing controls, ordinary suspension and the normal owner probe. Only the neutral results are retained. |
+
+The protected workflow continues to run read-only checks. The private operator connection and production deployment remain unqualified. No hosted release, rotation, real mailbox delivery or traffic change took place during these checks.
+
+### T065g · December 15 internal resume rehearsal
+
+`pnpm exec vitest run apps/api/tests/recovery-rehearsal.test.ts -t "an acknowledged date survives"` first failed both the private and public failure cases. A wrong mode was refused by the coordinator but left a pending resume intent in the durable release record. Both cases then passed using `resumeDeployment`. A wrong or unreadable mode, version mismatch, changed archive or generation, different release ID or open host left the admissions closed with no intent. After a lost reply and coordinator eviction the replacement runner rejected an unrelated pair and incomplete status. It confirmed the reopened admissions with one total resume POST. The later acknowledged date survived each recovery path with a single audit record and no email. The rollback checks required the actual recovered versions. These results used local Workers with synthetic provider observations.
+
+### T065, T069 and T078 · December 15 local regression run
+
+- `pnpm check` passed formatting, lint, types, 1,145 tests across 95 files and the production builds. The opt-in case passed separately with `RI_VERIFY_DIAGNOSTIC=1 pnpm exec vitest run scripts/tests/diagnostic-trial.test.ts`. That check includes the expected failing inner retry, readable trace, screenshot mask and privacy scan. The first full run was interrupted before a result, so these counts come from the complete rerun.
+- The normal held-save case hit the five-second runner deadline in a combined selection, passed in isolation and hit the same deadline on the staged 001 build (6.81 s). This combined rehearsal covers two owner edits, eviction, verified backup and resume. It now has a 20-second test timeout. The barrier polling deadline, application limits and assertions did not change. `pnpm exec vitest run --config scripts/cloudflare-recovery-rehearsal/legacy-write.config.ts` passed all 42 selected tests. The three held-save cases took 730, 296 and 357 ms in that run.
+- Rebuilt the bounded 001 fixture with the public test settings from CI. `pnpm exec vitest run --config scripts/cloudflare-recovery-rehearsal/packaged-001.config.ts` passed all 36 selected checks. SHA-256 values were `48b72ddbb3a3bd709b5795ea0680346500d4ba22bd128d89933c7950830adf6a` for the ZIP, `6e5de0142c2a8232834604e7526a3cafd5e444b14bfa9301ab331e319961d896` for the API modules, `3e8c180997b0a71266380f479acf96e6d9b1553233edd94664282ba7914cd3ae` for the web modules and `fa3a66603b566d2cce8819f9ad039c026682a5df809c2d1aae6956e7f5f4a448` for assets. These digests identify only the offline fixture.
+- `pnpm exec playwright test e2e/client-session.spec.ts e2e/settings.spec.ts --project=chromium-desktop --workers=1 --retries=0 -g "suspension and reactivation|two-generation|Settings hold|sender|settings update"` first returned 500 for both suspensions. The local fixture still attempted a web deployment. It now changes the API alone, reads the effective flag and uses the verified resume path. All six cases passed on rerun, including the original two browser grants and pending code before and at expiry. After this fixture update, format, lint, type checks, five focused recovery cases and eight browser adapter tests passed. The standalone worker isolation test passed.
+- `pnpm security:dependencies` reported no production advisories and one low-severity development advisory. Hosting, real mail, studio approvals and manual browser checks remain separate release gates.
+
+### T067 and T069 · December 15 browser checks
+
+On Windows 10.0.26300, Playwright reported Chromium 159.0.8154.6, Firefox 159.0 and WebKit 27.2. All runs used isolated synthetic data, one worker and zero retries.
+
+| Command | Observed result |
+| --- | --- |
+| `pnpm exec playwright test e2e/accessibility.spec.ts e2e/security.spec.ts --workers=1 --retries=0` | All 20 cases passed across desktop and mobile Chromium, desktop Firefox, and desktop and mobile WebKit. |
+| `pnpm exec playwright test --project=chromium-desktop --project=chromium-mobile -g "@smoke\|suspension and reactivation" --workers=1 --retries=0` | All 24 smoke cases and four suspension cases passed, including sender evidence, both pending-code deadlines, the owner workflow and automated pricing revision checks. |
+| `pnpm security:secrets` and `pnpm security:artifacts` | Zero blocked across 707 repository files and 16 browser diagnostic files, including the failed suspension run. |
+
+The local T065d and T065e controls exercise the T065c private pause and admission implementation. First installation through the protected workflow remains open under T065c. Emulated devices do not establish physical device or screen-reader coverage. The full hosted matrix, manual print and PDF inspection, and hosted performance and recovery trials remain open.

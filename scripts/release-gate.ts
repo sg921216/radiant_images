@@ -91,8 +91,8 @@ const runningPair = artifacts.extend({
   webOrigin: z.url(),
   apiVersion: version,
   webVersion: version,
-  signingGeneration: digest,
-  schema: z.literal('0004'),
+  signingGeneration: digest.optional(),
+  schema: z.enum(['0003', '0004']),
   sharingMode: z.enum(['on', 'off']),
 });
 const productionStart = z.object({
@@ -109,7 +109,7 @@ const productionStart = z.object({
 
 // Compare the independent deployment read to the last verified production
 // record before either upload. A candidate rehearsal cannot establish this.
-export function checkEnabledStart(
+export function checkProductionStart(
   values: Settings,
   observation: unknown,
   intended: ReleaseDigests,
@@ -118,6 +118,8 @@ export function checkEnabledStart(
   if (!parsed.success) throw Error('Missing verified production starting state');
   const { target, owner, releaseId, deployed, verified } = parsed.data;
   const activation = values.RELEASE_OPERATION === 'activate-sharing';
+  const enabled = values.SESSION_SHARING_ENABLED === 'true';
+  const suspension = !enabled && deployed.sharingMode === 'on';
   if (
     releaseId !== values.RELEASE_ID ||
     target !== values.API_WORKER_NAME ||
@@ -125,11 +127,14 @@ export function checkEnabledStart(
     deployed.webOrigin !== values.WEB_ORIGIN ||
     deployed.apiOrigin !== values.API_ORIGIN ||
     !isDeepStrictEqual(deployed, runningPair.parse(verified)) ||
-    deployed.sharingMode !== (activation ? 'off' : 'on') ||
-    (activation && !isDeepStrictEqual(artifacts.parse(deployed), intended))
+    (deployed.schema === '0004'
+      ? !deployed.signingGeneration
+      : enabled || deployed.sharingMode !== 'off') ||
+    (enabled && deployed.sharingMode !== (activation ? 'off' : 'on')) ||
+    ((activation || suspension) && !isDeepStrictEqual(artifacts.parse(deployed), intended))
   )
     throw Error('Production start does not match the requested sharing transition');
-  return deployed;
+  return { deployed, apiOnly: activation || suspension };
 }
 
 // Separate from V1 promotion. Only this operation may proceed before historical

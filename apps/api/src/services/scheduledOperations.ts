@@ -3,6 +3,8 @@ import type { Env } from '../env';
 import { runScheduled, SettledScheduleFailure, type StepJournal } from '../scheduled';
 import { ulid } from 'ulid';
 import { verifyScheduledBackup } from './backup';
+import { editReceipts } from './mutation';
+import { effectCommitted, scheduledEffect, type RecordEffect } from './scheduledEffects';
 import { releaseRecovery, verifiedCapture } from './releaseRecovery';
 import { retireSessionGeneration } from './sessionShare';
 import { productionRuntime } from './runtime';
@@ -36,8 +38,11 @@ const claim = z.object({
     target: id,
     releaseId: id,
     intended: deployment,
+    starting: z.object({ apiVersion: id }).optional(),
+    signingGeneration: generation.optional(),
     schema: z.enum(['0003', '0004']).optional(),
   }),
+  previousGeneration: generation.optional(),
   opening: opening.optional(),
   capture: z.object({ pauseId: id }).optional(),
   initialCutover: z.literal(true).optional(),
@@ -58,6 +63,13 @@ const journal = z.object({
   occurrence: z.number().int().nonnegative(),
   step: z.enum(steps).nullable(),
   completed: z.array(z.enum(steps)),
+  progress: z
+    .strictObject({
+      sequence: z.number().int().positive(),
+      pending: scheduledEffect.nullable(),
+      backupIssued: z.boolean(),
+    })
+    .optional(),
   backup: z
     .string()
     .regex(/^backups\/[0-9A-HJKMNP-TV-Z]{26}\.json$/)
@@ -290,8 +302,28 @@ export class ScheduledOperations extends DurableObject<Env> {
         backup !== (issued.includes('backup') ? 'backups/' + runId + '.json' : undefined)
       )
         return refuse(503);
-      for (const effect of issued)
+      for (const effect of completed)
         if (!(await verifyStep(this.env, runId, effect))) return refuse(503);
+      const progress = saved.data.progress;
+      let finished = completed.length;
+      if (step) {
+        if (
+          progress?.pending &&
+          !(await effectCommitted(
+            this.env,
+            progress.pending,
+            [runId, step, progress.sequence].join('-'),
+          ))
+        )
+          return refuse(503);
+        if (
+          progress?.backupIssued &&
+          (step !== 'backup' || !(await verifyScheduledBackup(this.env, runId)))
+        )
+          return refuse(503);
+        if (await verifyStep(this.env, runId, step)) finished++;
+        else if (!progress) return refuse(503);
+      } else if (progress) return refuse(503);
       if (
         this.admission()?.pauseId !== pauseId ||
         this.readRelease('release/' + target + '/owner')?.version !== owner?.version
@@ -301,7 +333,7 @@ export class ScheduledOperations extends DurableObject<Env> {
       if (settled) return { status: 200, body: { runId, disposition: settled } };
       if (JSON.stringify(journal.parse(kv.get(runKey))) !== JSON.stringify(saved.data))
         return refuse(409);
-      const disposition = issued.length === count ? 'completed' : 'cancelled';
+      const disposition = finished === count ? 'completed' : 'cancelled';
       this.ctx.storage.transactionSync(() => {
         kv.put(key, disposition);
         kv.delete(runKey);
@@ -316,26 +348,27 @@ export class ScheduledOperations extends DurableObject<Env> {
       if (prior) return { status: 200, body: { operationId, disposition: prior } };
       const entry = this.writes().find((item) => item.operationId === operationId);
       if (!entry) return refuse(409);
-      // Only this D1-only handler commits an audit keyed by its admission.
-      // Never replay an external effect, or infer its outcome from elapsed time.
-      if (entry.kind !== 'client-edit') return refuse(503);
+      // Never infer the outcome of an external effect from a missing audit.
+      if (entry.kind !== 'client-edit' && entry.kind !== 'settings') return refuse(503);
+      const receipt = editReceipts[entry.kind];
       kv.put('settling/' + operationId, true);
       const primary = this.env.DB.withSession('first-primary');
       const [, proof] = await primary.batch<{ action: string; outcome: string }>([
         primary
           .prepare(
-            "INSERT INTO audit_events (id,actor,action,outcome,request_id) VALUES (?1,'system','client.edit_cancelled','error',?1) ON CONFLICT(id) DO NOTHING",
+            "INSERT INTO audit_events (id,actor,action,outcome,request_id) VALUES (?1,'system',?2,'error',?1) ON CONFLICT(id) DO NOTHING",
           )
-          .bind(operationId),
+          .bind(operationId, receipt.cancelled),
         primary
           .prepare('SELECT action,outcome FROM audit_events WHERE id=?1 AND request_id=?1')
           .bind(operationId),
       ]);
       const row = proof?.results[0];
       const disposition =
-        row?.action === 'client.edited' && row.outcome === 'ok'
+        row?.action === receipt.saved && row.outcome === 'ok'
           ? 'completed'
-          : row?.action === 'client.edit_cancelled' && row.outcome === 'error'
+          : row?.outcome === 'error' &&
+              (row.action === receipt.cancelled || row.action === receipt.saved)
             ? 'cancelled'
             : null;
       if (!disposition) return refuse(503);
@@ -410,7 +443,19 @@ export class ScheduledOperations extends DurableObject<Env> {
       )
         return refuse(503);
       if (route === 'release/retire') {
-        if (current.phase !== 'capture' || !signing.retired.length) return refuse(409);
+        // Retirement is performed on the outgoing API, before deployment.
+        // Pin even an idempotent retry to that version and generation.
+        const outgoing = current.previousGeneration;
+        if (!deployed?.generation || !outgoing || !current.intent.starting) return refuse(503);
+        if (
+          current.phase !== 'capture' ||
+          deployed.apiVersion !== current.intent.starting.apiVersion ||
+          deployed.generation !== outgoing ||
+          current.intent.signingGeneration !== signing.approved ||
+          !signing.retired.includes(outgoing) ||
+          (signing.pending && signing.pending !== outgoing)
+        )
+          return refuse(409);
         if (signing.pending)
           await retireSessionGeneration(this.env.DB, signing.pending, new Date());
       } else {
@@ -519,7 +564,32 @@ export class ScheduledOperations extends DurableObject<Env> {
   }
 
   protected async execute(cron: string, step: StepJournal, runId: string): Promise<void> {
-    await runScheduled(cron, this.env, productionRuntime, step, runId);
+    const key = 'scheduled/' + runId;
+    const kv = this.ctx.storage.kv;
+    // Only one provider mutation can be in flight. A lost reply leaves its
+    // claim intact, including when the error handler tries to publish status.
+    const recordEffect: RecordEffect = async (effect, dispatch) => {
+      const current = kv.get<Run & z.infer<typeof journal>>(key);
+      if (!current || current.state !== 'active' || !current.step || current.progress?.pending)
+        throw Error('scheduled_effect_unavailable');
+      const progress = {
+        sequence: (current.progress?.sequence ?? 0) + 1,
+        pending: effect,
+        backupIssued:
+          current.progress?.backupIssued === true ||
+          (effect.kind === 'put' && effect.key === current.backup),
+      };
+      kv.put(key, { ...current, progress });
+      const result = await dispatch([runId, current.step, progress.sequence].join('-'));
+      // A replacement runner can settle a verified effect while its original
+      // reply is in flight. Never resurrect the run or issue the next write.
+      const after = kv.get<Run & z.infer<typeof journal>>(key);
+      if (!after || after.progress?.sequence !== progress.sequence || after.step !== current.step)
+        throw Error('scheduled_effect_settled');
+      kv.put(key, { ...current, progress: { ...progress, pending: null } });
+      return result;
+    };
+    await runScheduled(cron, { ...this.env, recordEffect }, productionRuntime, step, runId);
   }
 
   async run(cron: string, occurrence?: number): Promise<void> {

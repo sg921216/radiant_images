@@ -9,6 +9,7 @@ import {
   readPackagedDescriptions,
 } from './release-descriptions';
 import type { ReadDescriptions } from './release-owner';
+import { sharingProof } from './release-probe';
 import { z } from '../packages/shared/src/validation';
 
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
@@ -61,6 +62,10 @@ export function releaseManifests(archive: string) {
 type Settings = Record<string, string | undefined>;
 const identifier = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const candidateProbe = z
+  .object({ apiVersion: identifier, webVersion: identifier })
+  .and(sharingProof);
+const checkedAt = z.iso.datetime({ precision: 3 });
 const deployment = z.object({
   api: digest,
   web: digest,
@@ -99,11 +104,21 @@ export function qualifyCandidate(values: Settings) {
     )
       throw Error('Release artifacts do not match qualified candidate evidence.');
   }
+  const off = candidateProbe.safeParse(t074.offProbe);
   if (
+    !off.success ||
+    off.data.sharingMode !== 'off' ||
+    off.data.apiVersion !== t074.apiVersion ||
+    off.data.webVersion !== t074.webVersion ||
     t074.target !== 'private-candidate' ||
+    t074.schema !== '0004' ||
+    !z.url().safeParse(t074.apiOrigin).success ||
+    !z.url().safeParse(t074.webOrigin).success ||
+    t074.apiOrigin !== values.API_ORIGIN ||
+    t074.webOrigin !== values.WEB_ORIGIN ||
     t074.finalMode !== 'off' ||
-    !Number.isFinite(Date.parse(t074.checkedAt)) ||
-    new Date(t074.checkedAt).toISOString() !== t074.checkedAt ||
+    !checkedAt.safeParse(t074.checkedAt).success ||
+    Date.parse(t074.checkedAt) > Date.now() ||
     t074.candidateId !== t071.candidateId
   )
     throw Error('Missing candidate-matched final sharing-off observation.');
@@ -130,19 +145,11 @@ export function qualifyCandidate(values: Settings) {
     throw Error('Missing matching inquiry trial and delivery settings.');
   let verificationRunId: string | undefined;
   if (values.SESSION_SHARING_ENABLED === 'true') {
-    const on = z
-      .object({
-        apiVersion: identifier,
-        webVersion: identifier,
-        sharingMode: z.literal('on'),
-        shared: z.literal(true),
-        view: z.literal('verification_required'),
-        revoked: z.literal('not_available'),
-        sent: z.literal(0),
-      })
-      .safeParse(t074.enabledProbe);
+    const on = candidateProbe.and(z.object({ checkedAt })).safeParse(t074.enabledProbe);
     if (
       !on.success ||
+      on.data.sharingMode !== 'on' ||
+      on.data.checkedAt >= t074.checkedAt ||
       on.data.apiVersion === t074.apiVersion ||
       on.data.webVersion !== t074.webVersion
     )

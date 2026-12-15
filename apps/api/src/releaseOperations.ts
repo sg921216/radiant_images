@@ -56,7 +56,7 @@ export class ReleaseOperations extends WorkerEntrypoint<Env> {
         route.slice(3),
         operator,
         body,
-        deployed && route === 'v1/schedules/resume'
+        deployed && (route === 'v1/schedules/resume' || route === 'v1/release/retire')
           ? { ...deployed, generation: await sessionGeneration(this.env) }
           : deployed,
       );

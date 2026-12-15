@@ -1,5 +1,15 @@
 import { ulid } from 'ulid';
 import { audit, fallbackAudit, sanitizedDetail, type AuditEvent } from './audit';
+
+// These saves commit their only application mutation and its receipt in one
+// D1 batch. Cancellation competes for the same primary key on either schema.
+export const editReceipts = {
+  'client-edit': { saved: 'client.edited', cancelled: 'client.edit_cancelled' },
+  settings: { saved: 'config.saved', cancelled: 'config.save_cancelled' },
+} as const;
+const usesOperationId = (action: string) =>
+  Object.values(editReceipts).some((receipt) => receipt.saved === action);
+
 export function mutationAudit(
   db: D1Database,
   event: AuditEvent,
@@ -15,7 +25,7 @@ export function mutationAudit(
       `INSERT INTO audit_events (id,actor,action,outcome,request_id,entity_type,entity_id,detail) SELECT ?,?,?,${outcome},?,?,?,? ${skipUnchanged ? 'WHERE changes()>0' : ''}`,
     )
     .bind(
-      event.action === 'client.edited' ? event.requestId : ulid(),
+      usesOperationId(event.action) ? event.requestId : ulid(),
       event.actor,
       event.action,
       event.requestId,
@@ -50,7 +60,7 @@ export async function auditedMutation(
       // A cancellation (or a successful batch whose reply was lost) already
       // owns this operation's only terminal event.
       if (
-        event.action !== 'client.edited' ||
+        !usesOperationId(event.action) ||
         !(await db.prepare('SELECT id FROM audit_events WHERE id=?').bind(event.requestId).first())
       )
         await audit(db, { ...event, outcome: 'error', detail: { code: 'mutation_failed' } });

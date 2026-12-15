@@ -203,7 +203,9 @@ export function createSyntheticHarness(
               return new Response(null, { status: 400 });
             const authorization = request.headers.get('Authorization') ?? '';
             return transitionSharing(env, value.operation, value.clientId, {
-              enabled: sharingEnabled ?? env.SESSION_SHARING_ENABLED === 'true',
+              get enabled() {
+                return sharingEnabled ?? env.SESSION_SHARING_ENABLED === 'true';
+              },
               deploy: async (enabled) => {
                 sharingEnabled = enabled;
                 await setClock(new Date(now.getTime() + 1).toISOString());

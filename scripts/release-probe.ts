@@ -1,5 +1,7 @@
 import { z } from '../packages/shared/src/validation';
 import {
+  codeVerificationInputSchema,
+  forgetBrowserInputSchema,
   ownerSessionShareSchema,
   sessionViewSchema,
 } from '../packages/shared/src/schemas/sessionShare';
@@ -11,6 +13,9 @@ const noMail = z.object({
   sent: z.literal(0),
 });
 const neutral = z.literal('not_available');
+const retiredInput = codeVerificationInputSchema.extend({
+  rememberedAccess: forgetBrowserInputSchema.shape.rememberedAccess,
+});
 export const sharingProof = z.discriminatedUnion('sharingMode', [
   noMail.extend({
     sharingMode: z.literal('off'),
@@ -22,6 +27,7 @@ export const sharingProof = z.discriminatedUnion('sharingMode', [
     shared: z.literal(true),
     view: z.literal('verification_required'),
     revoked: neutral,
+    retired: z.strictObject({ link: neutral, code: neutral, grant: neutral }).optional(),
   }),
 ]);
 
@@ -29,13 +35,14 @@ type Probe = {
   clientId: string;
   webOrigin: string;
   mode: 'off' | 'on';
+  retired?: z.infer<typeof retiredInput>;
   send: (path: string, method: string, data?: object) => Promise<Response>;
   measure: () => Promise<{ lastSeen: string | null; issued: number | null; sent: number }>;
 };
 
 // The tester gateway supplies a dedicated synthetic client and a normal owner
 // session. Keep the address, revision, private URL and proofs in memory only.
-export async function probeSharing({ clientId, webOrigin, mode, send, measure }: Probe) {
+export async function probeSharing({ clientId, webOrigin, mode, send, measure, retired }: Probe) {
   const fail = () => {
     throw Error('Private sharing check failed');
   };
@@ -54,6 +61,17 @@ export async function probeSharing({ clientId, webOrigin, mode, send, measure }:
   };
   const client = (action: string, body: object) => send('/client-session/' + action, 'POST', body);
   const before = await measure();
+  let retirement;
+  if (retired !== undefined) {
+    const parsed = retiredInput.safeParse(retired);
+    if (!parsed.success || mode !== 'on') return fail();
+    const { token, code, rememberedAccess } = parsed.data;
+    retirement = {
+      link: await refusal(await client('view', { token }), 404, 'not_available'),
+      code: await refusal(await client('verify', { token, code }), 404, 'not_available'),
+      grant: await refusal(await client('view', { token, rememberedAccess }), 404, 'not_available'),
+    };
+  }
   const current = await read(await send(path, 'GET'));
   if (current.linkState !== 'private' || current.sharingEnabled !== (mode === 'on')) fail();
   const response = await send(path, 'PUT', {
@@ -111,6 +129,7 @@ export async function probeSharing({ clientId, webOrigin, mode, send, measure }:
     fail();
   return sharingProof.parse({
     ...outcome,
+    ...(retirement && { retired: retirement }),
     sharingMode: mode,
     ownerActivity: true,
     issued: 0,

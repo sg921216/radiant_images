@@ -8,6 +8,7 @@ import { fallbackAudit } from './services/audit';
 import { privateSourcePrefix } from './services/recoveryEvidence';
 import { databaseVersion } from './services/backupFormat';
 import { historyRepairStatements } from './services/verificationHistory';
+import { scheduledBatch, scheduledPut } from './services/scheduledEffects';
 
 // Only raise this after all issued operations have a known outcome.
 export class SettledScheduleFailure extends Error {}
@@ -20,14 +21,14 @@ async function repairHistory(env: Env, runId?: string) {
         "INSERT INTO audit_events(id, actor, action, outcome, request_id) VALUES (?1, 'system', 'scheduled.history', 'ok', ?1)",
       ).bind(runId),
     );
-  if (changes.length) await env.DB.batch(changes);
+  if (changes.length) await scheduledBatch(env, changes);
 }
 export async function maintain(env: Env, runtime: Runtime, repair = true): Promise<void> {
   if (await restoreStatus(env)) throw new Error('restore_in_progress');
   const now = runtime.now();
   if ((await databaseVersion(env.DB)) === 2) {
     const at = await (runtime.proofTime?.() ?? now);
-    await env.DB.batch([
+    await scheduledBatch(env, [
       ...['client_session_codes', 'client_session_grants'].map((table) =>
         env.DB.prepare('DELETE FROM ' + table + ' WHERE expires_at<=?').bind(at.toISOString()),
       ),
@@ -39,7 +40,7 @@ export async function maintain(env: Env, runtime: Runtime, repair = true): Promi
       ).bind(Math.floor(at.getTime() / 1000)),
     ]);
   }
-  await env.DB.batch([
+  await scheduledBatch(env, [
     env.DB.prepare('DELETE FROM sessions WHERE absolute_expires_at<=? OR last_seen_at<=?').bind(
       now.toISOString(),
       new Date(now.getTime() - 86400000).toISOString(),
@@ -57,7 +58,7 @@ export async function maintain(env: Env, runtime: Runtime, repair = true): Promi
     for (const object of await allObjects(env.RECOVERY, prefix)) {
       const expires = Date.parse(object.customMetadata?.expiresAt ?? '');
       if (!Number.isFinite(expires)) throw new SettledScheduleFailure('backup_expiry_missing');
-      if (now.getTime() >= expires) await removeVerified(env.RECOVERY, [object.key]);
+      if (now.getTime() >= expires) await removeVerified(env, 'RECOVERY', [object.key]);
     }
   await maintainMedia(env, now);
   await expireDeletionReceipts(env, now);
@@ -97,7 +98,7 @@ export async function healthSignal(env: Env, runtime: Runtime, runId?: string) {
     if (group) counts[group] = (counts[group] ?? 0) + row.count;
   }
   const value = { at: runtime.now().toISOString(), gmail, failures: counts };
-  await env.RECOVERY.put('health/latest.json', JSON.stringify(value), {
+  await scheduledPut(env, 'RECOVERY', 'health/latest.json', JSON.stringify(value), {
     httpMetadata: { contentType: 'application/json' },
     ...(runId && { customMetadata: { runId } }),
   });
@@ -131,7 +132,9 @@ async function trackOperation(
       lastSucceededAt = completed;
   }
   const save = (status: 'running' | 'ok' | 'error') =>
-    env.RECOVERY.put(
+    scheduledPut(
+      env,
+      'RECOVERY',
       `operations/${name}.json`,
       JSON.stringify({
         version: 1,

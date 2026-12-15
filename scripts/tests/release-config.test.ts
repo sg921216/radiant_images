@@ -114,14 +114,30 @@ function releaseFixture(directory: string) {
     ...candidateInfo,
     target: 'private-candidate',
     status: 'passed',
+    schema: '0004',
+    apiOrigin: 'https://api.release-fixture.dev',
+    webOrigin: 'https://web.release-fixture.dev',
     finalMode: 'off',
+    offProbe: {
+      apiVersion: candidateInfo.apiVersion,
+      webVersion: candidateInfo.webVersion,
+      sharingMode: 'off',
+      ownerActivity: true,
+      owner: 'session_sharing_off',
+      clients: Array(4).fill('not_available'),
+      issued: 0,
+      sent: 0,
+    },
     enabledProbe: {
+      checkedAt: '2026-11-28T11:55:00.000Z',
       apiVersion: 'private-enabled-version',
       webVersion: candidateInfo.webVersion,
       sharingMode: 'on',
       shared: true,
       view: 'verification_required',
       revoked: 'not_available',
+      issued: 0,
+      ownerActivity: true,
       sent: 0,
     },
     checkedAt: '2026-11-28T12:00:00.000Z',
@@ -250,6 +266,46 @@ test('the protected archive must match the pinned package and cannot write outsi
     check(bytes, digest);
     expect(readFileSync(join(output, 'assets/index.html'))).toEqual(files['assets/index.html']);
   }));
+
+test.each(['true', 'false'])(
+  'T074 requires the final off probe on the exact pair before promotion with sharing %s',
+  (flag) =>
+    withRelease(({ qualification, evidencePath, evidence }) => {
+      const check = (change: object) => {
+        writeFileSync(
+          evidencePath,
+          JSON.stringify({ ...evidence, t074: { ...evidence.t074, ...change } }),
+        );
+        return qualifyCandidate({ ...qualification, SESSION_SHARING_ENABLED: flag });
+      };
+      const off = evidence.t074.offProbe;
+      for (const change of [
+        { offProbe: undefined },
+        { apiOrigin: qualification.WEB_ORIGIN },
+        { webOrigin: undefined },
+        { schema: '0003' },
+        { checkedAt: '2999-01-01T00:00:00.000Z' },
+        ...[
+          { apiVersion: 'other' },
+          { webVersion: 'other' },
+          { ownerActivity: false },
+          { sharingMode: 'on' },
+          { owner: 'unauthorized' },
+          { clients: off.clients.slice(1) },
+          { issued: 1 },
+          { sent: 1 },
+        ].map((patch) => ({ offProbe: { ...off, ...patch } })),
+        ...(flag === 'true'
+          ? [
+              { checkedAt: evidence.t074.enabledProbe.checkedAt },
+              { enabledProbe: { ...evidence.t074.enabledProbe, issued: 1 } },
+            ]
+          : []),
+      ])
+        expect.soft(() => check(change)).toThrow(/candidate/i);
+      expect(() => check({})).not.toThrow();
+    }),
+);
 
 test('an enabled pair requires matching T073 delivery and sender even with all approvals checked', () =>
   withRelease(({ archive, qualification, evidencePath, evidence, hash }) => {
@@ -862,6 +918,28 @@ test(
         });
       };
       const activate = (start: unknown) => checkStart(start, 'activate-sharing');
+      const suspend = (start: unknown) => checkStart(start, 'promote', 'false');
+      for (const bad of [
+        null,
+        { ...production(enabledStart), owner: 'different' },
+        production({ ...enabledStart, web: hash('changed') }),
+        production({ ...enabledStart, api: hash('changed') }),
+        production({ ...enabledStart, assets: hash('changed') }),
+      ])
+        expect.soft(() => suspend(bad)).toThrow();
+      expect.soft(() => suspend(production())).not.toThrow();
+      const oldPair = { ...running, schema: '0003', signingGeneration: undefined };
+      const oldTarget = {
+        ...production(),
+        deployed: oldPair,
+        verified: { ...production().verified, ...oldPair },
+      };
+      expect.soft(() => suspend(oldTarget)).not.toThrow();
+      expect.soft(() => checkStart(oldTarget)).toThrow();
+      expect.soft(() => suspend(production(enabledStart))).not.toThrow();
+      const suspension = { RELEASE_OPERATION: 'promote', RELEASE_TARGET_SNAPSHOT: targetPath };
+      expect.soft(() => prepare('check-api', 'false', suspension)).not.toThrow();
+      expect.soft(() => prepare('check-web', 'false', suspension)).toThrow(/only the API/);
       for (const invalid of [
         null,
         {},

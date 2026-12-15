@@ -1006,6 +1006,69 @@ test('rotation preserves prior retirements across claim and retry and rejects re
   await owner().perform('deploy-api', change);
 });
 
+test('ordinary suspension must preserve code, signing generation and web version and deploy only the API', async () => {
+  const previous = { ...v1.intended, sharingMode: 'on' as const };
+  const starting = { apiVersion: previous.apiVersion, webVersion: previous.webVersion };
+  const initial = releaseStore(),
+    permanent = releaseStore(),
+    key = 'release/studio/owner';
+  const at = '2026-12-01T00:00:00.000Z';
+  await initial.write(
+    key,
+    null,
+    JSON.stringify({ coordinator: true, target: 'studio', releaseId: 'enabled' }),
+  );
+  await permanent.write(
+    key,
+    null,
+    JSON.stringify({
+      intent: { ...v1, releaseId: 'enabled', intended: previous },
+      signing: { approved: pair.api, retired: [] },
+      phase: 'finished',
+      openedAt: at,
+      finished: { at, result: { ...starting, api: true, web: true } },
+      pending: null,
+    }),
+  );
+  const intended = { ...v1.intended, apiVersion: 'disabled' };
+  const owner = (change: Partial<typeof intended> = {}, generation = pair.api) =>
+    new ReleaseOwner(
+      initial,
+      permanent,
+      { ...v1, starting, signingGeneration: generation, intended: { ...intended, ...change } },
+      async () => ({ defaults: defaultDescriptions, overrides: {} }),
+    );
+  const before = await permanent.read(key);
+  for (const other of [
+    owner({ api: pair.assets }),
+    owner({ web: pair.api }),
+    owner({ assets: pair.web }),
+    owner({ webVersion: 'another' }),
+    owner({ apiVersion: previous.apiVersion }),
+    owner({}, pair.web),
+  ]) {
+    await expect(other.claim(false)).rejects.toThrow();
+    expect(await permanent.read(key)).toEqual(before);
+  }
+  await owner().claim(false);
+  await owner().perform('block', change);
+  await owner().perform('capture', change, { pauseId: 'suspend' });
+  await owner().perform('deploy-api', change);
+  await expect(owner().perform('deploy-web', change)).rejects.toThrow();
+  await owner().perform('resume', change, { pauseId: 'suspend' });
+});
+
+test('the protected suspension reads the target before selecting the API-only change', () => {
+  const steps = parse(readFileSync('.github/actions/prepare-release/action.yml', 'utf8')).runs
+    .steps;
+  const read = steps.find((s: { run?: string }) => s.run?.includes('target.json')).run;
+  expect(read).not.toMatch(/if .*SESSION_SHARING_ENABLED.*then[\s\S]*target\.json/);
+  const check = steps.find((s: { run?: string }) =>
+    s.run?.includes('prepare-release.ts preflight'),
+  ).run;
+  expect(check).toMatch(/preflight[\s\S]+api_only[\s\S]+exit 0[\s\S]+check-\$SERVICE/);
+});
+
 test('protected activation only deploys the API flag and recovers the exact off version on failure', async () => {
   const start = v1.intended;
   const plan: ReleaseIntent = {

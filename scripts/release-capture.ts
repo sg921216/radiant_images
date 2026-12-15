@@ -1,6 +1,6 @@
 import { z } from '../packages/shared/src/validation';
 
-const drained = z.object({
+export const drained = z.object({
   pauseId: z.string().min(1),
   state: z.literal('paused'),
   queued: z.literal(0),
@@ -19,7 +19,7 @@ export async function captureRecovery(
     backup: () => Promise<string>;
     bookmark: () => Promise<string>;
     verify: (backup: string, bookmark: string) => Promise<boolean>;
-    resumable?: boolean;
+    recoverFinished?: () => Promise<{ backup: string; bookmark: string }>;
   },
 ) {
   async function check(route: string, expected: 'idle' | 'held' | 'finished') {
@@ -30,11 +30,13 @@ export async function captureRecovery(
       !snapshot.success ||
       snapshot.data.pauseId !== closure.pauseId ||
       (snapshot.data.captureState !== expected &&
-        !(expected === 'idle' && recovery.resumable && snapshot.data.captureState === 'held'))
+        !(expected === 'idle' && recovery.recoverFinished))
     )
       throw Error('Recovery capture requires the current, drained closure');
+    return snapshot.data.captureState;
   }
-  await check('schedules/status', 'idle');
+  if ((await check('schedules/status', 'idle')) === 'finished' && recovery.recoverFinished)
+    return { ...closure, ...(await recovery.recoverFinished()) };
   await check('recovery/capture/begin', 'held');
   const backup = await recovery.backup();
   if (!backup) throw Error('Missing backup reference');
@@ -82,7 +84,7 @@ const interrupted = drained
       writes.active === count &&
       writes.state === (count ? 'draining' : 'closed') &&
       new Set(writes.outstanding.map((write) => write.operationId)).size === count &&
-      (captureState === 'idle' || (captureState === 'held' && !runs && !count))
+      (captureState === 'idle' || (!runs && !count))
     );
   });
 
@@ -156,15 +158,25 @@ export async function captureDeployment(
     if (!data.success) throw Error('Unverified D1 bookmark');
     return data.data.result.bookmark;
   }
+  async function readCopy() {
+    const result = await control('recovery/capture/copy', closure);
+    if (result.status !== 200) throw Error('Private copy failed');
+    const copy = proof
+      .extend({ bookmark: z.string().min(1).max(256).optional() })
+      .parse(await result.json());
+    if (copy.releaseId !== closure.releaseId || copy.pauseId !== closure.pauseId)
+      throw Error('Unrelated recovery copy');
+    return copy;
+  }
   let receipt: z.infer<typeof proof>;
   return captureRecovery(closure, control, {
-    resumable: true,
+    recoverFinished: async () => {
+      const { backup, bookmark } = await readCopy();
+      if (!bookmark) throw Error('Missing sealed bookmark');
+      return { backup, bookmark };
+    },
     backup: async () => {
-      const result = await control('recovery/capture/copy', closure);
-      if (result.status !== 200) throw Error('Private copy failed');
-      receipt = proof.parse(await result.json());
-      if (receipt.releaseId !== closure.releaseId || receipt.pauseId !== closure.pauseId)
-        throw Error('Unrelated recovery copy');
+      receipt = proof.parse(await readCopy());
       return receipt.backup;
     },
     bookmark,

@@ -2,8 +2,7 @@ import { env } from 'cloudflare:workers';
 import * as application from '../src/index';
 import { createExecutionContext, runInDurableObject, evictDurableObject } from 'cloudflare:test';
 import { controlFixture } from './helpers/release';
-import { clientSessionFixture, needsVerification } from './helpers/client-session';
-import { disable } from './helpers/session-sharing';
+import { clientSessionFixture } from './helpers/client-session';
 import { sessionGeneration } from '../src/services/sessionShare';
 import { createApp } from './helpers/app';
 import { withWriteAdmission } from '../src/services/writeAdmission';
@@ -24,6 +23,7 @@ import {
 } from '../src/scheduled';
 import { seedLocalDatabase } from '../src/db/seedData';
 import { createBackup } from '../src/services/backup';
+import { auditedMutation } from '../src/services/mutation';
 import { captureDeployment } from '../../../scripts/release-capture';
 import { deleteImage } from '../src/services/images';
 import { recoverySnapshot } from './helpers/recovery-copy';
@@ -125,7 +125,8 @@ test.each(['backup', 'bookmark'])(
     const account = 'a'.repeat(32),
       database = crypto.randomUUID();
     let changed = true,
-      reads = 0;
+      reads = 0,
+      bookmarkRequests = 0;
     const resume = () =>
       captureDeployment(
         closure,
@@ -136,6 +137,7 @@ test.each(['backup', 'bookmark'])(
           CLOUDFLARE_API_TOKEN: crypto.randomUUID(),
         },
         async (input, init) => {
+          bookmarkRequests++;
           const request = new Request(input, init);
           expect(request.url).toBe(
             'https://api.cloudflare.com/client/v4/accounts/' +
@@ -155,6 +157,15 @@ test.each(['backup', 'bookmark'])(
     expect((await read()).capture.bookmark).toBeUndefined();
     changed = false;
     expect(await resume()).toEqual(proof);
+    // The runner can die after the hold finishes and before receiving the
+    // reply. A replacement can verify the existing point but cannot take another.
+    const totalReads = bookmarkRequests;
+    const version = (await env.RECOVERY.head(receipt.backup))!.version;
+    await evictDurableObject(stub());
+    expect((await call(copy, closure, reader)).status).toBe(403);
+    await expect(resume()).resolves.toEqual(proof);
+    expect(bookmarkRequests).toBe(totalReads);
+    expect((await env.RECOVERY.head(receipt.backup))!.version).toBe(version);
     expect((await call(seal, { ...proof, bookmark: 'other' })).status).toBe(409);
     expect((await read()).capture).toMatchObject({ ...proof, generation: 0 });
     const action = strategy === 'backup' ? 'restore-copy' : 'prepare-bookmark';
@@ -166,6 +177,7 @@ test.each(['backup', 'bookmark'])(
       recovery: { pair, strategy, sourcePauseId: pauseId },
       writeResume: closure,
     });
+    await expect(resume()).rejects.toThrow();
     expect((await call(rollback, command)).status).toBe(409);
     await change({ writeResume: undefined });
     expect((await call(rollback, { ...command, key: 'different' })).status).toBe(400);
@@ -705,6 +717,54 @@ test('a replacement runner reconciles interrupted work from the current pause in
   ).toBe('client.edit_cancelled');
 });
 
+test.each(['completed', 'cancelled'] as const)(
+  'pause reconciles an interrupted Settings transaction as %s and fences a late save',
+  async (disposition) => {
+    const { stub, call, writeOwner, status, reader, planCapture, capture } = await controlFixture();
+    const releaseId = 'settings';
+    await writeOwner(releaseId);
+    const operationId = (await stub().beginWrite('settings'))!;
+    const recipient = () =>
+      env.DB.prepare('SELECT inquiry_recipient FROM site_config WHERE id=1').first(
+        'inquiry_recipient',
+      );
+    const previous = await recipient();
+    const changed = 'next@example.invalid';
+    const save = () =>
+      auditedMutation(
+        env.DB,
+        [env.DB.prepare('UPDATE site_config SET inquiry_recipient=? WHERE id=1').bind(changed)],
+        { actor: 'owner', action: 'config.saved', outcome: 'ok', requestId: operationId },
+        { requireLastChange: true },
+      );
+    if (disposition === 'completed') expect(await save()).toBe(true);
+    expect((await call('schedules/pause', { releaseId })).status).toBe(202);
+    await evictDurableObject(stub());
+    const { pauseId, writes } = await status();
+    expect(writes.outstanding).toEqual([{ operationId, kind: 'settings' }]);
+    const closure = { releaseId, pauseId };
+    const settle = (credential?: string) =>
+      call('recovery/reconcile-write', { ...closure, operationId }, credential);
+    expect((await settle(reader)).status).toBe(403);
+    for (let i = 0; i < 2; i++) {
+      const result = await settle();
+      expect(result.status).toBe(200);
+      expect(await result.json()).toEqual({ operationId, disposition });
+      await evictDurableObject(stub());
+    }
+    await expect(save()).rejects.toThrow();
+    expect(await recipient()).toBe(disposition === 'completed' ? changed : previous);
+    const events = await env.DB.prepare('SELECT id, outcome FROM audit_events WHERE request_id=?')
+      .bind(operationId)
+      .all();
+    expect(events.results).toEqual([
+      { id: operationId, outcome: disposition === 'completed' ? 'ok' : 'error' },
+    ]);
+    await planCapture(pauseId);
+    await expect(capture(closure)).resolves.toMatchObject(closure);
+  },
+);
+
 test('indeterminate send cannot be cancelled or replayed by interrupted-write recovery', async () => {
   const { stub, writeOwner, call, status } = await controlFixture();
   await writeOwner('one');
@@ -817,6 +877,155 @@ test('scheduled reconciliation cancels the queued worker before its delayed disp
     await Promise.all([first, second]);
   }
   expect(calls).toEqual(['0 3 * * *']);
+});
+
+test.each(['cleanup', 'ledger', 'media', 'backup'] as const)(
+  'scheduled reconciliation after an interrupted %s write verifies the effect before draining',
+  async (interruption) => {
+    const { stub, writeOwner, status, call, planCapture, capture } = await controlFixture();
+    const releaseId = 'interrupted';
+    await writeOwner(releaseId);
+    const mediaKey = 'images/' + '0'.repeat(26) + '/full';
+    if (interruption === 'media')
+      await env.MEDIA.put(mediaKey, 'orphan', {
+        customMetadata: { createdAt: '2020-01-01T00:00:00.000Z' },
+      });
+    const cron = interruption === 'backup' ? '0 3 * * *' : '*/5 * * * *';
+    const occurrence = Date.now();
+    await runInDurableObject(stub(), async (instance) => {
+      const local = Reflect.get(instance, 'env') as typeof env;
+      const binding =
+        interruption === 'cleanup' ? 'DB' : interruption === 'media' ? 'MEDIA' : 'RECOVERY';
+      const method = binding === 'DB' ? 'batch' : binding === 'MEDIA' ? 'delete' : 'put';
+      let lost = false;
+      // Let the real provider commit, then discard its reply before the next effect.
+      const provider = new Proxy(local[binding], {
+        get(target, key) {
+          const member = Reflect.get(target, key);
+          if (key !== method) return typeof member === 'function' ? member.bind(target) : member;
+          return async (...args: unknown[]) => {
+            const result = await Reflect.apply(member, target, args);
+            if (
+              !lost &&
+              (binding === 'DB' ||
+                args[0] === mediaKey ||
+                (interruption === 'ledger' && args[0] === 'client-deletion-ledger/head.json') ||
+                (interruption === 'backup' && String(args[0]).startsWith('backups/')))
+            ) {
+              lost = true;
+              throw Error('lost_reply');
+            }
+            return result;
+          };
+        },
+      });
+      Reflect.set(instance, 'env', { ...local, [binding]: provider });
+      await expect(instance.run(cron, occurrence)).rejects.toThrow('maintenance_failed');
+      expect(lost).toBe(true);
+    });
+    await evictDurableObject(stub());
+    const pause = await call('schedules/pause', { releaseId });
+    expect(pause.status).toBe(202);
+    const { pauseId, scheduledRuns } = await pause.json<{
+      pauseId: string;
+      scheduledRuns: { runId: string }[];
+    }>();
+    const closure = { releaseId, pauseId };
+    const runId = scheduledRuns[0]!.runId;
+    const settle = () => call('schedules/reconcile', { ...closure, runId });
+    expect((await call('recovery/capture/begin', closure)).status).toBe(409);
+    if (interruption === 'backup') {
+      const key = 'backups/' + runId + '.json';
+      const object = (await env.RECOVERY.get(key))!;
+      const contents = await object.text();
+      const options = { customMetadata: object.customMetadata! };
+      await env.RECOVERY.put(key, '{}', options);
+      expect((await settle()).status).toBe(503);
+      expect((await status()).active).toBe(1);
+      await env.RECOVERY.put(key, contents, options);
+    }
+    const inventory = async () =>
+      (await env.RECOVERY.list()).objects.map(({ key, version }) => [key, version]);
+    const before = await inventory();
+    if (interruption === 'media') expect(await env.MEDIA.head(mediaKey)).toBeNull();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const result = await settle();
+      expect(result.status).toBe(200);
+      expect(await result.json()).toEqual({ runId, disposition: 'cancelled' });
+      await evictDurableObject(stub());
+    }
+    expect(await status()).toMatchObject({ state: 'paused', active: 0 });
+    expect(await inventory()).toEqual(before);
+    await planCapture(pauseId);
+    await expect(capture(closure)).resolves.toMatchObject(closure);
+    expect((await env.RECOVERY.list({ prefix: 'backups/' })).objects).toHaveLength(
+      interruption === 'backup' ? 2 : 1,
+    );
+  },
+);
+
+test('scheduled reconciliation fences later effects when a cleanup acknowledgement arrives after cancellation', async () => {
+  const { stub, writeOwner, status } = await controlFixture();
+  const releaseId = 'delayed';
+  await writeOwner(releaseId);
+  await runInDurableObject(stub(), async (instance) => {
+    const local = Reflect.get(instance, 'env') as typeof env;
+    let commit!: () => void, reply!: () => void;
+    const committed = new Promise<void>((resolve) => {
+      commit = resolve;
+    });
+    const response = new Promise<void>((resolve) => {
+      reply = resolve;
+    });
+    const db = new Proxy(local.DB, {
+      get(target, key) {
+        const member = Reflect.get(target, key);
+        if (key !== 'batch') return typeof member === 'function' ? member.bind(target) : member;
+        return async (statements: D1PreparedStatement[]) => {
+          const result = await target.batch(statements);
+          commit();
+          await response;
+          return result;
+        };
+      },
+    });
+    Reflect.set(instance, 'env', { ...local, DB: db });
+    const running = instance.run('0 3 * * *').catch(() => undefined);
+    try {
+      await Promise.race([committed, running]);
+      const pause = await instance.control('studio', 'schedules/pause', true, { releaseId });
+      if (!('scheduledRuns' in pause.body)) throw Error('missing run');
+      const { pauseId, scheduledRuns } = pause.body;
+      const runId = scheduledRuns[0]!.runId;
+      const result = await instance.control('studio', 'schedules/reconcile', true, {
+        releaseId,
+        pauseId,
+        runId,
+      });
+      expect(result.body).toEqual({ runId, disposition: 'cancelled' });
+    } finally {
+      reply();
+      await running;
+    }
+  });
+  expect(await status()).toMatchObject({ state: 'paused', active: 0 });
+  expect((await env.RECOVERY.list()).objects.map((o) => o.key)).toEqual([
+    'operations/maintenance.json',
+  ]);
+});
+
+test('scheduled reconciliation cannot confuse the receipts of separate steps in the same daily run', async () => {
+  await scheduled(event('0 3 * * *'), env);
+  const objects = await env.RECOVERY.list({ include: ['customMetadata'] });
+  const ids = objects.objects.map((row) => row.customMetadata?.operationId);
+  ids.push(
+    (await env.DB.prepare(
+      "SELECT request_id FROM audit_events WHERE action='scheduled.write'",
+    ).first<string>('request_id')) ?? undefined,
+  );
+  expect(ids.length).toBeGreaterThanOrEqual(5);
+  expect(ids).not.toContain(undefined);
+  expect(new Set(ids).size).toBe(ids.length);
 });
 
 test('scheduled reconciliation fences a delayed backup acknowledgement before history or health', async () => {
@@ -1082,7 +1291,15 @@ test('a signing rotation interrupted before retirement blocks resume and rejects
   };
   const candidate = { apiVersion: 'deployed-api', sharingMode: 'on' };
   await write({
-    intent: { target: 'studio', releaseId, schema: '0004', intended: candidate },
+    intent: {
+      target: 'studio',
+      releaseId,
+      schema: '0004',
+      intended: candidate,
+      starting: { apiVersion: 'deployed-api' },
+      signingGeneration: approved,
+    },
+    previousGeneration: outgoing,
     phase: 'capture',
     capture: (await record()).capture,
     writeResume: closure,
@@ -1094,6 +1311,14 @@ test('a signing rotation interrupted before retirement blocks resume and rejects
   expect.soft((await call(resume, closure)).status).toBe(409);
   expect.soft((await call(retire, closure, reader)).status).toBe(403);
   expect.soft((await call(retire, { ...closure, releaseId: 'other' })).status).toBe(409);
+  for (const options of [
+    { version: 'unrelated', enabled: 'true' },
+    { version: 'deployed-api', enabled: 'true', auth: replacement.AUTH_KEY },
+  ]) {
+    const wrong = await controlFixture(options);
+    expect.soft((await wrong.call(retire, closure)).status).toBe(409);
+  }
+  expect.soft((await record()).signing.pending).toBe(outgoing);
   expect.soft((await call(retire, closure)).status).toBe(200);
   const inventory = () =>
     env.DB.prepare(
@@ -1126,17 +1351,62 @@ test('a signing rotation interrupted before retirement blocks resume and rejects
   }
   f.owner.bindings.AUTH_KEY = replacement.AUTH_KEY;
   expect((await f.owner.read(one.id)).linkState).toBe('replacement_required');
-  const token = two.token;
-  for (const response of [
-    await f.call('view', { token }),
-    await f.call('verify', { token, code }),
-    await f.call('view', { token, rememberedAccess: grants[1]!.rememberedAccess }),
-  ])
-    expect(response.status).toBe(404);
-  const fresh = await f.open('replacement@example.invalid');
-  await needsVerification(await f.call('view', { token: fresh.token }));
-  expect((await f.owner.set(fresh.id, disable(fresh.shared))).status).toBe(200);
-  expect((await f.call('view', { token: fresh.token })).status).toBe(404);
+  const fresh = await f.owner.client('replacement@example.invalid');
+  const retired = { token: two.token, code, rememberedAccess: grants[1]!.rememberedAccess };
+  const routes: string[] = [];
+  const probe = (inputs: typeof retired, stale = false) =>
+    probeSharing({
+      mode: 'on',
+      webOrigin: f.owner.bindings.WEB_ORIGIN,
+      clientId: fresh,
+      retired: inputs,
+      send: async (path, method, body) => {
+        routes.push(path);
+        if (stale && path === '/client-session/verify')
+          return Response.json({ status: 'verified' });
+        return f.owner.request(
+          path,
+          method,
+          body,
+          path.startsWith('/admin/')
+            ? f.owner.headers
+            : { 'Content-Type': 'application/json', 'CF-Connecting-IP': '192.0.2.11' },
+        );
+      },
+      measure: async () => ({
+        lastSeen: await env.DB.prepare('SELECT last_seen_at FROM sessions').first<string>(
+          'last_seen_at',
+        ),
+        issued: await env.DB.prepare(
+          'SELECT count(*) AS n FROM client_session_codes',
+        ).first<number>('n'),
+        sent: f.mail.length,
+      }),
+    });
+  f.advanceTo(62000);
+  await expect.soft(probe({ ...retired, code: '' })).rejects.toThrow();
+  expect.soft(routes).toEqual([]);
+  await expect.soft(probe(retired, true)).rejects.toThrow();
+  expect.soft(routes.some((path) => path.startsWith('/admin/'))).toBe(false);
+  routes.length = 0;
+  f.advanceTo(63000);
+  const result = await probe(retired);
+  expect(result).toMatchObject({
+    retired: { link: 'not_available', code: 'not_available', grant: 'not_available' },
+    shared: true,
+    view: 'verification_required',
+    revoked: 'not_available',
+    issued: 0,
+    sent: 0,
+  });
+  expect(routes.slice(0, 3)).toEqual([
+    '/client-session/view',
+    '/client-session/verify',
+    '/client-session/view',
+  ]);
+  for (const value of Object.values(retired))
+    expect(JSON.stringify(result).includes(value)).toBe(false);
+  expect(await f.owner.links(fresh)).toBe(0);
   expect(f.mail).toHaveLength(mail);
 });
 

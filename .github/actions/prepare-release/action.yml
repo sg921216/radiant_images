@@ -40,9 +40,7 @@ runs:
         prefix="$RECOVERY_BUCKET/releases/$API_WORKER_NAME/$RELEASE_ID"
         pnpm exec wrangler r2 object get "$prefix/$RELEASE_PACKAGE_SHA256.zip" --remote --file .wrangler/release.zip
         pnpm exec wrangler r2 object get "$prefix/qualification.json" --remote --file .wrangler/qualification.json
-        if [[ "$RELEASE_OPERATION" == publish-bounded-001 || "$SESSION_SHARING_ENABLED" == true ]]; then
-          pnpm exec wrangler r2 object get "$prefix/target.json" --remote --file .wrangler/target.json
-        fi
+        pnpm exec wrangler r2 object get "$prefix/target.json" --remote --file .wrangler/target.json
         if [[ "$RELEASE_OPERATION" != publish-bounded-001 ]]; then
           pnpm exec wrangler r2 object get "$prefix/serving-history.json" --remote --file .wrangler/serving-history.json
         fi
@@ -60,6 +58,13 @@ runs:
         set -euo pipefail
         pnpm exec tsx scripts/release-package.ts
         pnpm exec tsx scripts/prepare-release.ts preflight
+        if [[ "$SERVICE" == web && "$RELEASE_OPERATION" == promote && "$SESSION_SHARING_ENABLED" == false ]]; then
+          api_only="$(node -p "require('./.wrangler/target.json').deployed.sharingMode === 'on'")"
+          if [[ "$api_only" == true ]]; then
+            echo "Suspension preserves the serving web version."
+            exit 0
+          fi
+        fi
         if [[ "$RELEASE_OPERATION" == publish-bounded-001 && "$SERVICE" == api ]] &&
           node -e "process.exit(require('./.wrangler/target.json').installation === 'qualified' ? 0 : 1)"; then
           echo "The qualified predecessor needs only the web job."

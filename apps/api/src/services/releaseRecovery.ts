@@ -133,9 +133,10 @@ export async function releaseRecovery(
     : phase === 'deploy-api'
       ? intent.intended
       : intent.starting;
+  const finished = pause.captureState === 'finished' && route === 'recovery/capture/copy';
   if (
     pending.action !== 'capture' ||
-    pause.captureState !== 'held' ||
+    (pause.captureState !== 'held' && !finished) ||
     apiVersion !== expected.apiVersion ||
     writeResume?.pauseId === pause.pauseId
   )
@@ -148,11 +149,15 @@ export async function releaseRecovery(
     .safeParse(body);
   if (verify ? !seal.success : !closure.safeParse(body).success) return denied(400);
   if (verify && !capture.runId) return denied(409);
+  // A lost finish acknowledgement is read-only. Require both halves of the
+  // sealed point and recheck the object and ledger below, never create a copy.
+  if (finished && !verifiedCapture(record.capture, scope.releaseId, scope.pauseId))
+    return denied(409);
   const runId = capture.runId ?? ulid();
   const backup = 'backups/' + runId + '.json';
   if (!capture.runId) save({ ...scope, runId });
   if (!(await env.RECOVERY.head(backup))) {
-    if (verify || receipt.strip().safeParse(record.capture).success) return denied(503);
+    if (finished || verify || receipt.strip().safeParse(record.capture).success) return denied(503);
     await createBackup(env, new Date(), runId);
   }
   const copy = await verifiedBackup(env, runId);
@@ -164,9 +169,14 @@ export async function releaseRecovery(
   const previous = receipt.strip().safeParse(record.capture);
   if (
     previous.success &&
-    (previous.data.checksum !== copy.checksum || previous.data.backup !== backup)
+    (previous.data.checksum !== copy.checksum ||
+      previous.data.backup !== backup ||
+      previous.data.generation !== copy.generation ||
+      previous.data.releaseId !== scope.releaseId ||
+      previous.data.pauseId !== scope.pauseId)
   )
     return denied(503);
+  if (finished) return { status: 200, body: { ...result, bookmark: capture.bookmark } };
   if (verify && seal.success) {
     if (
       !previous.success ||

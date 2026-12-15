@@ -96,10 +96,13 @@ export async function transitionSharing(
     return new Response(null, { status: 409 });
   }
   const pair = plan.intended;
-  const control = async (route: string, body: object) => {
+  const mode = () => ({
+    apiVersion: pair.apiVersion,
+    sharingMode: fixture.enabled ? ('on' as const) : ('off' as const),
+  });
+  const control = async (route: string, body?: object) => {
     const reply = await stub.control(target, route, true, body, {
-      apiVersion: route.startsWith('recovery/capture/') ? starting.apiVersion : pair.apiVersion,
-      sharingMode: pair.sharingMode,
+      ...(route.startsWith('recovery/capture/') ? startingPair : mode()),
       generation: signingGeneration,
     });
     if (reply.status !== 200) throw Error('Transition refused at ' + route);
@@ -126,13 +129,19 @@ export async function transitionSharing(
     closure,
   );
   await owner.perform('deploy-api', () => fixture.deploy(enabled));
-  if (!enabled) await owner.perform('deploy-web', async () => {});
-  await owner.perform(
-    'resume',
-    async () => {
-      await control('schedules/resume', closure);
-    },
-    closure,
+  await owner.resumeDeployment(
+    pauseId,
+    async (route, body) =>
+      Response.json(route === 'release/mode' ? mode() : await control(route, body)),
+    async () => ({
+      ...startingPair,
+      ...mode(),
+      target,
+      releaseId,
+      signingGeneration,
+      apiBlocked: blocked,
+      webBlocked: blocked,
+    }),
   );
   const proof = await probeSharing({
     mode: pair.sharingMode,

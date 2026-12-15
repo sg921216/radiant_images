@@ -4,6 +4,7 @@ export interface Env extends ApiBindings {
   RELEASE_VERSION?: WorkerVersionMetadata;
   RELEASE_START_CLOSED?: string;
   releaseOperationId?: string;
+  recordEffect?: import('./services/scheduledEffects').RecordEffect;
   TRIAL_TARGET?: string;
   TRIAL_PROBE_CLIENT?: string;
   TRIAL_LIVE_SENDING?: string;
