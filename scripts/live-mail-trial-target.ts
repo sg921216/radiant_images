@@ -19,9 +19,27 @@ export type TargetBindings = {
   TRIAL_OWNER_TOKEN?: string;
 };
 
+// Only repeat an individual inspection read that returned no data. Never
+// repeat an admission, email, acknowledgement, or a successful drift read.
+async function inspectionRead<T>(read: () => Promise<T>) {
+  try {
+    return await read();
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      (!('retryable' in error && error.retryable === true) &&
+        !/^(?:Network connection lost\.?|read ECONNRESET)$/.test(error.message))
+    )
+      throw error;
+    return await read();
+  }
+}
+
 export async function readTrialSharing(env: TargetBindings, key: TrialKey) {
   try {
-    return await env.API_CONTROL.inquirySharingMode(key, env.TRIAL_PROBE_CLIENT);
+    return await inspectionRead(() =>
+      env.API_CONTROL.inquirySharingMode(key, env.TRIAL_PROBE_CLIENT),
+    );
   } catch (error) {
     // The pinned API returns this message across RPC when its owner grant expires
     // or is revoked. A scope change or a different serving version is still drift.
@@ -74,13 +92,18 @@ export function privateTrialPort(env: TargetBindings, contact: Contact): TrialPo
   type Share = { sharingEnabled: boolean; verificationAddress: string; shareUrl: string | null };
   async function inspect(key: TrialKey): Promise<TargetState> {
     const [web, apiVersion, share, profiles, hold] = await Promise.all([
-      env.WEB.fetch(env.WEB_ORIGIN + '/contact', { method: 'HEAD', redirect: 'manual' }),
-      env.API_CONTROL.version(),
+      inspectionRead(() =>
+        env.WEB.fetch(env.WEB_ORIGIN + '/contact', { method: 'HEAD', redirect: 'manual' }),
+      ),
+      inspectionRead(() => env.API_CONTROL.version()),
       key.trial === 'T071' && !env.TRIAL_OWNER_TOKEN
         ? readTrialSharing(env, key)
         : ownerRead<Share>(env.TRIAL_PROBE_CLIENT, '/session-share'),
-      env.API_CONTROL.profiles().catch(() => ({ sender: '', destination: '' })),
-      gate.current(key.runId),
+      inspectionRead(() => env.API_CONTROL.profiles()).catch(() => ({
+        sender: '',
+        destination: '',
+      })),
+      inspectionRead(() => gate.current(key.runId)),
     ]);
     const webVersion = web.headers.get('X-Trial-Web-Version');
     if (

@@ -291,7 +291,7 @@ export async function reviewServer(profiles: Profiles, read: () => Promise<Revie
 }
 
 async function start() {
-  const dir = resolve('.wrangler/t071-approved');
+  const dir = resolve(process.env.TRIAL_REVIEW_DIR || '.wrangler/t071-approved');
   const approved = registration.parse(
     JSON.parse(readFileSync(join(dir, 'authorization.json'), 'utf8')),
   );

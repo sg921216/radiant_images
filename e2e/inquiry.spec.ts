@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { trialExample, matchesTrialForm } from '../scripts/private-browser/inquiry-cases';
 import { compareOriginal } from '../scripts/private-browser/receipt-review';
 test.use({ screenshot: 'off' });
-for (const suffix of ['02', '07', '08', '09', '10']) {
+for (const suffix of ['02', '04', '07', '08', '09', '10']) {
   test(
     'the private trial fills only its opened case and leaves verification and sending to the tester · ' +
       suffix,
@@ -79,15 +79,18 @@ for (const suffix of ['02', '07', '08', '09', '10']) {
         await route.continue({ url: 'http://127.0.0.1:' + address.port + '/trial/open' });
       });
       await page.goto('/trial');
+      await expect(page.locator('#progress')).toContainText(
+        'Case ' + suffix + ' is ready. ' + (Number(suffix) - 1) + ' of 10 submitted.',
+      );
       const [contact] = await Promise.all([
         context.waitForEvent('page'),
-        page.getByRole('button', { name: 'Open Contact for this case' }).click(),
+        page.getByRole('button', { name: 'Open Contact for case ' + suffix, exact: true }).click(),
       ]);
       await expect(contact.getByLabel('First name', { exact: true })).toBeEnabled();
       expect(openings).toEqual(['POST ' + stack.web + ' id=' + next]);
       await expect(contact.getByLabel('First name', { exact: true })).toHaveValue(next);
       await expect(page.locator('#case-fields li')).toHaveText(example.lines);
-      if (suffix === '02') {
+      if (suffix === '02' || suffix === '04') {
         await expect(contact.getByLabel('Last name', { exact: true })).toHaveValue('Example');
         await expect(contact.getByLabel('Email address', { exact: true })).toHaveValue(
           'trial@example.invalid',
@@ -105,7 +108,7 @@ for (const suffix of ['02', '07', '08', '09', '10']) {
       expect(await contact.evaluate(() => window.opener === null)).toBe(true);
       expect(submissions).toBe(0);
       expect(await sentCount(request)).toBe(0);
-      if (suffix === '02') return;
+      if (suffix === '02' || suffix === '04') return;
       const [session, method, count, children, phone] = (
         {
           '07': ['Family', 'call', 16, false, true],

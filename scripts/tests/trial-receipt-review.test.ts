@@ -139,6 +139,26 @@ test('reads the top receiving hop with seconds, folded headers, MIME subject and
   expect(JSON.stringify(match)).not.toContain('@');
   expect(await compareOriginal(original().replaceAll('\r\n', '\n'), profiles)).toEqual(expected);
 });
+test('recognizes a final Yahoo mailbox pod on an internal service host', async () => {
+  const internal = received.replace(
+    'atlas.test.yahoo.com',
+    'mail-service.test.svc.cluster.local\r\n pod-id delivery.test.yahoo.com',
+  );
+  const message = original().replace(received, internal);
+  expect(await compareOriginal(message, profiles)).toEqual(expected);
+  expect(await compareOriginal(message.replace('HTTPS;', 'HTTP;'), profiles)).toEqual(expected);
+  for (const hop of [
+    internal.replace('test.svc.cluster.local', 'other.invalid'),
+    internal.replace('yahoo.com', 'yahoo.com.invalid'),
+    internal.replace('pod-id', 'comment'),
+    internal.replace('HTTPS;', 'SMTP;'),
+    internal.replace('12:33:32', '12:33'),
+    internal.replace('delivery.test.yahoo.com', 'unknown.invalid by fake.yahoo.com'),
+  ]) {
+    // A valid earlier hop must never supply the inbox time.
+    expect(await compareOriginal(hop + original(), profiles)).toBeNull();
+  }
+});
 test.each([
   ['from', 'senderMatches'],
   ['to', 'mailboxMatches'],

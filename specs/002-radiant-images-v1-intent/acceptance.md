@@ -937,6 +937,57 @@ The isolated browser tests opened the real Contact form from the private tester 
 
 The final browser run passed all 45 checks across Chromium desktop and mobile, Firefox desktop and WebKit desktop and mobile. This included the tester-controlled form, the basic and full examples through the separate browser driver, the ten-message controlled cohort and the local receipt review. Type checking, lint and formatting passed. At 18:34 UTC both temporary trial hosts redirected signed-out requests to Access. The operator and tester changes for the four new scenarios were tested locally. The live candidate was unchanged.
 
+#### T071 · Fresh inquiry cohort, December 15
+
+**Passed and closed.** The assigned tester inspected and accepted all ten results. All ten distinct Contact requests returned HTTP 202 and matched a single mailbox original within five minutes. The shortest delivery took 5.691 seconds, the longest 7.961 seconds and the mean 6.847 seconds. No cases were rejected, uncertain or resent. Both December rosters are closed.
+
+The owner authorized a new ten-case tester-operated run on the same private target. Run `t071-20261215-fields` used the original candidate `ri-45d6553346fb`, the same pinned manifests, approved delivery profiles and assigned tester. Only the tester completed verification and chose Send. These IDs were declared before any new submission. No December 2 case, request or receipt counted toward this run.
+
+| First group, in order | Second group, in order | Second group expectation |
+| --- | --- | --- |
+| `t071-20261215-01` | `t071-20261215-06` | Family, email, 6 fields |
+| `t071-20261215-02` | `t071-20261215-07` | Family, call, 16 fields |
+| `t071-20261215-03` | `t071-20261215-08` | Maternity, text, 18 fields |
+| `t071-20261215-04` | `t071-20261215-09` | Newborn, email, 15 fields |
+| `t071-20261215-05` | `t071-20261215-10` | Newborn, call, 18 fields |
+
+The first group used the six-field Family email example. The [field checks](./quickstart.md#field-checks-for-the-remaining-four-scenarios) define the four extended cases. The trial required one matching browser acknowledgement per case, a matching mailbox receipt within five minutes and continuous control of the same configuration with sharing off. The read approval covered this run only.
+
+The private registration succeeded after checking the prior failed result, the ten unused IDs, unchanged candidate manifests and delivery profiles, an idle owner record and the disabled setup API. Operator version `a8c08184-11dc-485c-a16f-ea8c672dd6b8` and tester version `0b9e089c-ba17-4450-90ac-ca5cf17cf504` each served 100% of their private traffic. Only the run ID changed among their bindings. Both signed-out hosts still redirected to Access. At 18:48:23 UTC the registered roster had zero admissions, starts and receipts. Activation was waiting for the new owner grant.
+
+In an isolated test a temporary failure reading the sender profiles initially closed an active trial. The tester now retries the individual read once on an explicit transient network error. It never retries a form submission. On a successful retry the test observed one admission, the original hold, and zero sends. A returned profile mismatch still invalidated the run. Expiration or revocation of the owner read pauses the active tester until the owner renews. The six-submission renewal test confirmed the original requests survive that pause. All 80 focused tests passed. These tests demonstrate recovery for the covered conditions. The cause of the earlier live failure remains unconfirmed.
+
+The read grant was due to expire at 19:49:44.605 UTC or earlier on sign-out. The [candidate activation](https://github.com/sg921216/radiant_images/actions/runs/49619732316) succeeded. The operator checked the manual submission binding, approved delivery profiles, served candidate and sharing off before [opening the new roster](https://github.com/sg921216/radiant_images/actions/runs/49619868474). The initial active readback had an intact hold, zero admissions, zero starts and zero receipts.
+
+| Case | Request ID | Submitted UTC | Mailbox UTC | Elapsed | Result |
+| --- | --- | --- | --- | ---: | --- |
+| `t071-20261215-01` | `68d2cc3e-f692-492d-a125-d92883908ca4` | 2026-12-15 18:51:33.647 | 2026-12-15 18:51:40.000 | 6.353 s | Recorded · 6 fields |
+| `t071-20261215-02` | `0a3fc2aa-1b73-4612-ba0b-f59526a3eead` | 2026-12-15 18:53:46.039 | 2026-12-15 18:53:54.000 | 7.961 s | Recorded · 6 fields |
+| `t071-20261215-03` | `a015e5b5-f0db-4d66-bad0-3a7cf121c241` | 2026-12-15 19:00:01.849 | 2026-12-15 19:00:08.000 | 6.151 s | Recorded · 6 fields |
+| `t071-20261215-04` | `86c9be0f-3b3e-4366-b105-437b6045ec6f` | 2026-12-15 19:07:48.130 | 2026-12-15 19:07:55.000 | 6.870 s | Recorded · 6 fields |
+| `t071-20261215-05` | `e80d3588-ab5f-49de-ba1b-54b187884863` | 2026-12-15 19:08:26.532 | 2026-12-15 19:08:33.000 | 6.468 s | Recorded · 6 fields |
+| `t071-20261215-06` | `08ff5396-86ed-4c57-8608-9d5e69a76d8f` | 2026-12-15 19:27:09.188 | 2026-12-15 19:27:17.000 | 7.812 s | Recorded · 6 fields |
+| `t071-20261215-07` | `66536c6d-c552-4c49-a062-dfe0c5ea55ea` | 2026-12-15 19:28:07.309 | 2026-12-15 19:28:13.000 | 5.691 s | Recorded · 16 fields |
+| `t071-20261215-08` | `50db21de-7d2b-4be0-92d6-279b7ebcae5c` | 2026-12-15 19:29:53.613 | 2026-12-15 19:30:01.000 | 7.387 s | Recorded · 18 fields |
+| `t071-20261215-09` | `c727dea4-6c7e-4721-b1c4-1999975c3c62` | 2026-12-15 19:30:40.463 | 2026-12-15 19:30:48.000 | 7.537 s | Recorded · 15 fields |
+| `t071-20261215-10` | `9569dd8e-020d-4521-99dd-118536612c25` | 2026-12-15 19:31:23.761 | 2026-12-15 19:31:30.000 | 6.239 s | Recorded · 18 fields |
+
+Across 103 expected field values and 77 omitted fields, each message matched the independent case definition. From, To, Reply-To, subject, exact plain-text body and delivery window matched in all ten cases. The last four included the conditional phone, due date and children’s fields, leading postal zeros and a multiline special request. The checker found no duplicates, extra or unreadable originals in the final batch.
+
+After tester acceptance, ten protected receipt workflows succeeded. At 19:35:09 UTC, readback matched every request ID, delivery time and sender, mailbox and field flag to the approved batch. Receipt workflows in dispatch order were [1](https://github.com/sg921216/radiant_images/actions/runs/49628819028) · [2](https://github.com/sg921216/radiant_images/actions/runs/49628824903) · [3](https://github.com/sg921216/radiant_images/actions/runs/49628829773) · [4](https://github.com/sg921216/radiant_images/actions/runs/49628835719) · [5](https://github.com/sg921216/radiant_images/actions/runs/49628842702) · [6](https://github.com/sg921216/radiant_images/actions/runs/49628850306) · [7](https://github.com/sg921216/radiant_images/actions/runs/49628857081) · [8](https://github.com/sg921216/radiant_images/actions/runs/49628863950) · [9](https://github.com/sg921216/radiant_images/actions/runs/49628870984) · [10](https://github.com/sg921216/radiant_images/actions/runs/49628877075).
+
+The [protected finish](https://github.com/sg921216/radiant_images/actions/runs/49629106292) sealed a passing result at 19:35:58.408 UTC for the run that opened at 18:51:06.060 UTC. The private record at `live-mail-trials/live-mail-trial/runs/t071-20261215-fields/result` contains the verified sender and destination profile IDs, all candidate manifests, starts and observations. The release evidence validator accepted all ten. Start and end modes were off, and the claim and settings hold were released. After the [private API restoration](https://github.com/sg921216/radiant_images/actions/runs/49629295415), the same result passed another read at 19:36:58 UTC. The sending-disabled API version `7ea725ba-80e9-40e4-82f8-f0170ca54969` served 100% of private API traffic. This evidence applies to the verified candidate and profiles only.
+
+**Checks during the run**
+
+At 19:13:56 UTC, the operator verified the [registered web, static asset and API manifests](#t071--predeclared-inquiry-cases-december-2) against the live trial plan. All three hashes and both serving versions matched. The approved sender and destination profile IDs matched under the original hold and sharing remained off. The first five cases each had a distinct browser observation, the same request ID in the API and HTTP 202. All five matched the configured addresses, Reply-To, subject, six expected fields, omitted optional fields and delivery window. The trial held zero official receipts pending the tester’s combined review. The tester reported the scheduled pause for case 06, which opened at 19:18:27.532 UTC.
+
+Case 03 initially had no readable arrival in the checker. A synthetic regression reproduced Yahoo’s internal delivery format. The checker now recognizes the mailbox identifier on that final delivery hop and rejects unrelated hosts and earlier relay timestamps. Rechecking the same saved original matched in 6.151 seconds without a second send. All 81 focused tests and five browser review checks passed.
+
+During the trial, the tester page showed the completed count and identified the next case in the first-name field. A local browser test reproduced the ambiguity after three submissions. The revised local page labels both the status and the button with the ready case number. All 30 autofill checks and 30 controlled browser checks of delivery, field limits and error handling passed across five browser configurations. No live deployment was changed for this UI test.
+
+The workspace suite passed 1,056 tests. The opt-in diagnostic also passed when run separately. Formatting, lint, type checks and the repository privacy scan passed. The browser report scans found no blocked artifacts.
+
 ### T072 · Approved Gmail-use wording, December 2
 
 Rebekah approved this replacement sentence under “Google sign-in and Gmail access” on December 2, 2026.

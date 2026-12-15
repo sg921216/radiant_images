@@ -22,9 +22,20 @@ async function digest(value: string) {
 // Use the final receiving system's timestamp. The sender's Date and earlier
 // relay timestamps cannot establish arrival at the assigned mailbox.
 function mailboxTime(hop: string) {
-  const match = hop.match(
-    /\bby\s+(?:[a-z0-9-]+\.)+yahoo\.com\s+[^;]*;\s*(?:[A-Za-z]{3},\s*)?(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})\s+(\d\d):(\d\d):(\d\d)\s+([+-])(\d\d)(\d\d)(?:\s+\([A-Z]+\))?\s*$/i,
-  );
+  const separator = hop.indexOf(';');
+  if (separator < 0) return null;
+  const delivery = hop.slice(0, separator).trim();
+  // Yahoo can name its mailbox either directly or in the pod-id of its
+  // internal delivery service. A cluster hostname alone is insufficient.
+  const direct = /^(?:from\s+\S+\s+)?by\s+(?:[a-z0-9-]+\.)+yahoo\.com\s+.+$/i;
+  const internal =
+    /^(?:from\s+\S+\s+)?by\s+[a-z0-9-]+\.[a-z0-9-]+\.svc\.cluster\.local\s+pod-id\s+(?:[a-z0-9-]+\.)+yahoo\.com\s+with\s+https?$/i;
+  if (!direct.test(delivery) && !internal.test(delivery)) return null;
+  const match = hop
+    .slice(separator + 1)
+    .match(
+      /^\s*(?:[A-Za-z]{3},\s*)?(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})\s+(\d\d):(\d\d):(\d\d)\s+([+-])(\d\d)(\d\d)(?:\s+\([A-Z]+\))?\s*$/i,
+    );
   if (!match) return null;
   const [, day, month, year, hour, minute, second, sign, zoneHours, zoneMinutes] = match;
   const index = 'jan feb mar apr may jun jul aug sep oct nov dec'

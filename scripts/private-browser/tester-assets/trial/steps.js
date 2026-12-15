@@ -160,10 +160,15 @@ async function refresh() {
     progress.textContent = 'Preparing the Contact form.';
     return;
   }
-  progress.textContent =
-    state.completed +
-    ' of ten submissions recorded. Open one Contact form. Check the filled values below, complete verification, and choose Send inquiry once.';
   if (state.example?.fields?.firstName !== state.next) throw Error('Missing trial values');
+  const number = state.next.slice(-2);
+  progress.textContent =
+    'Case ' +
+    number +
+    ' is ready. ' +
+    state.completed +
+    ' of 10 submitted. Open one Contact form, check the values below, complete verification and choose Send inquiry once.';
+  openCase.querySelector('button').textContent = 'Open Contact for case ' + number;
   readyCase = { next: state.next, runId: state.runId, example: state.example };
   const list = document.getElementById('case-fields');
   list.replaceChildren(

@@ -181,6 +181,41 @@ test('the signed-in tester can load the Contact bootstrap with browser credentia
   expect(f.sends()).toBe(0);
 });
 
+test('a transient read during Contact preparation retries once without a second admission or send', async () => {
+  const f = await targetFixture('T071');
+  const runner = f.runner();
+  await runner.start(f.plan);
+  const before = await f.store.read(trialPrefix + 'owner');
+  const profiles = vi
+    .spyOn(f.apiControl, 'profiles')
+    .mockRejectedValueOnce(Object.assign(new Error('Disconnected'), { retryable: true }));
+  await runner.prepareContact(f.plan, f.plan.cases[0]!.id);
+  expect(profiles).toHaveBeenCalledTimes(2);
+  const after = JSON.parse((await f.store.read(trialPrefix + 'owner'))!.value);
+  expect(after).toMatchObject({
+    phase: 'active',
+    failed: false,
+    hold: JSON.parse(before!.value).hold,
+  });
+  expect(Object.keys(after.cases)).toEqual([f.plan.cases[0]!.id]);
+  expect(f.sends()).toBe(0);
+});
+
+test('a real profile mismatch never becomes a connection retry', async () => {
+  const f = await targetFixture('T071');
+  const runner = f.runner();
+  await runner.start(f.plan);
+  const inspect = vi
+    .spyOn(f.apiControl, 'profiles')
+    .mockResolvedValueOnce({ sender: '0'.repeat(64), destination: '1'.repeat(64) });
+  await expect(runner.prepareContact(f.plan, f.plan.cases[0]!.id)).rejects.toThrow(
+    'Delivery configuration changed',
+  );
+  expect(inspect).toHaveBeenCalled();
+  expect(await runner.recover(f.plan)).toBe('failed');
+  expect(f.sends()).toBe(0);
+});
+
 test('the tester can prepare only the next registered Contact case and cannot submit an unprepared case', async () => {
   const f = await targetFixture('T071');
   const runner = f.runner();
