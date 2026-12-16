@@ -37,6 +37,7 @@ export class ReleaseOperations extends WorkerEntrypoint<Env> {
           'v1/release/capture',
           'v1/release/captured',
           'v1/release/predecessor',
+          'v1/release/rotation',
         ].includes(route)
       ) {
         if (!deployed) return respond(503);

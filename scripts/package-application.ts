@@ -113,6 +113,8 @@ export async function packageApplication(
     await writeFile(output, bytes, { flag: 'wx', mode: 0o600 });
     return {
       package: digest,
+      // The single API bundle includes issuance, recipient selection and Gmail transport.
+      ...(!bounded && { delivery: manifests.api.sha256 }),
       api: manifests.api.sha256,
       web: manifests.web.sha256,
       assets: manifests.assets.sha256,

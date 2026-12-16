@@ -20,16 +20,21 @@ const scriptVersions = z.object({
     }),
   ),
 });
-const journal = z.tuple([
-  z.object({
-    success: z.literal(true),
-    results: z.tuple([
-      z.object({ name: z.literal('0001_initial.sql') }),
-      z.object({ name: z.literal('0002_lifecycle.sql') }),
-      z.object({ name: z.literal('0003_restore_state.sql') }),
-    ]),
-  }),
-]);
+const migrations = [
+  z.object({ name: z.literal('0001_initial.sql') }),
+  z.object({ name: z.literal('0002_lifecycle.sql') }),
+  z.object({ name: z.literal('0003_restore_state.sql') }),
+] as const;
+const journal = (schema: '0003' | '0004') =>
+  z.tuple([
+    z.object({
+      success: z.literal(true),
+      results:
+        schema === '0003'
+          ? z.tuple(migrations)
+          : z.tuple([...migrations, z.object({ name: z.literal('0004_radiant_v1.sql') })]),
+    }),
+  ]);
 
 export function installationProvider(
   values: Record<string, string | undefined>,
@@ -83,6 +88,21 @@ export function installationProvider(
     });
   }
   return {
+    async descriptions() {
+      const [row] = z
+        .tuple([
+          z.object({
+            success: z.literal(true),
+            results: z.tuple([z.object({ description_overrides: z.string() })]),
+          }),
+        ])
+        .parse(
+          await request('d1/database/' + database + '/query', 'POST', {
+            sql: 'SELECT description_overrides FROM site_content WHERE id=1',
+          }),
+        );
+      return row.results[0];
+    },
     async approved() {
       const [images] = z
         .tuple([
@@ -98,7 +118,7 @@ export function installationProvider(
         );
       return images.results.map((image) => image.id);
     },
-    async inspect() {
+    async inspect(expected: '0003' | '0004' = '0003') {
       const [apiVersion, webVersion, config, schema] = await Promise.all([
         current(scripts.api),
         current(scripts.web),
@@ -107,11 +127,11 @@ export function installationProvider(
           sql: 'SELECT name FROM d1_migrations ORDER BY id',
         }),
       ]);
-      journal.parse(schema);
+      journal(expected).parse(schema);
       const { schedules } = z
         .object({ schedules: z.array(z.object({ cron: z.string() })) })
         .parse(config);
-      return { apiVersion, webVersion, schema: '0003', crons: schedules.map((row) => row.cron) };
+      return { apiVersion, webVersion, schema: expected, crons: schedules.map((row) => row.cron) };
     },
     async schedules(crons: string[]) {
       await request(

@@ -20,6 +20,9 @@ on:
       publish:
         required: true
         type: boolean
+      rotation:
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
@@ -58,5 +61,8 @@ jobs:
           routing-token: ${{ secrets.RELEASE_ROUTING_READ_TOKEN }}
           publish: ${{ inputs.publish }}
           publish-token: ${{ inputs.publish && secrets.RELEASE_PUBLISH_TOKEN || '' }}
-          operator: ${{ inputs.publish && secrets.RELEASE_OPERATOR || '' }}
-          status-digest: ${{ inputs.publish && secrets.RELEASE_STATUS_DIGEST || '' }}
+          rotation: ${{ inputs.rotation }}
+          rotation-token: ${{ inputs.rotation != 'none' && secrets.RELEASE_ROTATION_TOKEN || '' }}
+          signing-key: ${{ inputs.rotation != 'none' && secrets.RELEASE_SIGNING_KEY || '' }}
+          operator: ${{ (inputs.publish || inputs.rotation != 'none') && secrets.RELEASE_OPERATOR || '' }}
+          status-digest: ${{ (inputs.publish || inputs.rotation != 'none') && secrets.RELEASE_STATUS_DIGEST || '' }}

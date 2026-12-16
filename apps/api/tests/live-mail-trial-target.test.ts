@@ -78,7 +78,7 @@ async function targetFixture(trial: TrialPlan['trial']) {
     web: '1'.repeat(64),
     assets: '2'.repeat(64),
     api: '3'.repeat(64),
-    delivery: '4'.repeat(64),
+    delivery: '3'.repeat(64),
     webVersion: 'web-trial',
     apiVersion: 'api-trial',
   };

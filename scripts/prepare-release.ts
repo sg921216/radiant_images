@@ -1,4 +1,5 @@
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createHmac } from 'node:crypto';
 import { resolve } from 'node:path';
 import { workerFirstPaths } from '../apps/web/app/lib/marketingPaths';
 import { boundedReleaseGate, releaseGate, checkProductionStart } from './release-gate';
@@ -73,11 +74,38 @@ export function prepareRelease(
     const sharing = releaseGate(predecessor, values, candidate);
     if ((sharing || values.RELEASE_OPERATION === 'promote') && kind !== 'verify-delivery') {
       const { manifests } = qualifyCandidate(values);
-      const { apiOnly } = checkProductionStart(values, evidence('RELEASE_TARGET_SNAPSHOT'), {
-        api: manifests.api.sha256,
-        web: manifests.web.sha256,
-        assets: manifests.assets.sha256,
-      });
+      const { apiOnly, deployed } = checkProductionStart(
+        values,
+        evidence('RELEASE_TARGET_SNAPSHOT'),
+        {
+          api: manifests.api.sha256,
+          web: manifests.web.sha256,
+          assets: manifests.assets.sha256,
+        },
+      );
+      if (values.RELEASE_ROTATION && values.RELEASE_ROTATION !== 'none') {
+        const { rotation } = evidence('RELEASE_QUALIFICATION');
+        const key = values.RELEASE_SIGNING_KEY;
+        const previous = values.RELEASE_RECOVERY_ARCHIVE;
+        if (
+          !['deploy', 'recover'].includes(values.RELEASE_ROTATION) ||
+          deployed.schema !== '0004' ||
+          values.RELEASE_OPERATION !== 'promote' ||
+          apiOnly ||
+          !previous ||
+          !key ||
+          key.length < 32 ||
+          !rotation ||
+          rotation.generation === deployed.signingGeneration ||
+          createHmac('sha256', key).update('session-sharing:generation').digest('hex') !==
+            rotation.generation
+        )
+          throw Error('Missing or incompatible signing rotation');
+        const archived = releaseManifests(previous);
+        for (const name of ['api', 'web', 'assets'] as const)
+          if (archived[name].sha256 !== deployed[name])
+            throw Error('Rotation archive differs from verified deployment');
+      }
       if (apiOnly && kind === 'web')
         throw Error('A sharing mode change updates only the API configuration');
     }

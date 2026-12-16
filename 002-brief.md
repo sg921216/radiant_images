@@ -9,24 +9,27 @@ verified an owner edit and restoration in a separate visitor window. Live trial 
 
 ## Follow-up for Rebekah
 
-- **Google review is pending.** Check the existing review thread for confirmation of the
-  December 3 policy update. If it has not been sent, the following draft is ready to use.
-  Keep the reply date, outcome, any requested changes and applicable limits. No message was sent in this update.
+- **Google review is pending.** The owner will update the record when Google replies.
+  The homepage changes left the December 3 policy wording unchanged. Confirmation
+  that the reviewer received that update is still pending. Keep the reply date,
+  outcome and any requested changes. The draft below remains unsent here.
 
   > We updated https://radiantimagesct.com/privacy on December 3 to clarify that the owner’s existing Gmail access also sends verification codes requested by clients for their own shared session links. Please include this clarification in the pending review.
 
-- **Visitor results.** Rebekah’s walkthrough and ten synthetic examples are confirmed.
-  The separate first-time visitor check uses at least five mobile and five desktop starters.
-  If it has already happened, record the date, tested build, starts and unaided first-submit
-  successes for each group in [the evidence log](specs/002-radiant-images-v1-intent/acceptance.md#december-15-hosted-refresh).
-  Otherwise run it on the same private build as the walkthrough. Count anyone who stops.
+- **Visitor results.** The owner clarified that testing to date was synthetic.
+  Rebekah’s unassisted walkthrough and the first-time visitor check still need to run
+  on the same private build. Include at least five mobile and five desktop starters.
+  Record the date, tested build, starts and unaided first-submit successes for each
+  group in [the evidence log](specs/002-radiant-images-v1-intent/acceptance.md#december-15-hosted-refresh).
+  Count anyone who stops.
   The combined target is at least 90%. Keep names and client details out of the log.
 - **Photo permissions and delivery.** Rebekah approved the current copy and sample photos
   for now. Confirm permission for each identifiable subject, including guardian permission
-  where applicable. On the studio’s Pixieset plan, record a pass or failure for passwords,
+  where applicable. For client photo delivery through Pixieset, check the studio’s plan for passwords,
   download controls, favorites, expiry and exclusion from search indexing.
-- **Hands-on checks.** Arrange the remaining phone, screen-reader and pricing print/PDF
-  reviews. Record the device, browser, assistive technology and observed result.
+- **Hands-on checks.** The synthetic pricing print previews and PDFs passed visual
+  inspection. Phone, screen-reader and physical print checks remain. Record the
+  device, browser, assistive technology and observed result.
 
 **T071 passed.** The tester inspected and accepted all ten [December 15 deliveries](specs/002-radiant-images-v1-intent/acceptance.md#t071--fresh-inquiry-cohort-december-15).
 The protected workflow recorded ten matching receipts and [closed the trial](https://github.com/sg921216/radiant_images/actions/runs/49629106292).
@@ -60,10 +63,13 @@ for a demonstration with synthetic mail.
 - **Automated Checkpoint B** added Portfolio and service discovery plus Rebekah’s Admin editors.
   All 85 local browser checks passed. Visitors saw saved changes within the 60-second target.
   The team deployed the private rehearsal build for the human walkthrough.
+- **Signing-key rotation** passed the [local retirement and recovery checks](specs/002-radiant-images-v1-intent/acceptance.md#protected-rotation-and-rollback).
+  The protected step ends with traffic blocked. The hosted rehearsal and public
+  opening checks remain outstanding.
 
 ## Remaining release work for the deployment team
 
-- **T075 → T074.** Link the walkthrough to its tested build. The refreshed private pair
+- **T075 → T074.** Record the owner walkthrough and its tested build. The refreshed private pair
   needs matching participant evidence. Once complete, verify the production bundles privately
   with sharing off. The refreshed rehearsal uses a synthetic mailbox.
 - **T065, T076.** T063 is complete. Finish release controls and rehearse cutover and both rollback paths.

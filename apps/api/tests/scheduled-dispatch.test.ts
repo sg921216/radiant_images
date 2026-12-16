@@ -8,6 +8,7 @@ import { createApp } from './helpers/app';
 import { withWriteAdmission } from '../src/services/writeAdmission';
 import { probeSharing } from '../../../scripts/release-probe';
 import { installedPair, installPredecessor } from '../../../scripts/release-installation';
+import { rotateDeployment } from '../../../scripts/release-rotation-runner';
 import { publishPredecessor } from '../../../scripts/release-publication';
 import {
   ReleaseOwner,
@@ -1768,6 +1769,338 @@ test.each(['off', 'on'] as const)(
     expect((await measure()).lastSeen).not.toBe(before);
     expect(await f.owner.links(clientId)).toBe(0);
     expect(f.mail).toHaveLength(0);
+  },
+);
+
+test.each(['lost reply', 'wrong origin', 'invalid response', 'lost revocation', 'stale edit'])(
+  'the private sharing probe leaves no synthetic link after %s',
+  async (failure) => {
+    const f = await clientSessionFixture();
+    const clientId = await f.owner.client();
+    let writes = 0;
+    const run = () =>
+      probeSharing({
+        clientId,
+        mode: 'on',
+        webOrigin: f.owner.bindings.WEB_ORIGIN,
+        measure: async () => ({
+          lastSeen: new Date(1000 * writes).toISOString(),
+          issued: 0,
+          sent: f.mail.length,
+        }),
+        send: async (path, method, body) => {
+          if (method === 'PUT' && ++writes === 1 && failure === 'stale edit') {
+            await f.owner.share(clientId, await f.owner.read(clientId));
+          }
+          const response = await f.owner.request(
+            path,
+            method,
+            body,
+            path.startsWith('/admin/')
+              ? f.owner.headers
+              : { 'Content-Type': 'application/json', 'CF-Connecting-IP': '192.0.2.11' },
+          );
+          if (method !== 'PUT') return response;
+          if (writes === 2 && failure === 'lost revocation') throw Error('lost revoke');
+          if (writes !== 1) return response;
+          if (failure === 'lost reply') throw Error('lost share');
+          if (failure === 'invalid response') return Response.json({});
+          if (failure === 'wrong origin') {
+            const value = await response.json<{ shareUrl: string }>();
+            value.shareUrl = 'https://different.example.invalid' + new URL(value.shareUrl).pathname;
+            return Response.json(value);
+          }
+          return response;
+        },
+      });
+    await expect(run()).rejects.toThrow();
+    const conflict = failure === 'stale edit';
+    expect(await f.owner.links(clientId)).toBe(conflict ? 1 : 0);
+    expect(writes).toBe(conflict ? 1 : 2);
+    expect(f.mail).toHaveLength(0);
+  },
+);
+
+test.each(['controls', 'runner'])(
+  'protected rotation binds the archived API to the new generation and verifies recovery under closure through %s',
+  async (path) => {
+    const f = await clientSessionFixture();
+    const share = await f.open();
+    const outgoing = await sessionGeneration(env);
+    const auth = crypto.randomUUID();
+    const approved = await sessionGeneration({ ...env, AUTH_KEY: auth });
+    const starting = { apiVersion: crypto.randomUUID(), webVersion: crypto.randomUUID() };
+    const prior = {
+      ...starting,
+      api: '1'.repeat(64),
+      web: '2'.repeat(64),
+      assets: '3'.repeat(64),
+      sharingMode: 'on' as const,
+    };
+    const target = 'studio',
+      releaseId = 'rotate-private',
+      key = 'release/studio/owner';
+    const plan: ReleaseIntent = {
+      target,
+      releaseId,
+      operation: 'promote',
+      schema: '0004',
+      signingGeneration: approved,
+      starting,
+      intended: {
+        ...prior,
+        api: '4'.repeat(64),
+        apiVersion: 'pending-api',
+        webVersion: 'pending-web',
+      },
+    };
+    const at = new Date().toISOString();
+    let ops = await controlFixture({
+      version: starting.apiVersion,
+      enabled: 'true',
+      delivery: prior.api,
+    });
+    const old = {
+      intent: { ...plan, releaseId: 'old', signingGeneration: outgoing, intended: prior },
+      phase: 'finished',
+      pending: null,
+      openedAt: at,
+      finished: { at, result: { ...starting, api: true, web: true } },
+      signing: { approved: outgoing, retired: [] },
+    };
+    await trialStore(env.RECOVERY).write(
+      key,
+      null,
+      JSON.stringify({ coordinator: true, target, releaseId: 'old' }),
+    );
+    await ops.stub().writeRelease(key, null, JSON.stringify(old));
+    const base = { releaseId, plan, prior, scope: 'c'.repeat(64) };
+    if (path === 'runner') {
+      const active = { ...starting };
+      let blocked = false;
+      let descriptionsValid = false;
+      const effects: string[] = [];
+      const versions = new Map<string, string>();
+      const losses = new Set([
+        'upload-api',
+        'block',
+        'release/retire',
+        'deploy-api',
+        'deploy-web',
+        'recover-web',
+        'recover-api',
+      ]);
+      const interrupt = (step: string) => {
+        effects.push(step);
+        if (losses.delete(step)) throw Error('interrupted ' + step);
+      };
+      const run = (mode: 'deploy' | 'recover' = 'deploy') =>
+        rotateDeployment(base, mode, {
+          inspect: async () => ({ ...active, schema: '0004', crons: ['0 3 * * *', '*/5 * * * *'] }),
+          descriptions: async (serving, pauseId) => {
+            expect(blocked).toBe(true);
+            expect((await ops.status()).pauseId).toBe(pauseId);
+            if (!descriptionsValid) throw Error('description conflict');
+            expect(serving.api).toBe(
+              effects.includes('deploy-web') ? prior.api : plan.intended.api,
+            );
+          },
+          control: async (route, body) => {
+            const result = await ops.call(route, body);
+            if (route === 'release/retire') interrupt(route);
+            return result;
+          },
+          block: async () => {
+            blocked = true;
+            interrupt('block');
+          },
+          verifyBlock: async () => {
+            expect(blocked).toBe(true);
+          },
+          upload: async (service, tag) => {
+            expect(versions.has(tag)).toBe(false);
+            const version = crypto.randomUUID();
+            versions.set(tag, version);
+            interrupt('upload-' + service);
+            return version;
+          },
+          lookup: async (_, tag) => versions.get(tag)!,
+          capture: (intent, pause) =>
+            captureInstallation(
+              intent,
+              pause,
+              ops.call,
+              {
+                CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32),
+                D1_DATABASE_ID: crypto.randomUUID(),
+                CLOUDFLARE_API_TOKEN: crypto.randomUUID(),
+              },
+              async () => Response.json({ success: true, result: { bookmark: 'native' } }),
+            ),
+          deploy: async (version) => {
+            active.apiVersion = version;
+            ops = await controlFixture({
+              version,
+              enabled: 'true',
+              auth,
+              delivery: effects.includes('deploy-api') ? prior.api : plan.intended.api,
+            });
+            interrupt(effects.includes('deploy-api') ? 'recover-api' : 'deploy-api');
+          },
+          deployWeb: async (version) => {
+            active.webVersion = version;
+            interrupt(version === starting.webVersion ? 'recover-web' : 'deploy-web');
+          },
+        });
+      await expect(run('recover')).rejects.toThrow();
+      expect(effects).toEqual([]);
+      for (const step of [...losses].slice(0, -2)) {
+        if (step === 'release/retire') {
+          await expect(run()).rejects.toThrow('description conflict');
+          expect((await f.owner.read(share.id)).linkState).toBe('shared');
+          descriptionsValid = true;
+        }
+        await expect(run()).rejects.toThrow('interrupted ' + step);
+        await evictDurableObject(ops.stub());
+      }
+      expect(await run()).toMatchObject({ ...active, phase: 'deploy-web' });
+      await expect(run('recover')).rejects.toThrow('interrupted recover-web');
+      await evictDurableObject(ops.stub());
+      await expect(run('recover')).rejects.toThrow('interrupted recover-api');
+      await evictDurableObject(ops.stub());
+      expect(await run('recover')).toMatchObject({ ...active, phase: 'rollback' });
+      expect(active.webVersion).toBe(starting.webVersion);
+      expect(active.apiVersion).not.toBe(starting.apiVersion);
+      expect(effects).toEqual([
+        'upload-api',
+        'upload-web',
+        'upload-recovery',
+        'block',
+        'release/retire',
+        'deploy-api',
+        'deploy-web',
+        'recover-web',
+        'recover-api',
+      ]);
+      expect(await ops.status()).toMatchObject({ state: 'paused', writes: { state: 'closed' } });
+      expect((await f.owner.read(share.id)).linkState).toBe('replacement_required');
+      return;
+    }
+    const call = (action: string, fields: object = {}, token?: string) =>
+      ops.call('release/rotation', { ...base, action, ...fields }, token);
+    expect((await call('claim', {}, ops.reader)).status).toBe(403);
+    expect((await call('claim', { prior: { ...prior, api: plan.intended.api } })).status).toBe(409);
+    const verified = await ops.stub().readRelease(key);
+    const stale = await controlFixture({
+      version: starting.apiVersion,
+      enabled: 'true',
+      delivery: plan.intended.api,
+    });
+    const rejected = await stale.call('release/rotation', { ...base, action: 'claim' });
+    expect(rejected.status).toBe(409);
+    expect(await ops.stub().readRelease(key)).toEqual(verified);
+    expect((await call('claim')).status).toBe(200);
+    expect((await call('claim', { scope: 'b'.repeat(64) })).status).toBe(409);
+    expect((await call('claim', { plan: { ...plan, signingGeneration: outgoing } })).status).toBe(
+      409,
+    );
+    const invoke = async (action: string, extra: object = {}) => {
+      const res = await call(action, extra);
+      expect(res.status).toBe(200);
+      return res.json<{
+        tag: string;
+        upload: boolean;
+        pending: { token: string };
+        phase: string;
+      }>();
+    };
+    expect((await call('begin', { effect: 'block' })).status).toBe(409);
+    const ids = {
+      api: crypto.randomUUID(),
+      web: crypto.randomUUID(),
+      recovery: crypto.randomUUID(),
+    };
+    for (const service of ['api', 'web', 'recovery'] as const) {
+      const { tag, upload } = await invoke('reserve', { service });
+      expect(upload).toBe(true);
+      await evictDurableObject(ops.stub());
+      expect(await invoke('reserve', { service })).toMatchObject({ tag, upload: false });
+      const bind = { service, tag, version: ids[service] };
+      expect((await call('bind', { ...bind, version: starting.apiVersion })).status).toBe(409);
+      await invoke('bind', bind);
+    }
+    const begin = async (effect: string) => (await invoke('begin', { effect })).pending.token;
+    const complete = (effect: string, token: string) => invoke('complete', { effect, token });
+    await complete('block', await begin('block'));
+    await ops.call('schedules/pause', { releaseId });
+    const { pauseId } = await ops.status();
+    const bound = {
+      ...plan,
+      intended: { ...plan.intended, apiVersion: ids.api, webVersion: ids.web },
+    } as ReleaseIntent;
+    await captureInstallation(
+      bound,
+      pauseId,
+      ops.call,
+      {
+        CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32),
+        D1_DATABASE_ID: crypto.randomUUID(),
+        CLOUDFLARE_API_TOKEN: crypto.randomUUID(),
+      },
+      async () => Response.json({ success: true, result: { bookmark: 'native' } }),
+    );
+    expect((await call('begin', { effect: 'deploy-api' })).status).toBe(409);
+    for (let i = 0; i < 2; i++) {
+      const res = await ops.call('release/retire', { releaseId, pauseId });
+      expect(res.status).toBe(200);
+      await evictDurableObject(ops.stub());
+    }
+    expect((await f.owner.read(share.id)).linkState).toBe('replacement_required');
+    const deploying = await begin('deploy-api');
+    expect((await call('complete', { effect: 'deploy-api', token: deploying })).status).toBe(409);
+    ops = await controlFixture({
+      version: ids.api,
+      enabled: 'true',
+      auth,
+      delivery: plan.intended.api,
+    });
+    await complete('deploy-api', deploying);
+    await complete('deploy-web', await begin('deploy-web'));
+    await complete('recover-web', await begin('recover-web'));
+    const token = await begin('rollback');
+    const receipt = { effect: 'rollback', token };
+    for (const [version, signing] of [
+      [starting.apiVersion, auth],
+      [ids.recovery, env.AUTH_KEY],
+    ] as const) {
+      ops = await controlFixture({ version, enabled: 'true', auth: signing, delivery: prior.api });
+      expect((await call('complete', receipt)).status).toBe(409);
+    }
+    ops = await controlFixture({
+      version: ids.recovery,
+      enabled: 'true',
+      auth,
+      delivery: plan.intended.api,
+    });
+    expect((await call('complete', receipt)).status).toBe(409);
+    ops = await controlFixture({
+      version: ids.recovery,
+      enabled: 'true',
+      auth,
+      delivery: prior.api,
+    });
+    expect((await invoke('complete', receipt)).phase).toBe('rollback');
+    const final = JSON.parse((await ops.stub().readRelease(key))!.value);
+    expect(final.recovery).toMatchObject({
+      pair: { ...prior, apiVersion: ids.recovery },
+      signingGeneration: approved,
+      strategy: 'code',
+      sourcePauseId: pauseId,
+    });
+    expect(final.signing).toEqual({ approved, retired: [outgoing] });
+    expect(JSON.stringify(final)).not.toContain(auth);
+    expect((await ops.call('schedules/resume', { releaseId, pauseId })).status).toBe(409);
+    expect(await ops.status()).toMatchObject({ state: 'paused', writes: { state: 'closed' } });
   },
 );
 

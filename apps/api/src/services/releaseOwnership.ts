@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import { trialStore } from '../../../../scripts/live-mail-trial-store';
 import { drained } from '../../../../scripts/release-capture';
-import { ReleaseConflict, ReleaseOwner, releaseIntent } from '../../../../scripts/release-owner';
+import {
+  ReleaseConflict,
+  ReleaseOwner,
+  releaseIntent,
+  rotationCommand,
+} from '../../../../scripts/release-owner';
+import { sessionGeneration } from './sessionShare';
 import { verifiedCapture } from './releaseRecovery';
 import { verifiedBackup } from './backup';
 import { readDeletionLedger } from './clientDeletion';
@@ -70,7 +76,8 @@ export async function ownershipRequest(
   const deny = (status: number) => ({ status, body: { error: 'release_control_refused' } });
   const transfer = action === 'handoff';
   const submission = action === 'predecessor' ? publication.safeParse(body) : undefined;
-  const input = submission ?? (transfer ? request : capture).safeParse(body);
+  const rotation = action === 'rotation' ? rotationCommand.safeParse(body) : undefined;
+  const input = rotation ?? submission ?? (transfer ? request : capture).safeParse(body);
   if (!input.success) return deny(400);
   const { releaseId, plan } = input.data;
   if (target !== plan.target || releaseId !== plan.releaseId) return deny(409);
@@ -81,7 +88,9 @@ export async function ownershipRequest(
       read: (key) => coordinator.readRelease(key),
       async write(key, previous, value) {
         // A late pause can land after both probes and before the final CAS.
-        const finish = submission?.success && submission.data.action === 'finish';
+        const finish =
+          (submission?.success && submission.data.action === 'finish') ||
+          (rotation?.success && rotation.data.action === 'claim');
         const saved = await coordinator.writeRelease(key, previous, value, finish);
         if (!saved && finish)
           throw new ReleaseConflict('Release or admission changed before completion');
@@ -91,6 +100,31 @@ export async function ownershipRequest(
     plan,
   );
   try {
+    if (rotation?.success) {
+      const command = rotation.data;
+      if (env.RELEASE_START_CLOSED) return deny(409);
+      if (
+        (command.action === 'begin' || command.action === 'complete') &&
+        command.effect !== 'block'
+      ) {
+        const pause = drained.safeParse(await coordinator.releasePause(releaseId));
+        const row = await coordinator.readRelease('release/' + target + '/owner');
+        const point = row && JSON.parse(row.value).capture;
+        if (
+          !pause.success ||
+          pause.data.captureState !== 'finished' ||
+          !verifiedCapture(point, releaseId, pause.data.pauseId) ||
+          !(await confirmBackup(env, point))
+        )
+          return deny(409);
+      }
+      const result = await owner.rotate(command, {
+        ...runtime,
+        generation: await sessionGeneration(env),
+        delivery: env.VERIFICATION_DELIVERY_DIGEST,
+      });
+      return { status: 200, body: { releaseId, ...result } };
+    }
     if (submission?.success) {
       const command = submission.data;
       if (

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { createRequire } from 'node:module';
@@ -181,7 +181,7 @@ function releaseFixture(directory: string) {
       };
     }),
   };
-  const deliveryDigest = hash('verification-delivery');
+  const deliveryDigest = candidateInfo.api;
   const verification = {
     ...inquiry,
     trial: 'T073',
@@ -455,6 +455,31 @@ test('an enabled pair requires matching T073 delivery and sender even with all a
     expect(() => verify(changed)).toThrow(/candidate/);
     expect(verify({ ...changed, t071: { ...evidence.t071, web } })).toMatchObject({
       verificationRunId: evidence.t073.runId,
+    });
+  }));
+
+test('T073 cannot follow a changed API through promotion, activation or recovered opening', () =>
+  withRelease(({ archive, qualification, evidencePath, evidence }) => {
+    writeFileSync(join(archive, 'api/modules/chunk.mjs'), 'export const value = 2;');
+    const api = releaseManifests(archive).api.sha256;
+    const settings = { ...qualification, SESSION_SHARING_ENABLED: 'true' };
+    const refreshed = {
+      ...evidence,
+      t071: { ...evidence.t071, api },
+      t074: { ...evidence.t074, api },
+    };
+    const check = (t073: object, delivery: string) => {
+      writeFileSync(evidencePath, JSON.stringify({ ...refreshed, t073 }));
+      return qualifyCandidate({ ...settings, VERIFICATION_DELIVERY_DIGEST: delivery });
+    };
+    const old = evidence.t073;
+    expect.soft(() => check(old, old.delivery)).toThrow(/verification/i);
+    expect.soft(() => check({ ...old, api }, old.delivery)).toThrow(/verification/i);
+    expect
+      .soft(() => check({ ...old, deliveryDigest: api, delivery: api }, api))
+      .toThrow(/verification/i);
+    expect(check({ ...old, api, deliveryDigest: api, delivery: api }, api)).toMatchObject({
+      verificationRunId: old.runId,
     });
   }));
 
@@ -1070,6 +1095,40 @@ test(
       ])
         expect.soft(() => checkStart(invalid)).toThrow();
       expect.soft(() => checkStart(production(enabledStart))).not.toThrow();
+      const key = crypto.randomUUID();
+      const rotation = {
+        previousPackage: hash('previous zip'),
+        generation: createHmac('sha256', key).update('session-sharing:generation').digest('hex'),
+      };
+      const options = {
+        RELEASE_ROTATION: 'deploy',
+        RELEASE_OPERATION: 'promote',
+        RELEASE_TARGET_SNAPSHOT: targetPath,
+        RELEASE_SIGNING_KEY: key,
+        RELEASE_RECOVERY_ARCHIVE: archive,
+      };
+      expect.soft(() => prepare('preflight', 'true', options)).toThrow(/rotation/i);
+      writeFileSync(evidencePath, JSON.stringify({ ...evidence, rotation }));
+      expect(() => prepare('preflight', 'true', options)).not.toThrow();
+      for (const patch of [
+        { RELEASE_SIGNING_KEY: crypto.randomUUID() },
+        { RELEASE_SIGNING_KEY: '' },
+      ])
+        expect
+          .soft(() => prepare('preflight', 'true', { ...options, ...patch }))
+          .toThrow(/rotation/i);
+      writeFileSync(
+        targetPath,
+        JSON.stringify(production({ ...enabledStart, api: hash('wrong recovery archive') })),
+      );
+      expect.soft(() => prepare('preflight', 'true', options)).toThrow(/rotation/i);
+      writeFileSync(
+        targetPath,
+        JSON.stringify(production({ ...enabledStart, signingGeneration: rotation.generation })),
+      );
+      expect.soft(() => prepare('preflight', 'true', options)).toThrow(/rotation/i);
+      writeFileSync(targetPath, JSON.stringify(production(enabledStart)));
+      writeFileSync(evidencePath, JSON.stringify(evidence));
       for (const enabledProbe of [
         undefined,
         { ...candidateProof.enabledProbe, sent: 1 },
@@ -1730,13 +1789,14 @@ test.each([
       });
       evidence.t074.api = pair.api;
       if (!activation) {
-        settings.VERIFICATION_DELIVERY_DIGEST = hash('original delivery');
+        settings.VERIFICATION_DELIVERY_DIGEST = pair.api;
         Object.assign(evidence.t073, { senderProfileId });
         saveProof();
         await expect(open()).rejects.toThrow(/verification/);
         expect(blocked).toBe(true);
         Object.assign(evidence.t073, {
           runId: 'recovered-code',
+          api: pair.api,
           deliveryDigest: settings.VERIFICATION_DELIVERY_DIGEST,
           delivery: settings.VERIFICATION_DELIVERY_DIGEST,
         });

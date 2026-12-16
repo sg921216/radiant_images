@@ -9,7 +9,7 @@ import { readPredecessorSite } from '../release-publication';
 
 // Dispatch the browser's compiled HTTPS URLs to the two archive entry points.
 // No live target, login, mail adapter or synthetic API response is involved.
-test('packaged Home and Family display the bounded feed and remove a withdrawn portrait', async ({
+test('packaged Home and all services expire withdrawn portraits through a delayed bounded read', async ({
   context,
   page,
 }) => {
@@ -97,23 +97,22 @@ test('packaged Home and Family display the bounded feed and remove a withdrawn p
     }
     await seedLocalDatabase(DB, true, '001');
     const photo = publication.photos.withdrawn;
-    await DB.prepare(
-      'INSERT INTO gallery_images (id,tag,alt_text,sort_order,width,height,original_width,original_height,original_mime,original_bytes) VALUES (?,?,?,0,3,3,3,3,?,?)',
-    )
-      .bind(
-        photo.id,
-        publication.service,
-        photo.altText,
-        'image/webp',
-        Buffer.from(photo.webp.full, 'base64').length,
+    const portraits = ['family', 'newborn', 'maternity'].map((service, index) => ({
+      service,
+      id: String(index + 1).padStart(26, '0'),
+      alt: 'Synthetic ' + service,
+    }));
+    for (const [index, { id, service, alt }] of portraits.entries()) {
+      await DB.prepare(
+        'INSERT INTO gallery_images (id,tag,alt_text,sort_order,width,height,original_width,original_height,original_mime,original_bytes) VALUES (?,?,?,?,3,3,3,3,?,?)',
       )
-      .run();
-    for (const [variant, bytes] of Object.entries(photo.webp))
-      await MEDIA.put(
-        'images/' + photo.id + '/' + variant + '.webp',
-        Buffer.from(bytes, 'base64'),
-        { httpMetadata: { contentType: 'image/webp' } },
-      );
+        .bind(id, service, alt, index, 'image/webp', Buffer.from(photo.webp.full, 'base64').length)
+        .run();
+      for (const [variant, bytes] of Object.entries(photo.webp))
+        await MEDIA.put('images/' + id + '/' + variant + '.webp', Buffer.from(bytes, 'base64'), {
+          httpMetadata: { contentType: 'image/webp' },
+        });
+    }
     const feed = API_ORIGIN + '/public/001/bootstrap';
     const site = await readPredecessorSite(
       async (request) => {
@@ -129,8 +128,13 @@ test('packaged Home and Family display the bounded feed and remove a withdrawn p
       readFileSync(join(archive, 'assets/index.html')),
     );
     expect(site.archived).toMatchObject({ gallery: [] });
-    expect(site.bounded).toMatchObject({ gallery: [{ id: photo.id }] });
+    expect(site.bounded).toMatchObject({ gallery: portraits.map(({ id }) => ({ id })) });
     const reads = new Set<string>();
+    const held = new Set<string>();
+    let release!: () => void;
+    const barrier = new Promise<void>((resolve) => (release = resolve));
+    let delay = false;
+    await page.clock.install();
     await context.route('**/*', async (route) => {
       const req = route.request();
       const url = new URL(req.url());
@@ -141,28 +145,63 @@ test('packaged Home and Family display the bounded feed and remove a withdrawn p
       const headers = Object.fromEntries(response.headers);
       delete headers['content-encoding'];
       delete headers['content-length'];
+      const body = Buffer.from(await response.arrayBuffer());
+      if (delay && url.href === feed) {
+        held.add(new URL(req.frame().url()).pathname);
+        await barrier;
+      }
       await route.fulfill({
         status: response.status,
         headers,
-        body: Buffer.from(await response.arrayBuffer()),
+        body,
       });
     });
-    const tabs = [page, await context.newPage()];
-    for (const [i, tab] of tabs.entries()) {
-      const response = await tab.goto(WEB_ORIGIN + (i ? '/family' : '/'));
+    const tabs = [{ tab: page, path: '/', alt: portraits[0]!.alt }];
+    for (const { service, alt } of portraits)
+      tabs.push({ tab: await context.newPage(), path: '/' + service, alt });
+    for (const { tab, path, alt } of tabs) {
+      const response = await tab.goto(WEB_ORIGIN + path);
       expect(response?.status()).toBe(200);
-      const portrait = tab.getByAltText(photo.altText);
+      const portrait = tab.getByAltText(alt);
       await expect(portrait).toBeVisible();
       await expect
         .poll(() => portrait.evaluate((image) => (image as HTMLImageElement).naturalWidth))
         .toBeGreaterThan(0);
     }
-    await DB.prepare('DELETE FROM gallery_images WHERE id=?').bind(photo.id).run();
-    for (const tab of tabs) {
+    const focus = (tab: typeof page) =>
+      tab.evaluate(() => window.dispatchEvent(new Event('focus')));
+    // Hold real responses from the archived Worker after reading their bodies.
+    // Releasing them after expiry must never restore the old publication.
+    delay = true;
+    try {
+      for (const { tab } of tabs) await focus(tab);
+      await expect.poll(() => held.size).toBe(tabs.length);
+      await DB.batch(
+        portraits.map(({ id }) => DB.prepare('DELETE FROM gallery_images WHERE id=?').bind(id)),
+      );
+      for (const { tab } of tabs)
+        await tab.evaluate(() => {
+          Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+      await page.clock.fastForward(60001);
+      for (const { tab, alt } of tabs) {
+        await tab.evaluate(() => {
+          Reflect.deleteProperty(document, 'hidden');
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await expect(tab.getByAltText(alt)).toHaveCount(0);
+      }
+    } finally {
+      delay = false;
+      release();
+    }
+    for (const { tab, alt } of tabs) {
       const refreshed = tab.waitForResponse(feed);
-      await tab.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await focus(tab);
       expect((await refreshed).status()).toBe(200);
-      await expect(tab.getByAltText(photo.altText)).toHaveCount(0);
+      await expect(tab.getByAltText(alt)).toHaveCount(0);
+      await expect(tab.locator('.gallery-empty')).toBeVisible();
     }
     expect([...reads]).toEqual([feed]);
   } finally {

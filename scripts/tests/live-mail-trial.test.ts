@@ -18,7 +18,7 @@ const artifacts = {
   web: hex('1'),
   api: hex('2'),
   assets: hex('3'),
-  delivery: hex('4'),
+  delivery: hex('2'),
   webVersion: 'web-v1',
   apiVersion: 'api-v1',
 };
@@ -202,6 +202,16 @@ function fixture() {
     },
   };
 }
+test('T073 refuses an unbound delivery digest before taking the trial hold', async () => {
+  const f = fixture();
+  const p = plan(codes);
+  p.artifacts.delivery = f.state.artifacts.delivery = hex('a');
+  await expect(f.open(p)).rejects.toThrow(/manifest/);
+  expect(f.state.on).toBe(false);
+  expect(f.state.hold).toBeNull();
+  expect(f.counts().sends).toBe(0);
+});
+
 test.each([
   [codes, inquiry],
   [inquiry, codes],

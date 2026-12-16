@@ -638,6 +638,55 @@ const legacy = {
     { id: 'daily-backup', result: 'committed', reference: 'verified-backup' },
   ],
 };
+test('protected V1 verification runs both downloaded Worker archives offline before rotation', () => {
+  const { steps } = parse(readFileSync('.github/actions/prepare-release/action.yml', 'utf8')).runs;
+  const step = steps.find((item: { run?: string }) =>
+    item.run?.includes('scripts/tests/package-application.test.ts'),
+  );
+  expect(step).toBeDefined();
+  expect(step.if).toBe("env.RELEASE_OPERATION != 'publish-bounded-001'");
+  expect(step.run).toContain('.wrangler/release.zip');
+  expect(step.run).toContain('.wrangler/previous.zip');
+  expect(step.run).toContain('RELEASE_PACKAGE_SHA256');
+  expect(step.run).toContain('rotation.previousPackage');
+  expect(step.run).not.toMatch(/--remote|\|\| true/);
+  expect(steps.indexOf(step)).toBeLessThan(
+    steps.findIndex((s: { run?: string }) => s.run?.includes('release-rotation.ts')),
+  );
+});
+
+test('only an explicit protected promotion can deploy a signing rotation or its recovery', () => {
+  const workflow = parse(readFileSync('.github/workflows/release.yml', 'utf8'));
+  expect(workflow.on.workflow_dispatch.inputs.rotation).toMatchObject({
+    default: 'none',
+    options: ['none', 'deploy', 'recover'],
+  });
+  const web = parse(readFileSync('.github/workflows/deploy-web.yml', 'utf8'));
+  const api = parse(readFileSync('.github/workflows/deploy-api.yml', 'utf8'));
+  for (const [service, child] of Object.entries({ api, web })) {
+    expect(workflow.jobs[service].with.rotation).toBe('${{ inputs.rotation }}');
+    expect(child.jobs.prepare.steps.at(-1).with.rotation, service).toBe('${{ inputs.rotation }}');
+  }
+  expect(JSON.stringify(api)).not.toMatch(/RELEASE_ROTATION_TOKEN|RELEASE_SIGNING_KEY/);
+  const config = web.jobs.prepare.steps.at(-1).with;
+  expect(config['rotation-token']).toContain(
+    "inputs.rotation != 'none' && secrets.RELEASE_ROTATION_TOKEN",
+  );
+  expect(config['signing-key']).toContain(
+    "inputs.rotation != 'none' && secrets.RELEASE_SIGNING_KEY",
+  );
+  const { steps } = parse(readFileSync('.github/actions/prepare-release/action.yml', 'utf8')).runs;
+  const step = steps.find((s: { run?: string }) => s.run?.includes('release-rotation.ts'));
+  expect(step.if).toContain("inputs.service == 'web'");
+  expect(step.if).toContain("env.RELEASE_OPERATION == 'promote'");
+  expect(step.if).toContain("inputs.rotation != 'none'");
+  expect(step.env.RELEASE_SIGNING_KEY).toBe('${{ inputs.signing-key }}');
+  expect(step.env.CLOUDFLARE_API_TOKEN).toBe('${{ inputs.rotation-token }}');
+  expect(steps.indexOf(step)).toBeGreaterThan(
+    steps.findIndex((s: { run?: string }) => s.run?.includes('release-ingress.ts verify')),
+  );
+});
+
 test('installation provider rejects split traffic, changed migrations and ambiguous uploads', async () => {
   const account = 'a'.repeat(32),
     database = crypto.randomUUID();
@@ -700,6 +749,9 @@ test('installation provider rejects split traffic, changed migrations and ambigu
   split = false;
   names.push('0004_radiant_v1.sql');
   await expect(provider.inspect()).rejects.toThrow();
+  await expect(provider.inspect('0004')).resolves.toMatchObject({ schema: '0004' });
+  names.push('0005_unexpected.sql');
+  await expect(provider.inspect('0004')).rejects.toThrow();
   expect(await provider.lookup('api', tag)).toBe(versions.api);
   duplicate = true;
   await expect(provider.lookup('api', tag)).rejects.toThrow();
@@ -1240,7 +1292,10 @@ test.each(['off', 'on'] as const)(
       senderProfileId: pair.api,
       destinationProfileId: pair.assets,
       inquiryRunId: 'inquiry',
-      ...(sharingMode === 'on' && { verificationRunId: 'verification', deliveryDigest: pair.web }),
+      ...(sharingMode === 'on' && {
+        verificationRunId: 'verification',
+        deliveryDigest: plan.intended.api,
+      }),
     };
     const open = (probe?: unknown) =>
       owner().perform(
@@ -1251,6 +1306,15 @@ test.each(['off', 'on'] as const)(
         { probe, openingId, delivery },
       );
     const good = productionProbe(plan);
+    if (sharingMode === 'on') {
+      await expect(
+        owner().perform('open', change, {
+          probe: good,
+          openingId,
+          delivery: { ...delivery, deliveryDigest: pair.web },
+        }),
+      ).rejects.toThrow(/delivery/);
+    }
     for (const patch of [
       { target: 'private-candidate' },
       { releaseId: 'stale' },

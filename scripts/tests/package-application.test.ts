@@ -40,7 +40,7 @@ async function exercisePackage(
           OWNER_ALLOWLIST: 'owner@example.invalid',
           AUTH_KEY: crypto.randomUUID(),
           RATE_LIMIT_KEY: crypto.randomUUID(),
-          RELEASE_CREDENTIALS: JSON.stringify({ [digest]: 'status-only' }),
+          RELEASE_CREDENTIALS: JSON.stringify({ [digest]: 'release-operator' }),
         },
       }),
     };
@@ -56,6 +56,14 @@ async function exercisePackage(
     });
     expect(read.status).toBe(200);
     expect(await read.json()).toMatchObject({ sharingMode: mode, apiVersion: expect.any(String) });
+    // A package without this private operation could not continue a rotation
+    // after deployment. A malformed command must reach validation without a claim.
+    const response = await CONTROL.fetch('https://control.invalid/v1/release/rotation', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + credential },
+      body: '{}',
+    });
+    expect(response.status).toBe(400);
     await api.applyD1Migrations('DB');
     await seedLocalDatabase(env.DB, true);
     const web = server.getWorker(pair.web.name);
@@ -109,18 +117,34 @@ test(
     if (dirname(directory) !== parent || !basename(directory).startsWith('ri-v1-package-'))
       throw Error('Unexpected package fixture path');
     try {
-      const values = {
-        WEB_ORIGIN: 'https://web.release-fixture.dev',
-        API_ORIGIN: 'https://api.release-fixture.dev',
-        TURNSTILE_SITE_KEY: 'fixture-public-site-key',
-        PUBLIC_CONTACT_EMAIL: 'hello@release-fixture.dev',
-      };
-      const zip = join(directory, 'candidate.zip');
-      const pin = await packageApplication(zip, values);
+      const supplied = process.env.RI_V1_ZIP;
+      const values = supplied
+        ? {
+            WEB_ORIGIN: process.env.WEB_ORIGIN!,
+            API_ORIGIN: process.env.API_ORIGIN!,
+            TURNSTILE_SITE_KEY: process.env.TURNSTILE_SITE_KEY!,
+            PUBLIC_CONTACT_EMAIL: process.env.PUBLIC_CONTACT_EMAIL!,
+          }
+        : {
+            WEB_ORIGIN: 'https://web.release-fixture.dev',
+            API_ORIGIN: 'https://api.release-fixture.dev',
+            TURNSTILE_SITE_KEY: 'fixture-public-site-key',
+            PUBLIC_CONTACT_EMAIL: 'hello@release-fixture.dev',
+          };
+      const zip = supplied ?? join(directory, 'candidate.zip');
+      const pin = supplied ? undefined : await packageApplication(zip, values);
       const archive = join(directory, 'archive');
-      const manifests = unpackRelease(readFileSync(zip), pin.package, archive);
-      for (const group of ['api', 'web', 'assets'] as const)
-        expect(manifests[group].sha256).toBe(pin[group]);
+      const manifests = unpackRelease(
+        readFileSync(zip),
+        pin?.package ?? process.env.RI_V1_SHA256!,
+        archive,
+      );
+      const digests = {
+        api: manifests.api.sha256,
+        web: manifests.web.sha256,
+        assets: manifests.assets.sha256,
+      };
+      if (pin) expect(pin).toMatchObject({ ...digests, delivery: digests.api });
       const read = (path: string) => readFileSync(join(archive, path), 'utf8');
       expect.soft(read('api/index.js')).toContain('TrialApi');
       expect.soft(read('api/index.js')).toContain('ReleaseOperations');
@@ -140,7 +164,7 @@ test(
           crypto.randomUUID(),
           web,
           api,
-          { archive, digests: pin, mode },
+          { archive, digests, mode },
         );
       expect(() => configure(values.WEB_ORIGIN, values.API_ORIGIN)).not.toThrow();
       expect

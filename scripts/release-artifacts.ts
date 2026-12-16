@@ -208,8 +208,9 @@ export function qualifyCandidate(values: Settings) {
     const delivery = values.VERIFICATION_DELIVERY_DIGEST;
     if (
       !delivery ||
-      !digest.safeParse(delivery).success ||
+      delivery !== manifests.api.sha256 ||
       t073?.status !== 'passed' ||
+      t073.api !== delivery ||
       t073.target !== 'live-mail-trial' ||
       !identifier.safeParse(t073.runId).success ||
       t073.startMode !== 'off' ||

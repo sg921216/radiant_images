@@ -25,6 +25,15 @@ inputs:
   publish-token:
     description: Protected web publication credential
     required: false
+  rotation:
+    description: Protected V1 rotation step
+    default: none
+  rotation-token:
+    description: Protected Worker deployment and closure credential
+    required: false
+  signing-key:
+    description: Approved incoming signing key
+    required: false
   operator:
     description: Private release operator credential
     required: false
@@ -46,6 +55,7 @@ runs:
     - shell: bash
       name: Read protected package and release records
       env:
+        ROTATION: ${{ inputs.rotation }}
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account }}
         CLOUDFLARE_API_TOKEN: ${{ inputs.read-token }}
         WRANGLER_SEND_METRICS: 'false'
@@ -59,6 +69,11 @@ runs:
         pnpm exec wrangler r2 object get "$prefix/$RELEASE_PACKAGE_SHA256.zip" --remote --file .wrangler/release.zip
         pnpm exec wrangler r2 object get "$prefix/qualification.json" --remote --file .wrangler/qualification.json
         pnpm exec wrangler r2 object get "$prefix/target.json" --remote --file .wrangler/target.json
+        if [[ "$ROTATION" != none ]]; then
+          digest="$(node -p "require('./.wrangler/qualification.json').rotation.previousPackage")"
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          pnpm exec wrangler r2 object get "$prefix/$digest.zip" --remote --file .wrangler/previous.zip
+        fi
         if [[ "$RELEASE_OPERATION" != publish-bounded-001 ]]; then
           pnpm exec wrangler r2 object get "$prefix/serving-history.json" --remote --file .wrangler/serving-history.json
         fi
@@ -91,6 +106,22 @@ runs:
         pnpm exec tsx scripts/prepare-release.ts "check-$SERVICE"
         pnpm exec wrangler deploy --dry-run --config ".wrangler/check-$SERVICE.jsonc" --outfile ".wrangler/$SERVICE.multipart"
     - shell: bash
+      name: Exercise the downloaded V1 bundles in both modes on isolated storage
+      if: env.RELEASE_OPERATION != 'publish-bounded-001'
+      env:
+        ROTATION: ${{ inputs.rotation }}
+        WRANGLER_SEND_METRICS: 'false'
+      run: |
+        set -euo pipefail
+        check_archive() {
+          RI_V1_ZIP="$1" RI_V1_SHA256="$2" pnpm exec vitest run scripts/tests/package-application.test.ts
+        }
+        check_archive .wrangler/release.zip "$RELEASE_PACKAGE_SHA256"
+        if [[ "$ROTATION" != none ]]; then
+          previous="$(node -p "require('./.wrangler/qualification.json').rotation.previousPackage")"
+          check_archive .wrangler/previous.zip "$previous"
+        fi
+    - shell: bash
       name: Exercise the protected predecessor package on isolated storage
       if: env.RELEASE_OPERATION == 'publish-bounded-001'
       uses: ./.github/actions/qualify-predecessor
@@ -119,6 +150,23 @@ runs:
         RELEASE_QUALIFICATION: .wrangler/qualification.json
         RELEASE_TARGET_SNAPSHOT: .wrangler/target.json
       run: pnpm exec tsx scripts/release-install.ts
+    - shell: bash
+      name: Deploy or recover a signing rotation under verified closure
+      if: inputs.service == 'web' && inputs.rotation != 'none' && env.RELEASE_OPERATION == 'promote' && inputs.publish != 'true' && inputs.install != 'true'
+      env:
+        RELEASE_ROTATION: ${{ inputs.rotation }}
+        RELEASE_SIGNING_KEY: ${{ inputs.signing-key }}
+        RELEASE_OPERATOR: ${{ inputs.operator }}
+        RELEASE_STATUS_DIGEST: ${{ inputs.status-digest }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account }}
+        CLOUDFLARE_API_TOKEN: ${{ inputs.rotation-token }}
+        WRANGLER_SEND_METRICS: 'false'
+        RELEASE_TOOLING: ${{ github.sha }}
+        RELEASE_ARCHIVE: .wrangler/candidate
+        RELEASE_QUALIFICATION: .wrangler/qualification.json
+        RELEASE_TARGET_SNAPSHOT: .wrangler/target.json
+        RELEASE_SERVING_HISTORY: .wrangler/serving-history.json
+      run: pnpm exec tsx scripts/release-rotation.ts
     - shell: bash
       name: Publish bounded 001 under the verified coordinator and check both origins
       if: inputs.service == 'web' && inputs.publish == 'true' && env.RELEASE_OPERATION == 'publish-bounded-001' && env.SESSION_SHARING_ENABLED == 'false'

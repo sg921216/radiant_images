@@ -1,0 +1,522 @@
+{
+  "scope": "T068 local synthetic release profile with signing rotation, 60 photos and 200 clients",
+  "branchBase": "746cba1",
+  "measuredAt": "2026-12-16T03:22:12+00:00",
+  "runner": {
+    "os": "win32 10.0.26300",
+    "cpu": "12th Gen Intel(R) Core(TM) i9-12900K",
+    "logicalCpus": 24,
+    "memoryGiB": 64,
+    "playwright": "1.65.1",
+    "fixture": "synthetic-load-only; approved-photo gate OPEN",
+    "captcha": "deterministic adapter; 200 ms readiness; not live Turnstile",
+    "fixtureClock": "API date fixed to runner time at each reset; native browser clocks"
+  },
+  "browser": "159.0.8154.6",
+  "profile": "release",
+  "apiSampling": {
+    "warmups": 10,
+    "measured": 100,
+    "concurrency": 5,
+    "percentile": "nearest rank"
+  },
+  "getP95Ms": {
+    "/public/bootstrap": 35.18,
+    "/pricing": 39.75,
+    "/auth/session": 51.62,
+    "/admin/gallery": 57.05,
+    "/admin/banners": 107.55,
+    "/admin/pricing": 60.18,
+    "/admin/config": 59.05,
+    "/admin/clients": 67.72,
+    "/admin/clients/{id}": 72.68,
+    "/admin/templates": 67.4,
+    "/admin/checklist": 68.94,
+    "/admin/questionnaire": 73.82,
+    "/questionnaire/{token}": 77.32,
+    "/public/001/bootstrap": 66.53,
+    "/public/v1/bootstrap": 97.85,
+    "/admin/faq": 76.3,
+    "/admin/pages/about": 77.23,
+    "/admin/pages/maternity": 78.93,
+    "/admin/pages/newborn": 79.65,
+    "/admin/pages/family": 85.13,
+    "/admin/clients/{id}/session-share": 75.84,
+    "/admin/categories": 86.66,
+    "/admin/testimonials": 84.62,
+    "/admin/site-content": 84.05
+  },
+  "sessionP95Ms": {
+    "view": 67.3,
+    "verify": 67.48,
+    "forget": 49.12
+  },
+  "syntheticInquiryMs": [
+    930.07,
+    905.98,
+    899.09,
+    904.7,
+    924.75,
+    931.12,
+    907.31,
+    918.52,
+    931.37,
+    910.2,
+    907.88,
+    907.12,
+    917.58,
+    900.93,
+    922.98,
+    902.6,
+    911.73,
+    913.5,
+    905.61,
+    903.89
+  ],
+  "fieldData": "Insufficient production field data for either device class.",
+  "coldMobile": {
+    "viewport": "375 × 812",
+    "deviceScaleFactor": 1,
+    "cpuSlowdown": 4,
+    "rttMs": 150,
+    "downKbps": 1600,
+    "upKbps": 750,
+    "visitsPerRoute": 5,
+    "rounds": [
+      {
+        "measuredAt": "2026-12-16T03:22:12+00:00",
+        "change": "Local release profile with rotation checks",
+        "passed": false,
+        "results": {
+          "/": {
+            "usableMs": [
+              2570.99,
+              2454.59,
+              2471.36,
+              2482.91,
+              2472.63
+            ],
+            "medianUsableMs": 2472.63,
+            "lcpMs": [
+              1556,
+              1524,
+              1524,
+              1536,
+              1524
+            ],
+            "maxLcpMs": 1556,
+            "maxCls": 0,
+            "maxJsBytes": 218012,
+            "maxAboveFoldImageBytes": 46302
+          },
+          "/maternity": {
+            "usableMs": [
+              3076.52,
+              3049.79,
+              3032.16,
+              3053.87,
+              3039.39
+            ],
+            "medianUsableMs": 3049.79,
+            "lcpMs": [
+              904,
+              880,
+              880,
+              868,
+              884
+            ],
+            "maxLcpMs": 904,
+            "maxCls": 0,
+            "maxJsBytes": 219131,
+            "maxAboveFoldImageBytes": 65172
+          },
+          "/newborn": {
+            "usableMs": [
+              3046.64,
+              3001.82,
+              2995.71,
+              3016.25,
+              3053.02
+            ],
+            "medianUsableMs": 3016.25,
+            "lcpMs": [
+              896,
+              884,
+              908,
+              916,
+              864
+            ],
+            "maxLcpMs": 916,
+            "maxCls": 0,
+            "maxJsBytes": 219153,
+            "maxAboveFoldImageBytes": 63180
+          },
+          "/family": {
+            "usableMs": [
+              3047.0,
+              3038.1,
+              3024.75,
+              3053.69,
+              3030.16
+            ],
+            "medianUsableMs": 3038.1,
+            "lcpMs": [
+              876,
+              900,
+              888,
+              904,
+              928
+            ],
+            "maxLcpMs": 928,
+            "maxCls": 0,
+            "maxJsBytes": 219150,
+            "maxAboveFoldImageBytes": 65404
+          },
+          "/about": {
+            "usableMs": [
+              1956.83,
+              1909.18,
+              1911.56,
+              1889.08,
+              1912.73
+            ],
+            "medianUsableMs": 1911.56,
+            "lcpMs": [
+              828,
+              820,
+              824,
+              836,
+              796
+            ],
+            "maxLcpMs": 836,
+            "maxCls": 0,
+            "maxJsBytes": 216195,
+            "maxAboveFoldImageBytes": 5600
+          },
+          "/faq": {
+            "usableMs": [
+              1895.71,
+              1920.39,
+              1904.1,
+              1909.18,
+              1914.77
+            ],
+            "medianUsableMs": 1909.18,
+            "lcpMs": [
+              792,
+              816,
+              804,
+              840,
+              832
+            ],
+            "maxLcpMs": 840,
+            "maxCls": 0,
+            "maxJsBytes": 216094,
+            "maxAboveFoldImageBytes": 5600
+          },
+          "/contact": {
+            "usableMs": [
+              2081.64,
+              2070.36,
+              2061.63,
+              2076.41,
+              2070.29
+            ],
+            "medianUsableMs": 2070.36,
+            "lcpMs": [
+              860,
+              856,
+              840,
+              884,
+              868
+            ],
+            "maxLcpMs": 884,
+            "maxCls": 0,
+            "maxJsBytes": 191062,
+            "maxAboveFoldImageBytes": 5600
+          },
+          "/portfolio": {
+            "usableMs": [
+              2289.71,
+              2288.25,
+              2296.95,
+              2280.41,
+              2296.77
+            ],
+            "medianUsableMs": 2289.71,
+            "lcpMs": [
+              1944,
+              1936,
+              1932,
+              1936,
+              1920
+            ],
+            "maxLcpMs": 1944,
+            "maxCls": 0,
+            "maxJsBytes": 181931,
+            "maxAboveFoldImageBytes": 65172
+          },
+          "/q/{token}": {
+            "usableMs": [
+              2179.69,
+              2182.67,
+              2180.22,
+              2202.42,
+              2193.55
+            ],
+            "medianUsableMs": 2182.67,
+            "lcpMs": [
+              1848,
+              1856,
+              1848,
+              1836,
+              1848
+            ],
+            "maxLcpMs": 1856,
+            "maxCls": 0.005908903394889466,
+            "maxJsBytes": 153500,
+            "maxAboveFoldImageBytes": 0
+          },
+          "/s/{token}": {
+            "usableMs": [
+              2248.79,
+              2227.53,
+              2249.49,
+              2265.26,
+              2251.1
+            ],
+            "medianUsableMs": 2249.49,
+            "lcpMs": [
+              1872,
+              1864,
+              1876,
+              1876,
+              1900
+            ],
+            "maxLcpMs": 1900,
+            "maxCls": 0.010471001480259166,
+            "maxJsBytes": 154233,
+            "maxAboveFoldImageBytes": 0
+          }
+        }
+      },
+      {
+        "measuredAt": "2026-12-16T03:26:33+00:00",
+        "change": "Mobile previews after the first service portrait and validation before claiming a rotation",
+        "passed": true,
+        "results": {
+          "/": {
+            "usableMs": [
+              2490.3,
+              2460.39,
+              2463.43,
+              2478.05,
+              2458.68
+            ],
+            "medianUsableMs": 2463.43,
+            "lcpMs": [
+              1536,
+              1540,
+              1552,
+              1548,
+              1560
+            ],
+            "maxLcpMs": 1560,
+            "maxCls": 0,
+            "maxJsBytes": 218000,
+            "maxAboveFoldImageBytes": 46302
+          },
+          "/maternity": {
+            "usableMs": [
+              2573.91,
+              2584.67,
+              2574.02,
+              2557.91,
+              2560.67
+            ],
+            "medianUsableMs": 2573.91,
+            "lcpMs": [
+              900,
+              924,
+              900,
+              884,
+              904
+            ],
+            "maxLcpMs": 924,
+            "maxCls": 0,
+            "maxJsBytes": 219132,
+            "maxAboveFoldImageBytes": 65172
+          },
+          "/newborn": {
+            "usableMs": [
+              2559.68,
+              2562.52,
+              2548.94,
+              2538.96,
+              2558.53
+            ],
+            "medianUsableMs": 2558.53,
+            "lcpMs": [
+              920,
+              904,
+              896,
+              884,
+              872
+            ],
+            "maxLcpMs": 920,
+            "maxCls": 0,
+            "maxJsBytes": 219155,
+            "maxAboveFoldImageBytes": 63180
+          },
+          "/family": {
+            "usableMs": [
+              2571.95,
+              2567.87,
+              2582.25,
+              2568.28,
+              2558.96
+            ],
+            "medianUsableMs": 2568.28,
+            "lcpMs": [
+              916,
+              912,
+              880,
+              892,
+              888
+            ],
+            "maxLcpMs": 916,
+            "maxCls": 0,
+            "maxJsBytes": 219152,
+            "maxAboveFoldImageBytes": 65404
+          },
+          "/about": {
+            "usableMs": [
+              1909.03,
+              1899.32,
+              1915.99,
+              1888.53,
+              1876.87
+            ],
+            "medianUsableMs": 1899.32,
+            "lcpMs": [
+              824,
+              800,
+              816,
+              836,
+              800
+            ],
+            "maxLcpMs": 836,
+            "maxCls": 0,
+            "maxJsBytes": 216183,
+            "maxAboveFoldImageBytes": 5600
+          },
+          "/faq": {
+            "usableMs": [
+              1903.23,
+              1907.8,
+              1903.87,
+              1896.34,
+              1895.65
+            ],
+            "medianUsableMs": 1903.23,
+            "lcpMs": [
+              800,
+              824,
+              816,
+              844,
+              824
+            ],
+            "maxLcpMs": 844,
+            "maxCls": 0,
+            "maxJsBytes": 216082,
+            "maxAboveFoldImageBytes": 5600
+          },
+          "/contact": {
+            "usableMs": [
+              2068.35,
+              2074.94,
+              2063.88,
+              2059.98,
+              2064.71
+            ],
+            "medianUsableMs": 2064.71,
+            "lcpMs": [
+              864,
+              852,
+              844,
+              864,
+              844
+            ],
+            "maxLcpMs": 864,
+            "maxCls": 0,
+            "maxJsBytes": 191049,
+            "maxAboveFoldImageBytes": 5600
+          },
+          "/portfolio": {
+            "usableMs": [
+              2289.4,
+              2275.46,
+              2284.51,
+              2285.61,
+              2274.97
+            ],
+            "medianUsableMs": 2284.51,
+            "lcpMs": [
+              1940,
+              1928,
+              1940,
+              1924,
+              1928
+            ],
+            "maxLcpMs": 1940,
+            "maxCls": 0,
+            "maxJsBytes": 181919,
+            "maxAboveFoldImageBytes": 65172
+          },
+          "/q/{token}": {
+            "usableMs": [
+              2166.46,
+              2198.87,
+              2199.91,
+              2176.31,
+              2164.36
+            ],
+            "medianUsableMs": 2176.31,
+            "lcpMs": [
+              1832,
+              1848,
+              1860,
+              1824,
+              1864
+            ],
+            "maxLcpMs": 1864,
+            "maxCls": 0.005908903394889466,
+            "maxJsBytes": 153488,
+            "maxAboveFoldImageBytes": 0
+          },
+          "/s/{token}": {
+            "usableMs": [
+              2243.82,
+              2251.53,
+              2242.88,
+              2254.68,
+              2266.64
+            ],
+            "medianUsableMs": 2251.53,
+            "lcpMs": [
+              1876,
+              1892,
+              1872,
+              1880,
+              1880
+            ],
+            "maxLcpMs": 1892,
+            "maxCls": 0.010471001480259166,
+            "maxJsBytes": 154221,
+            "maxAboveFoldImageBytes": 0
+          }
+        }
+      }
+    ]
+  }
+}

@@ -26,6 +26,11 @@ on:
         description: Publish bounded 001 after installation or on an already qualified API
         type: boolean
         default: false
+      rotation:
+        description: Rotate a V1 signing key or recover the archived code under closure. Leaves both hosts blocked.
+        type: choice
+        options: [none, deploy, recover]
+        default: none
 permissions:
   contents: read
 concurrency:
@@ -45,6 +50,7 @@ jobs:
       sharing: ${{ inputs.sharing }}
       install: ${{ inputs.install }}
       publish: ${{ inputs.publish }}
+      rotation: ${{ inputs.rotation }}
   web:
     if: inputs.operation != 'activate-sharing' && !inputs.install
     needs: [verify, api]
@@ -56,3 +62,4 @@ jobs:
       sharing: ${{ inputs.sharing }}
       install: ${{ inputs.install }}
       publish: ${{ inputs.publish }}
+      rotation: ${{ inputs.rotation }}

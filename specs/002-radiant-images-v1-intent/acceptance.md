@@ -15,13 +15,14 @@ live sending disabled. No client mail, reviewer message or new verification requ
   the sample photos for now. This covers the current selection. Retain per-photo and
   applicable guardian permission records before public portrait use. Historical exposure
   review remains open. No additional portraits were published.
-- **T072.** Google review is pending per the owner. The December 3 publication still
-  explains client-requested codes. Notification to the reviewer remains unconfirmed.
+- **T072.** The owner will update the review status after hearing back from Google.
+  The latest homepage changes left the December 3 privacy wording about client-requested
+  codes unchanged. Notification to the reviewer remains unconfirmed.
   See the [draft and owner checklist](../../002-brief.md#follow-up-for-rebekah).
-- **T075 / SC-004.** The owner confirms Rebekah’s unassisted walkthrough was verified.
-  The confirmation preceded the refresh and did not identify the tested versions or
-  timing for each edit. Retain this result. Match it to the participant build before
-  closing T075, repeating the walkthrough if the build differs.
+- **T075 / SC-004.** The owner clarified on December 15 that testing to date was
+  synthetic. This supersedes the earlier interpretation that a human walkthrough had
+  been verified. Rebekah’s unassisted walkthrough still needs the tested versions,
+  timings for each edit and a separate visitor observation on the participant build.
 - **T071 / SC-002.** The owner confirms ten verified synthetic examples. The [closed
   ten-delivery run](#t071--fresh-inquiry-cohort-december-15) has ten matching receipts
   on `ri-45d6553346fb` in 5.691–7.961 seconds. No additional deliveries were counted.
@@ -37,7 +38,10 @@ live sending disabled. No client mail, reviewer message or new verification requ
 | Desktop | Pending | Pending | Unmeasured |
 | Combined | Pending | Pending | Unmeasured |
 
-| T070 studio plan check | Observed result |
+The T070 Pixieset checks cover delivery of client photographs. Session details and
+verification codes in Radiant Images have separate acceptance checks.
+
+| T070 Pixieset client delivery check | Observed result |
 | --- | --- |
 | Gallery passwords | Unverified |
 | Download controls | Unverified |
@@ -252,7 +256,7 @@ Every row below is planned until its referenced tests or observations are record
 | T065f | Description preflight | Local promotion and recovery checks on the serving archive. See the December 15 results below. | Passed locally |
 | T065g | Promoting with sharing off | Local suspension, recovery and resume checks passed. The protected promotion and opening sequence remains open. | Open |
 | T065h | Activating sharing | Local reactivation and sender checks passed. The protected activation and delivery trial remain open. | Open |
-| T065i | Signing-key retirement | Local retirement and rollback probes passed. The protected deployment must still bind and verify the recovered version. | Open |
+| T065i | Signing-key retirement | [Protected rotation and rollback](#protected-rotation-and-rollback) passed with local Workers and controlled provider replies. T076i retains the hosted check. | Passed locally |
 | T065j | Updating an enabled release | Passing control and refusal on the implemented workflow | Open |
 | T065k | Predecessor and rollback builds | [Packaged recovery and browser checks](#bounded-001-publication-and-package-checks) passed on the offline fixture. The protected package still needs qualification. | Open |
 | T076a | Gate evaluation | Rehearsal target, build IDs and observed outcome | Open |
@@ -1494,3 +1498,64 @@ The [package check](../../.github/actions/qualify-predecessor/action.yml) used t
 - T067 and T069, `pnpm exec playwright test e2e/accessibility.spec.ts e2e/security.spec.ts --workers=1 --retries=0` passed all 20 cases across the five configured projects. `pnpm e2e:isolation` and the opt-in diagnostic trial passed separately. `pnpm security:dependencies` passed the configured threshold with zero production advisories and one low-severity development finding.
 - Actionlint 1.7.12 flagged the existing `ubuntu-26.04` label. [GitHub lists this runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Checking the workflows with only that specific label warning excluded produced no other findings. Hosted execution, physical-device coverage, screen-reader and print inspection, participant trials and the four T076 predecessor rehearsals remain outstanding.
 - The final `RI_GET_PROFILE=release pnpm check` passed formatting, lint, type checks, 1,156 tests across 95 files and the production builds. The single opt-in diagnostic ran separately. Browser versions were Chromium 159.0.8154.6, Firefox 159.0 and WebKit 27.2. The last repository and diagnostic privacy checks blocked zero of 717 and two files respectively. Both V1 modes and bounded publication rejected the actual open 001 T001. After the task notes changed, all 43 release gate and routing checks passed again.
+
+### Protected rotation and rollback
+
+December 16, 2026 UTC, local changes on `746cba1`. T065i passed on the synthetic release stack. T076i still requires a private hosted rotation. The [protected rotation runner](../../scripts/release-rotation-runner.ts) stops under closure. It does not resume admissions, unblock traffic, enable sharing or send mail. The full V1 promotion and opening sequence remains open under T065. No production action was attempted.
+
+The table records the expected behavior, first failure and repeat result for each selection. Run `pnpm exec vitest run` with the listed files and `-t` patterns. The tests used isolated Workers, D1, R2 and Durable Objects with controlled external responses.
+
+| Requirement and selection | First observation | Verified outcome |
+| --- | --- | --- |
+| T065h/j, `scripts/tests/{release-config,live-mail-trial,package-application}.test.ts`, `T073 cannot follow\|T073 refuses an unbound\|offline V1 ZIP` | The ZIP lacked a delivery digest. A trial with a different digest became active and three mismatched records qualified. | The full API module manifest identifies the delivery path. An unrelated digest fails before the trial hold or production qualification. The five-suite check including trial target and storage passed 79 cases. |
+| T065i/j, `scripts/tests/{release-config,release-gate}.test.ts`, `prepared configs\|V1 on opening` | Preparation accepted missing or incompatible key material, reuse of the outgoing generation and a changed archive. Opening could use another API’s delivery digest. | Rotation requires the incoming generation and the three previous manifests. Enabled opening checks the serving API digest even on recovery. |
+| T065h/i, `apps/api/tests/scheduled-dispatch.test.ts`, `private sharing probe leaves\|signing rotation\|probe uses normal` | Three failures left a synthetic link active after the attempted share. | All eight selected cases passed. The probe reconciles an uncertain PUT on its dedicated private fixture, revokes the link and still fails the check. A revision conflict cannot overwrite another edit. |
+| T065i, `scripts/tests/release-gate.test.ts` and `apps/api/tests/scheduled-dispatch.test.ts`, `protected rotation\|explicit protected promotion\|installation provider rejects` | The private route returned 404, the workflow lacked the rotation choice and the provider rejected 0004. Initial recovery attempts could not reconcile lost deployment replies. A description conflict could allow retirement and a changed recovery delivery binding returned 200. | Both jobs check the request. Only the final child receives rotation credentials. The protected owner records unique upload tags, prior and approved generations and actual version IDs. Lost replies during staging, blocking, retirement, both deployments and both recovery changes reconcile after restart. A wrong binding, missing capture or conflicting descriptions keeps the run closed. |
+| T065a/i, `scripts/tests/release-gate.test.ts`, `protected V1 verification\|explicit protected promotion` | The workflow omitted the offline V1 qualification step. The API child then dropped the selected rotation before archive verification. | Both children forward the selection and qualify the downloaded ZIPs before rotation. All 42 release-gate cases passed. |
+
+The recovered code used the archived API digest and a distinct Worker version bound to the approved generation. In the T063i checks, retirement covered the untouched client. The old link, code and grant each failed neutrally, and a fresh share, open and revoke completed with zero new sends. The opening decision refused pending retirement, retired or missing generation evidence and missing probe results.
+
+#### Offline package results
+
+Both builds used the four public CI fixture settings in the [preparation procedure](./quickstart.md#protected-release-preparation). These hashes identify local fixtures only.
+
+| SHA-256 | Bounded 001 | V1 |
+| --- | --- | --- |
+| ZIP | `855e52c330f0ec744e8194480bb513e36098c95b54932134bc46bb5c3906c93d` | `7e7d5f7576b1bf6ac1a7e0f87bd59e1693b7f77bbaba5d02e440e2fdd0a0af0d` |
+| API modules | `a2a631fdd59d8f4999be2e7a8b3315542923c40aa334365aa5a22f9fc162bb75` | `0555e960011c74e3a24812def82aaa26b70d20996f12a987280980e7b2265684` |
+| Web modules | `3e8c180997b0a71266380f479acf96e6d9b1553233edd94664282ba7914cd3ae` | `482d7f6e5cf72c09006d9d41fce758e5af71edb006eb534a503cd41799d2bce2` |
+| Assets | `fa3a66603b566d2cce8819f9ad039c026682a5df809c2d1aae6956e7f5f4a448` | `f52fab4ad922d21f9f68be1b82c876c3ef61b617c4161114734991139667db95` |
+
+- The supplied V1 ZIP passed both sharing modes and the release gate selection, 43 checks in total. Its delivery digest equals the API manifest above.
+- `packaged-001.config.ts`, `legacy-write.config.ts` and `legacy-questionnaire.config.ts` passed 39, 45 and four cases respectively. The packaged Chromium check passed with zero retries. Home, Family, Newborn and Maternity displayed decoded synthetic images. The browser used only the bounded feed. With earlier responses held and the portraits withdrawn, all four tabs cleared the portraits after 60,001 ms and stayed empty through recovery. The archived feed returned an empty gallery.
+- T069 pricing inspection covered 15 rendered pages from five synthetic Chromium print and PDF files. The default three prices were $250. The revised Family name and $350.50 price fit without overlap in print and PDF. The other two prices stayed unchanged. The separate ID-free revision showed $264.50. The revision labels, currency, and page contents were readable without clipping. Physical print and studio sign-off remain outstanding.
+
+#### Local release checks
+
+- `RI_GET_PROFILE=release pnpm check` passed formatting, lint, type checks, 1,171 tests in 96 files and the production builds. The opt-in diagnostic ran separately. `RI_VERIFY_DIAGNOSTIC=1 pnpm exec vitest run scripts/tests/diagnostic-trial.test.ts` passed, including the expected failing inner retry, readable trace, masked screenshot and privacy scan. `pnpm e2e:isolation` passed as well.
+- With `CI=true` and `RI_GET_PROFILE=release`, `pnpm exec playwright test --workers=5 --retries=0 --grep-invert 'performance\.spec\.ts'` passed 585 tests across Chromium desktop and mobile, Firefox desktop and WebKit desktop and mobile. The five controlled diagnostic entries were skipped by design. This included the sender evidence, owner workflows, 001 regression cases and accessibility checks at 320, 768 and 1280 px. The artifact scan blocked zero of 11 files. Performance ran separately with one worker.
+- The dependency check found no production advisories and one low-severity development advisory. Actionlint 1.7.12 passed the three changed workflows with only the existing `ubuntu-26.04` label warning excluded. These were local runs. Hosted CI, physical devices, previous browser versions, assistive technology and participant testing remain separate.
+- Against the checked-in task lists, bounded 001 publication, both V1 promotion modes and activation all refused 001 T001. No release flags, live-mail settings, domain bindings or studio records were changed.
+
+#### T065i and T068 follow-up checks
+
+`pnpm exec vitest run apps/api/tests/scheduled-dispatch.test.ts apps/web/tests/portfolio.test.tsx -t "protected rotation|prioritizes the first portrait"` initially failed four cases. An enabled API with a mismatched delivery digest returned 409 but replaced the previous verified owner record. All three service galleries also lacked the mobile preview source on later portraits. The release owner now validates the current delivery binding before claiming. Service pages reuse Portfolio’s preview for subsequent images on narrow screens with scripting available. The first portrait and the script-free path retain responsive images. All five selected cases then passed.
+
+The [synthetic performance record](./evidence/t068-rotation-20261216.json) lists every GET, independent session operation, inquiry timing and cold visit. The initial `RI_GET_PROFILE=release` run of `pnpm exec playwright test e2e/performance.spec.ts --workers=1 --retries=0` passed five tests. The cold mobile test failed the service medians. The other 24 project entries were intentionally skipped because the profile runs once on desktop Chromium. The diagnostic scan retained all 18 files with zero blocked.
+
+- With 10 warm-ups and 100 measurements per operation at concurrency five, all 24 GETs passed. The highest p95 was 107.55 ms on `/admin/banners`. Session view, verify and forget p95s were 67.30, 67.48 and 49.12 ms. All 20 synthetic inquiries reached visible acceptance in at most 931.37 ms. These measurements preceded the preview and claim corrections.
+- Among 50 cold visits at 375 × 812 and 4× CPU slowdown, median usability was 3,049.79 ms on Maternity, 3,016.25 ms on Newborn and 3,038.10 ms on Family. The other seven routes passed. All 50 visits met paint, layout shift, JavaScript and visible image limits. The preview requests count toward future hosted traffic estimates. Production field data remains insufficient for mobile and desktop.
+- With the changes applied, the `--project=chromium-desktop -g "five cold mobile" --workers=1 --retries=0` repeat passed all ten routes and all 50 visits. Medians were 2,573.91 ms for Maternity, 2,558.53 ms for Newborn, 2,568.28 ms for Family, 2,284.51 ms for Portfolio and 2,251.53 ms for the verified session. The highest LCP was 1,940 ms, the maximum JavaScript was 219,155 bytes and above-fold images peaked at 65,404 bytes. The scan blocked zero of 23 files. This establishes local performance only.
+
+Both offline ZIPs were rebuilt after the two corrections. Use the following hashes for these final local checks. The new V1 archive passed the 43 package and release tests. The bounded archive passed the 39 selected recovery checks and the four-page Chromium withdrawal case. Neither ZIP has hosted qualification.
+
+| SHA-256 after the corrections | Bounded 001 | V1 |
+| --- | --- | --- |
+| ZIP | `803c0e3a5a4bddd253369de28d74d47e704348457f3c50cb788dba9a8c08dbc9` | `1fe10751c59f3fcf7e614efede815d814263dd2deb01ec2a736d51cc7fe3a1d0` |
+| API modules | `0b30068f824ce5f4c2289cddfaddfa53c9a43af8e6a4c3aaf835d1a496e41e57` | `8a745c5c87eca918c784936ff89350d10a8e3274cb71c6f32e22191e7ff157a9` |
+| Web modules | `3e8c180997b0a71266380f479acf96e6d9b1553233edd94664282ba7914cd3ae` | `17b30f0200df82a5276390bbeba2e3d8ba231f0225eccb70962df9aa834d9816` |
+| Assets | `fa3a66603b566d2cce8819f9ad039c026682a5df809c2d1aae6956e7f5f4a448` | `0c077b70c9fb0fe4a3bf3872e34fc3fc1900f9e7d2c6207c127eda90a992d09f` |
+
+The final `legacy-write.config.ts` and `legacy-questionnaire.config.ts` selections passed 45 and four checks. The five-project repeat of `e2e/seo.spec.ts`, `e2e/portfolio.spec.ts`, `e2e/pricing.spec.ts` and `e2e/accessibility.spec.ts` passed 155 cases with five workers and zero retries. The artifact scan blocked zero of 32 files. Pixel and text comparisons of the five new Chromium pricing files with the 15 pages reviewed above found differences only on publication timestamp lines.
+
+The final `RI_GET_PROFILE=release pnpm check` passed formatting, lint, type checking, 1,174 tests in 96 files and the production builds. The single opt-in diagnostic passed in the separate trial above. The final repository scan blocked zero of 723 files. T065i is complete locally. The parent T065 and the hosted rehearsals remain open.

@@ -74,16 +74,17 @@ export async function probeSharing({ clientId, webOrigin, mode, send, measure, r
   }
   const current = await read(await send(path, 'GET'));
   if (current.linkState !== 'private' || current.sharingEnabled !== (mode === 'on')) fail();
-  const response = await send(path, 'PUT', {
-    shared: true,
-    addressConfirmed: true,
-    confirmedAddress: current.verificationAddress,
-    expectedRevision: current.sharingRevision,
-    reviewedOtherClientCount: current.otherClientCount,
-  });
+  const share = () =>
+    send(path, 'PUT', {
+      shared: true,
+      addressConfirmed: true,
+      confirmedAddress: current.verificationAddress,
+      expectedRevision: current.sharingRevision,
+      reviewedOtherClientCount: current.otherClientCount,
+    });
   let outcome;
   if (mode === 'off') {
-    const owner = await refusal(response, 409, 'session_sharing_off');
+    const owner = await refusal(await share(), 409, 'session_sharing_off');
     const clients = [];
     const token = '0'.repeat(64);
     for (const [action, body] of [
@@ -95,20 +96,37 @@ export async function probeSharing({ clientId, webOrigin, mode, send, measure, r
       clients.push(await refusal(await client(action, body), 404, 'not_available'));
     outcome = { owner, clients };
   } else {
-    const shared = await read(response);
-    const link = URL.parse(shared.shareUrl ?? '');
-    if (!link || link.origin !== webOrigin) return fail();
-    const token = link.pathname.slice(3);
+    let shared: z.infer<typeof ownerSessionShareSchema> | undefined;
+    let token: string;
+    let refused = false;
     try {
+      const response = await share();
+      refused = response.status >= 400 && response.status < 500;
+      shared = await read(response);
+      const link = URL.parse(shared.shareUrl ?? '');
+      if (!link || link.origin !== webOrigin) return fail();
+      token = link.pathname.slice(3);
       const view = await client('view', { token });
       const parsed = sessionViewSchema.safeParse(await view.json());
       if (view.status !== 200 || !parsed.success || parsed.data.status !== 'verification_required')
         fail();
     } finally {
-      const revoked = await read(
-        await send(path, 'PUT', { shared: false, expectedRevision: shared.sharingRevision }),
-      );
-      if (revoked.linkState !== 'private') fail();
+      // A lost or malformed reply may follow a committed PUT. Read the
+      // dedicated fixture again, never retry the share or override a 409.
+      if (!refused) {
+        const active = shared ?? (await read(await send(path, 'GET')));
+        if (active.linkState !== 'private') {
+          if (
+            active.linkState !== 'shared' ||
+            active.verificationAddress !== current.verificationAddress
+          )
+            fail();
+          const revoked = await read(
+            await send(path, 'PUT', { shared: false, expectedRevision: active.sharingRevision }),
+          );
+          if (revoked.linkState !== 'private') fail();
+        }
+      }
     }
     const revoked = await refusal(await client('view', { token }), 404, 'not_available');
     outcome = { shared: true, view: 'verification_required', revoked };

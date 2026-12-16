@@ -26,6 +26,7 @@ export function ServicePage({ type }: { type: ShootType }) {
       </section>
       <section aria-label={`${title} portfolio`}>
         <Gallery
+          mobilePreviews
           images={data?.gallery ?? []}
           categoryId={data?.categories.find((c) => c.serviceKey === type)?.id ?? ''}
           loading={!data}

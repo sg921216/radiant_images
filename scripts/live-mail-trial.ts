@@ -123,6 +123,7 @@ function validate(p: TrialPlan) {
     throw Error('Trial approval missing');
   if (
     !manifests(p.artifacts).slice(0, 4).every(digest) ||
+    (p.trial === 'T073' && p.artifacts.delivery !== p.artifacts.api) ||
     !opaque(p.artifacts.webVersion) ||
     !opaque(p.artifacts.apiVersion)
   )

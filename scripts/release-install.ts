@@ -40,7 +40,14 @@ const cli = join(
   'bin/wrangler.js',
 );
 
-function upload(service: 'api' | 'web', tag: string, values: Settings, registry: string) {
+export function uploadVersion(
+  service: 'api' | 'web',
+  tag: string,
+  values: Settings,
+  registry: string,
+  signingKey?: string,
+) {
+  if (!/^[a-f0-9]{32}$/.test(tag)) throw Error('Invalid release version tag');
   const report = resolve('.wrangler', tag + '.jsonl');
   const secrets = resolve('.wrangler', tag + '.secret');
   const args = [
@@ -54,10 +61,14 @@ function upload(service: 'api' | 'web', tag: string, values: Settings, registry:
     tag,
   ];
   if (service === 'api') {
-    writeFileSync(secrets, JSON.stringify({ RELEASE_CREDENTIALS: registry }), {
-      flag: 'wx',
-      mode: 0o600,
-    });
+    writeFileSync(
+      secrets,
+      JSON.stringify({ RELEASE_CREDENTIALS: registry, AUTH_KEY: signingKey }),
+      {
+        flag: 'wx',
+        mode: 0o600,
+      },
+    );
     args.push('--secrets-file', secrets);
   }
   try {
@@ -182,7 +193,7 @@ export function predecessorInputs(values: Settings) {
     prepareRelease(service, values);
     if (JSON.stringify(pair()) !== JSON.stringify(input.pair))
       throw Error('Package changed during upload');
-    const version = upload(service, tag, values, registry);
+    const version = uploadVersion(service, tag, values, registry);
     if ((await provider.lookup(service, tag)) !== version) throw Error('Worker upload unverified');
     return version;
   }

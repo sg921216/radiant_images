@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import {
   SERVICE_CATEGORY_IDS,
@@ -76,6 +77,34 @@ function renderPortfolio(id = '') {
 }
 const allFilter = /^all(?: photos)?$/i;
 afterEach(() => vi.restoreAllMocks());
+
+test.each(SHOOT_TYPES)('%s prioritizes the first portrait and upgrades mobile previews', (type) => {
+  const gallery = photos.slice(0, 3).map((photo) => ({
+    ...photo,
+    categoryId: SERVICE_CATEGORY_IDS[type],
+  }));
+  vi.spyOn(content, 'usePublicContent').mockReturnValue(published({ ...base, gallery }));
+  const page = (
+    <MemoryRouter>
+      <ServicePage type={type} />
+    </MemoryRouter>
+  );
+  const initial = document.createElement('div');
+  initial.innerHTML = renderToStaticMarkup(page);
+  const figures = initial.querySelectorAll('.gallery figure');
+  expect(figures).toHaveLength(3);
+  expect(figures[0]!.querySelector('source')).toBeNull();
+  expect(figures[0]!.querySelector('img')).toHaveAttribute('fetchpriority', 'high');
+  for (const index of [1, 2]) {
+    const preview = figures[index]!.querySelector('source');
+    expect(preview).toHaveAttribute('media', '(max-width: 700px) and (scripting: enabled)');
+    expect(preview).toHaveAttribute('srcset', gallery[index]!.urls.thumb);
+    expect(figures[index]!.querySelector('img')?.srcset).toContain(gallery[index]!.urls.full);
+  }
+  const { container } = render(page);
+  expect(container.querySelector('.gallery source')).toBeNull();
+  expect(photoNames(container)).toEqual(gallery.map((photo) => photo.altText));
+});
 
 test('interactive Portfolio upgrades mobile previews to the responsive photographs', () => {
   vi.spyOn(content, 'usePublicContent').mockReturnValue(published());

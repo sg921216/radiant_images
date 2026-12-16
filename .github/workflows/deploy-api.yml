@@ -20,6 +20,9 @@ on:
       publish:
         required: true
         type: boolean
+      rotation:
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
@@ -34,6 +37,9 @@ jobs:
         run: |
           echo "Select at most one bounded 001 operation with sharing off."
           exit 1
+      - name: Reject incompatible signing rotation requests
+        if: inputs.rotation != 'none' && (inputs.operation != 'promote' || inputs.install || inputs.publish || (inputs.rotation != 'deploy' && inputs.rotation != 'recover'))
+        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -58,6 +64,7 @@ jobs:
           RELEASE_DESTINATION_PROFILE: ${{ secrets.RELEASE_DESTINATION_PROFILE }}
         with:
           service: api
+          rotation: ${{ inputs.rotation }}
           account: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           read-token: ${{ secrets.RELEASE_READ_TOKEN }}
           routing-token: ${{ secrets.RELEASE_ROUTING_READ_TOKEN }}

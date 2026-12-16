@@ -46,6 +46,28 @@ export const releaseIntent = z.strictObject({
   intended: deployment,
 });
 export type ReleaseIntent = z.infer<typeof releaseIntent>;
+const service = z.enum(['api', 'web', 'recovery']);
+const uploadTag = z.string().regex(/^[a-f0-9]{32}$/);
+const ticket = z.strictObject({ tag: uploadTag, version: z.uuid().optional() });
+const rotation = z.strictObject({
+  scope: digest,
+  uploads: z.partialRecord(service, ticket),
+});
+const rotationRequest = z.strictObject({
+  releaseId: id,
+  plan: releaseIntent,
+  prior: deployment,
+  scope: digest,
+});
+const rotationEffect = z.enum(['block', 'deploy-api', 'deploy-web', 'recover-web', 'rollback']);
+export const rotationCommand = z.discriminatedUnion('action', [
+  rotationRequest.extend({ action: z.literal('claim') }),
+  rotationRequest.extend({ action: z.literal('status') }),
+  rotationRequest.extend({ action: z.literal('reserve'), service }),
+  rotationRequest.extend({ action: z.literal('bind'), service, tag: uploadTag, version: z.uuid() }),
+  rotationRequest.extend({ action: z.literal('begin'), effect: rotationEffect }),
+  rotationRequest.extend({ action: z.literal('complete'), effect: rotationEffect, token: id }),
+]);
 export class ReleaseConflict extends Error {}
 export const releaseSchedules = ['*/5 * * * *', '0 3 * * *'] as const;
 
@@ -75,6 +97,7 @@ const action = z.enum([
   'triggers',
   'deploy-api',
   'deploy-web',
+  'recover-web',
   'capture',
   'migrate',
   'resume',
@@ -157,6 +180,7 @@ const clearance = z.strictObject({
 });
 const record = z.strictObject({
   intent: releaseIntent,
+  rotation: rotation.optional(),
   webUpload: z
     .strictObject({
       tag: z.string().regex(/^[a-f0-9]{32}$/),
@@ -250,8 +274,28 @@ export class ReleaseOwner {
       throw Error('Concurrent release transition');
   }
 
-  async claim(original: boolean, webUpload?: State['webUpload']) {
+  async claim(
+    original: boolean,
+    webUpload?: State['webUpload'],
+    rotate?: {
+      scope: string;
+      prior: ReleaseIntent['intended'];
+      generation: string;
+    },
+  ) {
     const row = await this.read();
+    if (
+      rotate &&
+      (!row ||
+        row.store !== this.coordinator ||
+        row.state.phase !== 'finished' ||
+        row.state.intent.schema !== '0004' ||
+        row.state.signing?.approved !== rotate.generation ||
+        rotate.generation === this.plan.signingGeneration ||
+        JSON.stringify(row.state.recovery?.pair ?? row.state.intent.intended) !==
+          JSON.stringify(rotate.prior))
+    )
+      throw new ReleaseConflict('Rotation requires the verified prior deployment');
     if (row && row.state.intent.target !== this.plan.target) throw Error('Wrong target');
     if (
       webUpload &&
@@ -337,6 +381,7 @@ export class ReleaseOwner {
       throw Error('Original target requires first installation');
     await this.save(row?.store ?? this.initial, row?.version ?? null, {
       intent: this.plan,
+      ...(rotate && { rotation: { scope: rotate.scope, uploads: {} } }),
       ...(webUpload && { webUpload }),
       ...(keys && { signing: keys, previous, previousGeneration: row?.state.signing?.approved }),
       ...(this.plan.schema === '0004' &&
@@ -344,6 +389,148 @@ export class ReleaseOwner {
       phase: 'claimed',
       pending: null,
     });
+  }
+
+  // Reserve each inactive upload once before the provider allocates a version.
+  // The operator can only bind those IDs, never replace stored manifests or keys.
+  async rotate(
+    command: z.infer<typeof rotationCommand>,
+    runtime: {
+      apiVersion: string;
+      sharingMode: string;
+      generation: string;
+      delivery: string | undefined;
+    },
+  ) {
+    const { action, prior, scope, plan } = command;
+    const reject = () => {
+      throw new ReleaseConflict('Unverified signing rotation');
+    };
+    if (
+      plan.operation !== 'promote' ||
+      plan.schema !== '0004' ||
+      !plan.signingGeneration ||
+      plan.intended.apiVersion !== 'pending-api' ||
+      plan.intended.webVersion !== 'pending-web' ||
+      prior.apiVersion !== plan.starting.apiVersion ||
+      prior.webVersion !== plan.starting.webVersion ||
+      plan.intended.sharingMode !== prior.sharingMode ||
+      runtime.sharingMode !== prior.sharingMode
+    )
+      return reject();
+    let row = await this.read();
+    if (action === 'claim' && row?.state.phase === 'finished') {
+      // A refusal must leave the last verified deployment available for the next claim.
+      if (
+        runtime.apiVersion !== prior.apiVersion ||
+        (runtime.sharingMode === 'on' && runtime.delivery !== prior.api)
+      )
+        return reject();
+      await this.claim(false, undefined, { scope, prior, generation: runtime.generation });
+      row = await this.read();
+    }
+    if (!row || row.store !== this.coordinator || row.state.phase === 'finished') return reject();
+    const { state, store, version } = row;
+    const request = state.rotation;
+    if (
+      !request ||
+      request.scope !== scope ||
+      !state.signing ||
+      !state.previousGeneration ||
+      state.signing.approved !== plan.signingGeneration ||
+      JSON.stringify(state.previous) !== JSON.stringify(prior)
+    )
+      return reject();
+    const { uploads } = request;
+    const intended = {
+      ...plan.intended,
+      apiVersion: uploads.api?.version ?? 'pending-api',
+      webVersion: uploads.web?.version ?? 'pending-web',
+    };
+    if (!same(state.intent, { ...plan, intended })) return reject();
+    const original = runtime.apiVersion === prior.apiVersion;
+    const recovered = runtime.apiVersion === uploads.recovery?.version;
+    if (
+      runtime.sharingMode === 'on' &&
+      runtime.delivery !== (original || recovered ? prior.api : intended.api)
+    )
+      return reject();
+    if (
+      original
+        ? runtime.generation !== state.previousGeneration
+        : (!recovered && runtime.apiVersion !== uploads.api?.version) ||
+          runtime.generation !== state.signing.approved
+    )
+      return reject();
+    if (action === 'reserve' || action === 'bind') {
+      if (!original || state.phase !== 'claimed' || state.pending) return reject();
+      const issued = uploads[command.service];
+      if (action === 'reserve') {
+        if (issued) return { ...issued, upload: false };
+        const tag = crypto.randomUUID().replaceAll('-', '');
+        uploads[command.service] = { tag };
+        await this.save(store, version, state);
+        return { tag, upload: true };
+      }
+      if (
+        !issued ||
+        issued.tag !== command.tag ||
+        Object.values(plan.starting).includes(command.version) ||
+        (issued.version && issued.version !== command.version) ||
+        Object.values(uploads).some(
+          (other) => other !== issued && other.version === command.version,
+        )
+      )
+        return reject();
+      issued.version = command.version;
+      if (command.service === 'api') state.intent.intended.apiVersion = command.version;
+      if (command.service === 'web') state.intent.intended.webVersion = command.version;
+      await this.save(store, version, state);
+      return { ...issued, upload: false };
+    }
+    const bound = new ReleaseOwner(this.initial, this.coordinator, state.intent);
+    if (action === 'begin' || action === 'complete') {
+      const { effect } = command;
+      if (effect !== 'block' && state.signing.pending) return reject();
+      if (!uploads.api?.version || !uploads.web?.version || !uploads.recovery?.version)
+        return reject();
+      const expected = {
+        block: prior.apiVersion,
+        'deploy-api': action === 'begin' ? prior.apiVersion : intended.apiVersion,
+        'deploy-web': intended.apiVersion,
+        'recover-web': intended.apiVersion,
+        rollback: action === 'begin' ? intended.apiVersion : uploads.recovery.version,
+      };
+      if (runtime.apiVersion !== expected[effect]) return reject();
+      if (action === 'begin') {
+        if (effect === 'deploy-web' && state.phase !== 'deploy-api') return reject();
+        if (
+          effect === 'rollback' &&
+          !['deploy-api', 'recover-web', 'capture'].includes(state.phase)
+        )
+          return reject();
+        await bound.begin(
+          effect,
+          effect === 'rollback'
+            ? {
+                pair: { ...prior, apiVersion: uploads.recovery.version },
+                excludedKeys: [],
+                strategy: 'code',
+                sourcePauseId: state.capture?.pauseId,
+                signingGeneration: state.signing.approved,
+              }
+            : undefined,
+        );
+      } else await bound.complete(effect, command.token);
+    }
+    const current = (await bound.owned()).state;
+    return {
+      phase: current.phase,
+      pending: current.pending,
+      pauseId: current.capture?.pauseId,
+      uploads: current.rotation!.uploads,
+      retirementPending: !!current.signing?.pending,
+    };
   }
 
   // The API serving the previously verified pair remains in place. Reserve
@@ -733,8 +920,9 @@ export class ReleaseOwner {
       triggers: ['block'],
       'deploy-api': initial ? ['triggers'] : ['capture', 'migrate'],
       'deploy-web': initial || modeOnly ? [] : ['capture', 'deploy-api'],
+      'recover-web': state.rotation ? ['deploy-web'] : [],
       capture: initial ? [] : ['block', 'deploy-api'],
-      rollback: initial ? [] : ['capture', 'migrate', 'deploy-api', 'deploy-web'],
+      rollback: initial ? [] : ['capture', 'migrate', 'deploy-api', 'deploy-web', 'recover-web'],
       resume: initial ? [] : [modeOnly ? 'deploy-api' : 'deploy-web', 'rollback'],
       open: initial ? [] : ['resume'],
     };
@@ -881,7 +1069,7 @@ export class ReleaseOwner {
         match.releaseId !== this.plan.releaseId ||
         JSON.stringify(deployment.strip().parse(match)) !== JSON.stringify(expected) ||
         (expected.sharingMode === 'on'
-          ? !match.verificationRunId || !match.deliveryDigest
+          ? !match.verificationRunId || match.deliveryDigest !== expected.api
           : !!match.verificationRunId)
       )
         throw Error('Missing final delivery match under Settings hold');
