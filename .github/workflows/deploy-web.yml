@@ -17,6 +17,9 @@ on:
       install:
         required: true
         type: boolean
+      publish:
+        required: true
+        type: boolean
 permissions:
   contents: read
 jobs:
@@ -53,3 +56,7 @@ jobs:
           account: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           read-token: ${{ secrets.RELEASE_READ_TOKEN }}
           routing-token: ${{ secrets.RELEASE_ROUTING_READ_TOKEN }}
+          publish: ${{ inputs.publish }}
+          publish-token: ${{ inputs.publish && secrets.RELEASE_PUBLISH_TOKEN || '' }}
+          operator: ${{ inputs.publish && secrets.RELEASE_OPERATOR || '' }}
+          status-digest: ${{ inputs.publish && secrets.RELEASE_STATUS_DIGEST || '' }}

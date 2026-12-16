@@ -1,4 +1,4 @@
-import rows from './local-seed.json';
+import rows from './local-seed.json' with { type: 'json' };
 export function localSeedRows(build: '001' | 'V1' = 'V1') {
   return rows.filter((row) => build === 'V1' || row.schemaVersion !== 2);
 }

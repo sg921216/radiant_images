@@ -71,6 +71,7 @@ function edge() {
     const base = '/zones/' + zone + '/rulesets/' + rulesetId + '/rules';
     const body = (await request.json()) as Record<string, unknown>;
     changes.push({ path, method: request.method, body });
+    if (path === '/zones/' + zone + '/purge_cache') return result({ id: zone });
     if (path !== base && path !== base + '/' + ruleId) throw Error('Unexpected rule URL');
     rules = [{ ...body, id: ruleId }, unrelated];
     return result({ id: rulesetId, rules });
@@ -109,6 +110,31 @@ test('rejects the live tester bindings, aliases and unverifiable routing before 
     await expect(ingress.block()).rejects.toThrow();
     expect(changes).toEqual([]);
   }
+});
+
+test('a predecessor purge requires both denials, targets both feed prefixes and verifies reopening', async () => {
+  const { ingress, changes, state } = edge();
+  await expect(ingress.purgeBootstrap()).rejects.toThrow();
+  await ingress.block();
+  state.denyApi = false;
+  await expect(ingress.purgeBootstrap()).rejects.toThrow();
+  state.denyApi = true;
+  await ingress.purgeBootstrap();
+  expect(changes.slice(1)).toEqual([
+    {
+      path: '/zones/' + zone + '/purge_cache',
+      method: 'POST',
+      body: {
+        prefixes: [
+          'api.radiantimagesct.com/public/bootstrap',
+          'api.radiantimagesct.com/public/001/bootstrap',
+        ],
+      },
+    },
+  ]);
+  await expect(ingress.verifyOpen()).rejects.toThrow();
+  await ingress.open();
+  await ingress.verifyOpen();
 });
 
 test('blocks both exact hosts with one rule and opens only after two independent external denials', async () => {

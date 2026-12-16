@@ -19,7 +19,7 @@ type Settings = Record<string, string | undefined>;
 const hash = (input: string | Buffer) => createHash('sha256').update(input).digest('hex');
 const pinned = z.string().regex(/^[a-f0-9]{64}$/);
 const approved = z.object({
-  installation: z.literal('original'),
+  installation: z.enum(['original', 'qualified']),
   apiVersion: z.uuid(),
   webVersion: z.uuid(),
 });
@@ -98,14 +98,7 @@ function upload(service: 'api' | 'web', tag: string, values: Settings, registry:
   }
 }
 
-export async function runInstallation(values: Settings) {
-  if (
-    values.RELEASE_OPERATION !== 'publish-bounded-001' ||
-    values.SESSION_SHARING_ENABLED !== 'false' ||
-    values.RELEASE_INSTALL !== 'true' ||
-    values.SERVICE !== 'api'
-  )
-    throw Error('Expected a protected first installation');
+export function predecessorInputs(values: Settings) {
   const releaseId = releaseIntent.shape.releaseId.parse(values.RELEASE_ID);
   const target = releaseIntent.shape.target.parse(values.API_WORKER_NAME);
   const operator = z
@@ -126,22 +119,28 @@ export async function runInstallation(values: Settings) {
     JSON.parse(readFileSync(values.RELEASE_TARGET_SNAPSHOT!, 'utf8')),
   );
   const qualification = JSON.parse(readFileSync(values.RELEASE_QUALIFICATION!, 'utf8'));
-  const check = coverage.parse(qualification.predecessor?.legacyCoverage);
+  const check =
+    original.installation === 'original'
+      ? coverage.parse(qualification.predecessor?.legacyCoverage)
+      : undefined;
   if (
-    check.target !== target ||
-    check.releaseId !== releaseId ||
-    check.database !== values.D1_DATABASE_ID ||
-    check.mediaBucket !== values.MEDIA_BUCKET ||
-    check.recoveryBucket !== values.RECOVERY_BUCKET ||
-    check.originalApi !== original.apiVersion ||
-    check.originalWeb !== original.webVersion ||
-    check.mediaBucket === check.recoveryBucket
+    check &&
+    (check.target !== target ||
+      check.releaseId !== releaseId ||
+      check.database !== values.D1_DATABASE_ID ||
+      check.mediaBucket !== values.MEDIA_BUCKET ||
+      check.recoveryBucket !== values.RECOVERY_BUCKET ||
+      check.originalApi !== original.apiVersion ||
+      check.originalWeb !== original.webVersion ||
+      check.mediaBucket === check.recoveryBucket)
   )
     throw Error('Legacy coverage belongs to another target');
   const bucket = z
     .string()
     .regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/)
     .parse(values.RECOVERY_BUCKET);
+  if (!values.MEDIA_BUCKET || values.MEDIA_BUCKET === bucket)
+    throw Error('Missing separate media binding');
   const provider = installationProvider(values);
   const ingress = cloudflareIngress(values);
   const scope = {
@@ -155,7 +154,7 @@ export async function runInstallation(values: Settings) {
     return { api: api.sha256, web: web.sha256, assets: assets.sha256 };
   };
   // Re-run all gates and regenerate both configurations on the checked bytes.
-  prepareRelease('api', values);
+  if (check) prepareRelease('api', values);
   prepareRelease('web', values);
   const input = {
     releaseId,
@@ -164,21 +163,44 @@ export async function runInstallation(values: Settings) {
     pair: pair(),
     package: digest,
     tooling: values.RELEASE_TOOLING!,
-    boundary: check.from,
     bindings: hash(
       JSON.stringify([
         values.CLOUDFLARE_ACCOUNT_ID,
         values.WEB_WORKER_NAME,
         values.WEB_ORIGIN,
         values.API_ORIGIN,
-        check.database,
-        check.mediaBucket,
+        values.D1_DATABASE_ID,
+        values.MEDIA_BUCKET,
         bucket,
         registry,
         values.PUBLIC_CONTACT_EMAIL,
       ]),
     ),
   };
+  async function uploadChecked(service: 'api' | 'web', tag: string) {
+    await ingress.verifyRoutes();
+    prepareRelease(service, values);
+    if (JSON.stringify(pair()) !== JSON.stringify(input.pair))
+      throw Error('Package changed during upload');
+    const version = upload(service, tag, values, registry);
+    if ((await provider.lookup(service, tag)) !== version) throw Error('Worker upload unverified');
+    return version;
+  }
+  return { input, boundary: check?.from, scope, bucket, provider, ingress, uploadChecked };
+}
+
+export async function runInstallation(values: Settings) {
+  if (
+    values.RELEASE_OPERATION !== 'publish-bounded-001' ||
+    values.SESSION_SHARING_ENABLED !== 'false' ||
+    values.RELEASE_INSTALL !== 'true' ||
+    values.SERVICE !== 'api'
+  )
+    throw Error('Expected a protected first installation');
+  const { input, boundary, scope, bucket, provider, ingress, uploadChecked } =
+    predecessorInputs(values);
+  if (!boundary) throw Error('Expected an original API');
+  const { releaseId, target } = input;
   await ingress.verifyRoutes();
   const configPath = resolve('.wrangler/installation-storage.jsonc');
   writeFileSync(
@@ -201,19 +223,10 @@ export async function runInstallation(values: Settings) {
   });
   try {
     const recovery = proxy.env.RECOVERY;
-    return await installPredecessor(input, trialStore(recovery), {
+    return await installPredecessor({ ...input, boundary }, trialStore(recovery), {
       ...provider,
       ...ingress,
-      async upload(service, tag) {
-        await ingress.verifyRoutes();
-        prepareRelease(service, values);
-        if (JSON.stringify(pair()) !== JSON.stringify(input.pair))
-          throw Error('Package changed during upload');
-        const version = upload(service, tag, values, registry);
-        if ((await provider.lookup(service, tag)) !== version)
-          throw Error('Worker upload unverified');
-        return version;
-      },
+      upload: uploadChecked,
       async legacy() {
         const entry = await recovery.get('releases/' + target + '/' + releaseId + '/legacy.json');
         return entry ? entry.json() : null;

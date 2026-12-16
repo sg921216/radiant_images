@@ -17,6 +17,9 @@ on:
       install:
         required: true
         type: boolean
+      publish:
+        required: true
+        type: boolean
 permissions:
   contents: read
 jobs:
@@ -27,9 +30,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Reject incompatible first-install requests
-        if: inputs.install && (inputs.operation != 'publish-bounded-001' || inputs.sharing)
+        if: (inputs.install && inputs.publish) || ((inputs.install || inputs.publish) && (inputs.operation != 'publish-bounded-001' || inputs.sharing))
         run: |
-          echo "First installation requires publish-bounded-001 with sharing off."
+          echo "Select at most one bounded 001 operation with sharing off."
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

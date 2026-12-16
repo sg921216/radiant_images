@@ -157,6 +157,14 @@ const clearance = z.strictObject({
 });
 const record = z.strictObject({
   intent: releaseIntent,
+  webUpload: z
+    .strictObject({
+      tag: z.string().regex(/^[a-f0-9]{32}$/),
+      scope: digest,
+      version: z.uuid().optional(),
+    })
+    .optional(),
+  clearedAt: z.iso.datetime({ precision: 3 }).optional(),
   signing: signing.optional(),
   previous: deployment.optional(),
   previousGeneration: digest.optional(),
@@ -242,9 +250,23 @@ export class ReleaseOwner {
       throw Error('Concurrent release transition');
   }
 
-  async claim(original: boolean) {
+  async claim(original: boolean, webUpload?: State['webUpload']) {
     const row = await this.read();
     if (row && row.state.intent.target !== this.plan.target) throw Error('Wrong target');
+    if (
+      webUpload &&
+      (!row ||
+        row.store !== this.coordinator ||
+        row.state.phase !== 'finished' ||
+        row.state.intent.schema !== '0003' ||
+        this.plan.operation !== 'publish-bounded-001' ||
+        this.plan.schema !== '0003' ||
+        this.plan.intended.sharingMode !== 'off' ||
+        this.plan.intended.api !== (row.state.recovery?.pair ?? row.state.intent.intended).api ||
+        JSON.stringify(versions.parse(this.plan.starting)) !==
+          JSON.stringify(versions.strip().parse(this.plan.intended)))
+    )
+      throw new ReleaseConflict('Expected the qualified 001 deployment');
     if (row && row.state.phase !== 'finished') {
       if (!same(row.state.intent, this.plan)) throw Error('Another release owns this target');
       return;
@@ -315,12 +337,94 @@ export class ReleaseOwner {
       throw Error('Original target requires first installation');
     await this.save(row?.store ?? this.initial, row?.version ?? null, {
       intent: this.plan,
+      ...(webUpload && { webUpload }),
       ...(keys && { signing: keys, previous, previousGeneration: row?.state.signing?.approved }),
       ...(this.plan.schema === '0004' &&
         row?.state.intent.schema === '0003' && { initialCutover: true }),
       phase: 'claimed',
       pending: null,
     });
+  }
+
+  // The API serving the previously verified pair remains in place. Reserve
+  // ownership before uploading, then bind the provider-assigned web ID once.
+  async reserveWeb(
+    scope: string,
+    observedWebVersion: string,
+    binding?: { tag: string; webVersion: string },
+  ) {
+    const row = await this.read();
+    if (!row || row.store !== this.coordinator)
+      throw new ReleaseConflict('Missing permanent owner');
+    const { state, version, store } = row;
+    if (
+      observedWebVersion !== this.plan.starting.webVersion &&
+      (binding ||
+        state.intent.releaseId !== this.plan.releaseId ||
+        observedWebVersion !== state.webUpload?.version)
+    )
+      throw new ReleaseConflict('Serving web version changed');
+    if (state.phase === 'finished' && !binding && state.intent.releaseId !== this.plan.releaseId) {
+      const tag = crypto.randomUUID().replaceAll('-', '');
+      await this.claim(false, { tag, scope });
+      return { tag, upload: true };
+    }
+    const ticket = state.webUpload;
+    const original = {
+      ...state.intent,
+      intended: { ...state.intent.intended, webVersion: state.intent.starting.webVersion },
+    };
+    if (!ticket || ticket.scope !== scope || !same(original, this.plan))
+      throw new ReleaseConflict('Conflicting web upload');
+    if (binding) {
+      if (
+        binding.tag !== ticket.tag ||
+        state.phase !== 'claimed' ||
+        state.pending ||
+        Object.values(this.plan.starting).includes(binding.webVersion) ||
+        (ticket.version && ticket.version !== binding.webVersion)
+      )
+        throw new ReleaseConflict('Unexpected web version');
+      ticket.version = binding.webVersion;
+      state.intent.intended.webVersion = binding.webVersion;
+      await this.save(store, version, state);
+    }
+    return { tag: ticket.tag, upload: false, webVersion: ticket.version };
+  }
+
+  async predecessorStatus() {
+    const row = await this.read();
+    if (
+      !row ||
+      row.store !== this.coordinator ||
+      !same(row.state.intent, this.plan) ||
+      (row.state.webUpload && row.state.webUpload.version !== this.plan.intended.webVersion)
+    )
+      throw new ReleaseConflict('Unverified predecessor ownership');
+    const { phase, pending, capture, clearedAt, finished } = row.state;
+    return { phase, pending, pauseId: capture?.pauseId, clearedAt, soleFrom: finished?.at };
+  }
+
+  async beginPredecessor(
+    effect: 'block' | 'deploy-web' | 'resume' | 'open',
+    pauseId?: string,
+    clearedAt?: string,
+  ) {
+    const { state } = await this.owned();
+    if (
+      this.plan.operation !== 'publish-bounded-001' ||
+      this.plan.schema !== '0003' ||
+      (effect === 'open' &&
+        (!clearedAt || !state.resumeAt || clearedAt < state.resumeAt || clearedAt > now()))
+    )
+      throw new ReleaseConflict('Unverified predecessor transition');
+    await this.begin(effect, { pauseId, clearedAt });
+  }
+
+  async confirmPredecessor(effect: 'block' | 'deploy-web' | 'resume' | 'open', token: string) {
+    if (this.plan.operation !== 'publish-bounded-001' || this.plan.schema !== '0003')
+      throw new ReleaseConflict('Unexpected release');
+    await this.complete(effect, token);
   }
 
   private async owned() {
@@ -599,7 +703,19 @@ export class ReleaseOwner {
     evidence?: unknown,
     beforeOpening?: () => Promise<void>,
   ) {
+    const pending = await this.begin(action, evidence, beforeOpening);
+    await change();
+    await this.complete(action, pending.token);
+  }
+
+  private async begin(
+    action: Exclude<Action, 'migrate'>,
+    evidence?: unknown,
+    beforeOpening?: () => Promise<void>,
+  ) {
     const { store, state, version } = await this.owned();
+    if (state.webUpload && !state.webUpload.version)
+      throw new ReleaseConflict('Web upload pending');
     if (state.pending) throw Error('Reconcile the pending operation first');
     const initial = store === this.initial;
     const modeOnly =
@@ -727,6 +843,7 @@ export class ReleaseOwner {
       }
       state.writeResume = { releaseId: this.plan.releaseId, pauseId };
       state.resumeAt = now();
+      delete state.clearedAt;
       delete state.probe;
       delete state.opening;
       delete state.delivery;
@@ -786,10 +903,17 @@ export class ReleaseOwner {
     // A failed summary read-back is safe to retry. It must not leave an
     // indeterminate edge request or run until the entire proof has passed.
     if (action === 'open') await beforeOpening?.();
+    if (
+      action === 'open' &&
+      this.plan.schema === '0003' &&
+      evidence &&
+      typeof evidence === 'object' &&
+      'clearedAt' in evidence
+    )
+      state.clearedAt = z.iso.datetime({ precision: 3 }).parse(evidence.clearedAt);
     const pending = { action, token: crypto.randomUUID() };
     await this.save(store, version, { ...state, pending });
-    await change();
-    await this.complete(action, pending.token);
+    return pending;
   }
 
   async reconcile(action: Exclude<Action, 'migrate'>, verified: () => Promise<boolean>) {
@@ -802,7 +926,7 @@ export class ReleaseOwner {
   private async complete(action: Action, token: string) {
     const { store, state, version } = await this.owned();
     if (state.pending?.token !== token || state.pending.action !== action)
-      throw Error('Stale provider completion');
+      throw new ReleaseConflict('Stale provider completion');
     await this.save(store, version, {
       ...state,
       pending: null,

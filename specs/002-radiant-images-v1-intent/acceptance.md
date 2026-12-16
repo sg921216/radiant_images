@@ -117,7 +117,7 @@ Every row below is planned until its referenced tests or observations are record
 | T063j | Updating an enabled release | Behavioral failure with controlled fixtures | Open |
 | T063k | Predecessor web build | Behavioral failure with controlled fixtures | Open |
 | T065a | Gate evaluation | Local qualification and refusal checks passed. Protected upload and serving history remain open. | Open |
-| T065b | Release ownership and private-by-default configuration | Passing control and refusal on the implemented workflow | Open |
+| T065b | Release ownership and private-by-default configuration | [Private ownership, interruption and reclosure](#bounded-001-publication-and-package-checks) passed locally. Both deployed host bindings still point to the tester. | Open |
 | T065c | Scheduled pause and resume | Both schemas and the packaged predecessor, including interrupted first installation. See the December 15 first-install results below. | Passed locally |
 | T065d | Ordinary writes, capture hold and interrupted saves | Both schemas and the packaged predecessor, see December 15 recovery checks below | Passed locally |
 | T065e | Interrupted scheduled runs | Both schemas and the packaged predecessor, see December 15 recovery checks below | Passed locally |
@@ -126,7 +126,7 @@ Every row below is planned until its referenced tests or observations are record
 | T065h | Activating sharing | Local reactivation and sender checks passed. The protected activation and delivery trial remain open. | Open |
 | T065i | Signing-key retirement | Local retirement and rollback probes passed. The protected deployment must still bind and verify the recovered version. | Open |
 | T065j | Updating an enabled release | Passing control and refusal on the implemented workflow | Open |
-| T065k | Predecessor and rollback builds | Passing control and refusal on the implemented workflow | Open |
+| T065k | Predecessor and rollback builds | [Packaged recovery and browser checks](#bounded-001-publication-and-package-checks) passed on the offline fixture. The protected package still needs qualification. | Open |
 | T076a | Gate evaluation | Rehearsal target, build IDs and observed outcome | Open |
 | T076b | Release ownership | Rehearsal target, build IDs and observed outcome | Open |
 | T076c | Scheduled pause and resume | Rehearsal target, build IDs and observed outcome | Open |
@@ -1339,3 +1339,30 @@ The final Chromium repeat passed the same 50-visit profile. Portfolio median usa
 These results use local fixtures. Both device classes still have insufficient field data. The final renderer CPU cohort, actual service usage and headroom, approved photographs and hosted delivery checks remain open.
 
 After the Portfolio changes, `pnpm check` passed formatting, lint, types, 1,152 tests in 95 files and the production builds. The opt-in diagnostic had passed separately. All seven Chromium desktop cases in `e2e/seo.spec.ts` passed without retries, including the eight marketing routes with scripts enabled and disabled. Both diagnostic files passed the privacy scan. The repository scan blocked zero of 712 files.
+
+### Bounded 001 publication and package checks
+
+December 16, 2026 UTC, local changes on `55f386f`. The [protected release](../../.github/workflows/release.yml) now separates verification, first installation through capture, and [publication](./quickstart.md#publishing-the-bounded-001-pair). Verification is the default. T065a, T065b and T065k remain open pending the actual approved package and deployed evidence. Both application hosts still mapped to `ri-t071-tester` in a read-only Cloudflare check. The apex mapped to `radiant-images-branding`. The zone had no Worker routes and the production web Worker was absent. No hosted deployment, purge, traffic change or live mail took place.
+
+Each selection below used `pnpm exec vitest run` with the listed file and `-t` pattern. The application tests used isolated D1, R2 and Durable Objects. Provider version, edge, bookmark and interruption responses were controlled locally.
+
+| Requirement and selection | Initial observation | Verified outcome |
+| --- | --- | --- |
+| T065a/b/k and T069, `scripts/tests/release-gate.test.ts`, `both protected jobs use\|protected predecessor qualification\|only the protected web` | The three workflow checks found no shared qualification action or separate web publication input. The later browser check found only the packaged API suite. | CI builds its fixture. Both protected jobs verify the supplied package, run the isolated recovery suite and check the exact archive in Chromium. The web child receives a publication credential only for an explicit publication request. |
+| T065a/b, `apps/api/tests/scheduled-dispatch.test.ts`, `installation runner recovers` | The installed API returned 404 for the continuation after verified capture. The first implementation accepted final success with a new pause in force, returning 200. | Both starting states passed. A fresh pause prevents final success in the coordinator transaction. Stale ownership, changed reservation scope, changed starting version and mismatched completion tokens are refused. Lost handoff, web deployment and opening replies survive eviction. An unsafe private feed kept the hosts blocked. A changed public Home caused reclosure and pause. The same owner recovered and finished with one web deployment. |
+| T065b, `scripts/tests/release-routing.test.ts`, `predecessor purge`, and `scripts/tests/release-gate.test.ts`, `installation provider rejects\|protected installation fences\|qualified publication uploads` | The provider adapters lacked the web deployment and two-feed purge. The first reservation did not carry the live starting web version. | The zone operation requires both denials and names only the two bootstrap prefixes. Upload recovery uses the reserved tag. The installation receipt rejects changes to the release, tooling, ZIP or binding digest. |
+
+The [package check](../../.github/actions/qualify-predecessor/action.yml) used the offline CI settings and the pinned 001 source. The first browser harness bypassed static routing and returned 404 for Home. Routing the web requests through the local Worker test server fixed the fixture. The final browser run also verified the Home bytes via a private service binding. Both Home and Family displayed the synthetic image from the bounded feed, the archived gallery stayed empty and both tabs removed the image on refresh. No external website or mailbox was used.
+
+| Offline artifact | SHA-256 |
+| --- | --- |
+| ZIP | `b3f58818edfad8e941ea4a2fb5b4f6c17ce0f94a1a9a9c07ac6d9df7bfdef873` |
+| API modules | `ece6bace0dcba27eeb15f20047f8ad212abf259051e045ad050ba79894456421` |
+| Web modules | `3e8c180997b0a71266380f479acf96e6d9b1553233edd94664282ba7914cd3ae` |
+| Assets | `fa3a66603b566d2cce8819f9ad039c026682a5df809c2d1aae6956e7f5f4a448` |
+
+- `pnpm exec vitest run --config scripts/cloudflare-recovery-rehearsal/packaged-001.config.ts` passed all 39 selected cases. The corresponding `legacy-write.config.ts` selection passed 45. The `legacy-questionnaire.config.ts` check verified the pinned restore module and passed four cases.
+- `pnpm exec playwright test --config playwright.predecessor.config.ts --retries=0` passed on the ZIP in bundled Chromium and again with `RI_SYSTEM_CHROME=1` in installed Chrome 158.0.8127.109. Each diagnostic scan blocked zero files. The eight desktop Chromium cases under the quickstart's 001 upgrade, editor, Contact and portrait selection passed with one worker and zero retries.
+- T067 and T069, `pnpm exec playwright test e2e/accessibility.spec.ts e2e/security.spec.ts --workers=1 --retries=0` passed all 20 cases across the five configured projects. `pnpm e2e:isolation` and the opt-in diagnostic trial passed separately. `pnpm security:dependencies` passed the configured threshold with zero production advisories and one low-severity development finding.
+- Actionlint 1.7.12 flagged the existing `ubuntu-26.04` label. [GitHub lists this runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Checking the workflows with only that specific label warning excluded produced no other findings. Hosted execution, physical-device coverage, screen-reader and print inspection, participant trials and the four T076 predecessor rehearsals remain outstanding.
+- The final `RI_GET_PROFILE=release pnpm check` passed formatting, lint, type checks, 1,156 tests across 95 files and the production builds. The single opt-in diagnostic ran separately. Browser versions were Chromium 159.0.8154.6, Firefox 159.0 and WebKit 27.2. The last repository and diagnostic privacy checks blocked zero of 717 and two files respectively. Both V1 modes and bounded publication rejected the actual open 001 T001. After the task notes changed, all 43 release gate and routing checks passed again.

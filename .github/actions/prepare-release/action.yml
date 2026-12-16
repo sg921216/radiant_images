@@ -19,6 +19,12 @@ inputs:
   install-token:
     description: Protected first installation credential
     required: false
+  publish:
+    description: Continue the bounded predecessor release through external verification
+    default: 'false'
+  publish-token:
+    description: Protected web publication credential
+    required: false
   operator:
     description: Private release operator credential
     required: false
@@ -86,11 +92,11 @@ runs:
         pnpm exec wrangler deploy --dry-run --config ".wrangler/check-$SERVICE.jsonc" --outfile ".wrangler/$SERVICE.multipart"
     - shell: bash
       name: Exercise the protected predecessor package on isolated storage
-      if: inputs.service == 'api' && env.RELEASE_OPERATION == 'publish-bounded-001'
-      env:
-        RI_PREDECESSOR_ZIP: .wrangler/release.zip
-        WRANGLER_SEND_METRICS: 'false'
-      run: pnpm exec vitest run --config scripts/cloudflare-recovery-rehearsal/packaged-001.config.ts
+      if: env.RELEASE_OPERATION == 'publish-bounded-001'
+      uses: ./.github/actions/qualify-predecessor
+      with:
+        archive: .wrangler/release.zip
+        digest: ${{ env.RELEASE_PACKAGE_SHA256 }}
     - shell: bash
       name: Verify live production host bindings and aliases
       env:
@@ -113,3 +119,19 @@ runs:
         RELEASE_QUALIFICATION: .wrangler/qualification.json
         RELEASE_TARGET_SNAPSHOT: .wrangler/target.json
       run: pnpm exec tsx scripts/release-install.ts
+    - shell: bash
+      name: Publish bounded 001 under the verified coordinator and check both origins
+      if: inputs.service == 'web' && inputs.publish == 'true' && env.RELEASE_OPERATION == 'publish-bounded-001' && env.SESSION_SHARING_ENABLED == 'false'
+      env:
+        SERVICE: ${{ inputs.service }}
+        RELEASE_PUBLISH: ${{ inputs.publish }}
+        RELEASE_OPERATOR: ${{ inputs.operator }}
+        RELEASE_STATUS_DIGEST: ${{ inputs.status-digest }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account }}
+        CLOUDFLARE_API_TOKEN: ${{ inputs.publish-token }}
+        WRANGLER_SEND_METRICS: 'false'
+        RELEASE_TOOLING: ${{ github.sha }}
+        RELEASE_ARCHIVE: .wrangler/candidate
+        RELEASE_QUALIFICATION: .wrangler/qualification.json
+        RELEASE_TARGET_SNAPSHOT: .wrangler/target.json
+      run: pnpm exec tsx scripts/release-publish.ts

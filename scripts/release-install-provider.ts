@@ -76,7 +76,28 @@ export function installationProvider(
     return latest.versions[0].version_id;
   }
   const cronPath = scripts.api + '/schedules';
+  async function deployVersion(service: keyof typeof scripts, id: string) {
+    await request(scripts[service] + '/deployments', 'POST', {
+      strategy: 'percentage',
+      versions: [{ version_id: version.parse(id), percentage: 100 }],
+    });
+  }
   return {
+    async approved() {
+      const [images] = z
+        .tuple([
+          z.object({
+            success: z.literal(true),
+            results: z.array(z.object({ id: z.ulid() })).max(60),
+          }),
+        ])
+        .parse(
+          await request('d1/database/' + database + '/query', 'POST', {
+            sql: 'SELECT id FROM gallery_images ORDER BY sort_order',
+          }),
+        );
+      return images.results.map((image) => image.id);
+    },
     async inspect() {
       const [apiVersion, webVersion, config, schema] = await Promise.all([
         current(scripts.api),
@@ -105,11 +126,7 @@ export function installationProvider(
       if (matches.length !== 1) throw Error('Interrupted upload needs provider reconciliation');
       return matches[0]!.id;
     },
-    async deploy(apiVersion: string) {
-      await request(scripts.api + '/deployments', 'POST', {
-        strategy: 'percentage',
-        versions: [{ version_id: version.parse(apiVersion), percentage: 100 }],
-      });
-    },
+    deploy: (id: string) => deployVersion('api', id),
+    deployWeb: (id: string) => deployVersion('web', id),
   };
 }

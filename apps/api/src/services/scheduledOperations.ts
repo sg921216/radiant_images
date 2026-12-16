@@ -551,9 +551,10 @@ export class ScheduledOperations extends DurableObject<Env> {
     return this.ctx.storage.kv.get<OwnerRecord>(key) ?? null;
   }
 
-  writeRelease(key: string, previous: string | null, value: string) {
+  writeRelease(key: string, previous: string | null, value: string, requireOpen = false) {
     if (this.recoveryBusy) return false;
     return this.ctx.storage.transactionSync(() => {
+      if (requireOpen && this.admission()) return false;
       if ((this.readRelease(key)?.version ?? null) !== previous) return false;
       this.ctx.storage.kv.put(key, { version: crypto.randomUUID(), value });
       return true;

@@ -38,20 +38,12 @@ jobs:
       - name: Verify admission and interrupted operations on the 001 schema
         run: pnpm exec vitest run --config scripts/cloudflare-recovery-rehearsal/legacy-write.config.ts
       - name: Exercise the packaged 001 release controls and portrait permissions offline
-        env:
-          WEB_ORIGIN: https://app.radiantimagesct.com
-          API_ORIGIN: https://api.radiantimagesct.com
-          PUBLIC_CONTACT_EMAIL: hello@release-fixture.dev
-          TURNSTILE_SITE_KEY: fixture-public-site-key
-          RI_PREDECESSOR_ZIP: .wrangler/quality-001.zip
-        run: |
-          set -euo pipefail
-          metadata="$(pnpm exec tsx scripts/package-predecessor.ts "$RI_PREDECESSOR_ZIP")"
-          RELEASE_PACKAGE_SHA256="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).package)' "$metadata")"
-          export RELEASE_PACKAGE_SHA256
-          pnpm exec vitest run --config scripts/cloudflare-recovery-rehearsal/packaged-001.config.ts
+        uses: ./.github/actions/qualify-predecessor
+        with:
+          fixture: true
+          archive: .wrangler/quality-001.zip
       - run: pnpm build
-      - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - run: pnpm exec playwright install --with-deps firefox webkit
       - name: Verify the controlled diagnostic retry
         run: pnpm exec vitest run scripts/tests/diagnostic-trial.test.ts
         env:

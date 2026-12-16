@@ -60,6 +60,25 @@ function installationPlan(input: Installation, apiVersion: string, webVersion: s
 }
 const allocated = z.strictObject({ request, plan: releaseIntent });
 const installed = z.strictObject({ coordinator: z.literal(true), target: id, releaseId: id });
+
+export async function installedPair(input: Installation, store: ReleaseStore) {
+  const scope = request.parse(input);
+  const prefix = 'release/' + scope.target;
+  const marker = installed.parse(
+    JSON.parse((await store.read(prefix + '/owner'))?.value ?? 'null'),
+  );
+  if (marker.target !== scope.target || marker.releaseId !== scope.releaseId)
+    throw Error('Wrong installation owner');
+  const receipt = await store.read(prefix + '/installations/' + scope.releaseId);
+  const saved = allocated.parse(JSON.parse(receipt?.value ?? 'null'));
+  const { apiVersion, webVersion } = saved.plan.intended;
+  if (
+    !isDeepStrictEqual(saved.request, scope) ||
+    !isDeepStrictEqual(saved.plan, installationPlan(scope, apiVersion, webVersion))
+  )
+    throw Error('Conflicting installation receipt');
+  return saved.plan;
+}
 const snapshot = z.object({
   ...releaseIntent.shape.starting.shape,
   schema: z.literal('0003'),

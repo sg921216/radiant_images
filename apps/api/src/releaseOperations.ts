@@ -32,7 +32,12 @@ export class ReleaseOperations extends WorkerEntrypoint<Env> {
       }
       if (
         request.method === 'POST' &&
-        ['v1/release/handoff', 'v1/release/capture', 'v1/release/captured'].includes(route)
+        [
+          'v1/release/handoff',
+          'v1/release/capture',
+          'v1/release/captured',
+          'v1/release/predecessor',
+        ].includes(route)
       ) {
         if (!deployed) return respond(503);
         const result = await ownershipRequest(

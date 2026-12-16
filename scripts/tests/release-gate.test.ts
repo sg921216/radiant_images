@@ -8,15 +8,28 @@ import { defaultDescriptions } from '../../packages/shared/src/schemas/siteConte
 import { installPredecessor } from '../release-installation';
 import { installationProvider } from '../release-install-provider';
 
-test('quality checks run recovery on the packaged predecessor before release', () => {
+test('CI and both protected jobs use the same isolated predecessor qualification', () => {
   const quality = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
-  const job = quality.jobs.verify.steps.find((step: { run?: string }) =>
-    step.run?.includes('scripts/cloudflare-recovery-rehearsal/packaged-001.config.ts'),
-  );
+  const action = './.github/actions/qualify-predecessor';
+  const job = quality.jobs.verify.steps.find((step: { uses?: string }) => step.uses === action);
   expect(job).toBeDefined();
-  expect(job.run).toContain('scripts/package-predecessor.ts');
-  expect(job.run).toContain('RELEASE_PACKAGE_SHA256');
-  expect(job.run).toContain('RI_PREDECESSOR_ZIP');
+  expect(job.with.fixture).toBe(true);
+  const shared = parse(readFileSync(action + '/action.yml', 'utf8'));
+  expect(shared.inputs.fixture.default).toBe('false');
+  const [build, verify] = shared.runs.steps;
+  expect(build.if).toBe("inputs.fixture == 'true'");
+  expect(build.run).toContain('scripts/package-predecessor.ts');
+  expect(verify.if).toBeUndefined();
+  expect(verify.run).toContain('packaged-001.config.ts');
+  expect(verify.run).toContain('playwright test --config playwright.predecessor.config.ts');
+  expect(verify.run).not.toContain('|| true');
+  expect(verify.run.indexOf('playwright test')).toBeGreaterThan(
+    verify.run.indexOf('packaged-001.config.ts'),
+  );
+  expect(verify.run).not.toMatch(/package-predecessor|--remote|--update/);
+  expect(verify.env.RELEASE_PACKAGE_SHA256).toContain('inputs.digest');
+  expect(verify.env.RI_PREDECESSOR_ZIP).toContain('inputs.archive');
+  expect(JSON.stringify(shared)).not.toMatch(/secrets\.|--remote|continue-on-error/);
   expect(job.if).toBeUndefined();
   expect(job['continue-on-error']).toBeUndefined();
   expect(JSON.stringify(job)).not.toMatch(/secrets\.|--remote/);
@@ -24,12 +37,15 @@ test('quality checks run recovery on the packaged predecessor before release', (
 
 test('protected predecessor qualification exercises the exact downloaded ZIP before handoff', () => {
   const { steps } = parse(readFileSync('.github/actions/prepare-release/action.yml', 'utf8')).runs;
-  const run = steps.find((step: { run?: string }) => step.run?.includes('packaged-001.config.ts'));
+  const run = steps.find(
+    (step: { uses?: string }) => step.uses === './.github/actions/qualify-predecessor',
+  );
   expect(run).toBeDefined();
-  expect(run.env.RI_PREDECESSOR_ZIP).toBe('.wrangler/release.zip');
-  expect(run.if).toContain("env.RELEASE_OPERATION == 'publish-bounded-001'");
+  expect(run.with.archive).toBe('.wrangler/release.zip');
+  expect(run.with.digest).toBe('${{ env.RELEASE_PACKAGE_SHA256 }}');
+  expect(run.with.fixture).toBeUndefined();
+  expect(run.if).toBe("env.RELEASE_OPERATION == 'publish-bounded-001'");
   expect(run['continue-on-error']).toBeUndefined();
-  expect(run.run).not.toMatch(/package-predecessor|--remote|--update/);
   expect(steps.indexOf(run)).toBeGreaterThan(
     steps.findIndex((s: { run?: string }) => s.run?.includes('prepare-release.ts preflight')),
   );
@@ -49,6 +65,24 @@ test('protected predecessor qualification exercises the exact downloaded ZIP bef
   expect(install.if).toContain("env.RELEASE_OPERATION == 'publish-bounded-001'");
   expect(install.env.RELEASE_OPERATOR).toBe('${{ inputs.operator }}');
   expect(install.env.CLOUDFLARE_API_TOKEN).toBe('${{ inputs.install-token }}');
+});
+
+test('only the protected web child can continue a sharing-off predecessor publication', () => {
+  const workflow = parse(readFileSync('.github/workflows/release.yml', 'utf8'));
+  expect(workflow.on.workflow_dispatch.inputs.publish.default).toBe(false);
+  expect(workflow.jobs.web.with.publish).toBe('${{ inputs.publish }}');
+  const web = parse(readFileSync('.github/workflows/deploy-web.yml', 'utf8'));
+  const child = web.jobs.prepare.steps.at(-1);
+  expect(child.with.publish).toBe('${{ inputs.publish }}');
+  expect(child.with['publish-token']).toContain('inputs.publish && secrets.RELEASE_PUBLISH_TOKEN');
+  const action = parse(readFileSync('.github/actions/prepare-release/action.yml', 'utf8'));
+  const last = action.runs.steps.at(-1);
+  expect(last.if).toContain("inputs.service == 'web'");
+  expect(last.if).toContain("inputs.publish == 'true'");
+  expect(last.if).toContain("env.RELEASE_OPERATION == 'publish-bounded-001'");
+  expect(last.if).toContain("env.SESSION_SHARING_ENABLED == 'false'");
+  expect(last.run).toContain('scripts/release-publish.ts');
+  expect(last.env.CLOUDFLARE_API_TOKEN).toBe('${{ inputs.publish-token }}');
 });
 
 function checkedTasks(feature: string) {
@@ -672,12 +706,18 @@ test('installation provider rejects split traffic, changed migrations and ambigu
   expect(calls).toEqual([]);
   await provider.schedules([]);
   await provider.deploy(versions.api);
+  await provider.deployWeb(versions.web);
   expect(calls).toEqual([
     ['workers/scripts/studio/schedules', 'PUT', []],
     [
       'workers/scripts/studio/deployments',
       'POST',
       { strategy: 'percentage', versions: [{ version_id: versions.api, percentage: 100 }] },
+    ],
+    [
+      'workers/scripts/site/deployments',
+      'POST',
+      { strategy: 'percentage', versions: [{ version_id: versions.web, percentage: 100 }] },
     ],
   ]);
 });
@@ -795,6 +835,17 @@ test('protected installation fences each provider call and recovers the staged v
   });
   // A substituted upload receipt cannot redirect the transferred release.
   const receipt = 'release/studio/installations/one';
+  const { installedPair } = await import('../release-installation');
+  expect(await installedPair(request, store)).toEqual(
+    expect.objectContaining({ intended: expect.objectContaining(versions) }),
+  );
+  for (const change of [
+    { releaseId: 'different' },
+    { bindings: '1'.repeat(64) },
+    { tooling: '2'.repeat(40) },
+    { package: '9'.repeat(64) },
+  ])
+    await expect(installedPair({ ...request, ...change }, store)).rejects.toThrow();
   const prior = (await store.read(receipt))!;
   const changed = JSON.parse(prior.value);
   changed.plan.intended.api = 'e'.repeat(64);
@@ -802,6 +853,79 @@ test('protected installation fences each provider call and recovers the staged v
   const finished = [...effects];
   await expect(start()).rejects.toThrow(/installation receipt/i);
   expect(effects).toEqual(finished);
+});
+
+test('qualified publication uploads only a reserved web version and recovers its provider tag', async () => {
+  const { allocateWeb } = await import('../release-publish');
+  const webVersion = crypto.randomUUID(),
+    apiVersion = crypto.randomUUID(),
+    tag = crypto.randomUUID().replaceAll('-', '');
+  const request = {
+    releaseId: 'web-only',
+    target: 'studio',
+    pair,
+    bindings: pair.assets,
+    tooling,
+    package: pair.api,
+    starting: { apiVersion, webVersion: crypto.randomUUID() },
+  };
+  let upload = true,
+    lookups = 0,
+    uploads = 0,
+    bound = false;
+  const ports = {
+    control: async (route: string, body?: object) => {
+      expect(route).toBe('release/predecessor');
+      expect(body).toHaveProperty('observedWebVersion', request.starting.webVersion);
+      expect(body).toMatchObject({
+        releaseId: request.releaseId,
+        plan: {
+          starting: request.starting,
+          intended: { ...request.starting, ...pair, sharingMode: 'off' },
+        },
+      });
+      if (body && 'action' in body && body.action === 'bind') {
+        expect(body).toMatchObject({ tag, webVersion });
+        bound = true;
+      }
+      const reply = Response.json({
+        releaseId: request.releaseId,
+        tag,
+        upload,
+        ...(bound && { webVersion }),
+      });
+      upload = false;
+      return reply;
+    },
+    upload: async (t: string) => {
+      expect(t).toBe(tag);
+      uploads++;
+      throw Error('interrupted');
+    },
+    lookup: async (t: string) => {
+      expect(t).toBe(tag);
+      lookups++;
+      return webVersion;
+    },
+    inspect: async () => ({
+      ...request.starting,
+      schema: '0003',
+      crons: ['*/5 * * * *', '0 3 * * *'],
+    }),
+  };
+  await expect(allocateWeb(request, ports)).rejects.toThrow('interrupted');
+  expect(await allocateWeb(request, ports)).toMatchObject({
+    intended: { ...pair, apiVersion, webVersion },
+  });
+  expect(await allocateWeb(request, ports)).toMatchObject({ intended: { webVersion } });
+  expect({ uploads, lookups }).toEqual({ uploads: 1, lookups: 1 });
+  await expect(
+    allocateWeb(request, {
+      ...ports,
+      control: async () => Response.json({ releaseId: 'other', tag, upload: true }),
+    }),
+  ).rejects.toThrow();
+  expect(uploads).toBe(1);
 });
 
 test('an admitted 001 owner save and daily backup must both settle before staging or capture', async () => {

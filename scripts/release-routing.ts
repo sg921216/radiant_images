@@ -214,6 +214,19 @@ export function cloudflareIngress(
     verifyRoutes,
     block,
     open,
+    async verifyOpen() {
+      const { rule } = await readRule();
+      if (rule?.enabled !== false) throw Error('Release rule is not verified open');
+    },
+    async purgeBootstrap() {
+      const { base } = await verifyBlock();
+      const zone = base.slice(0, -'/rulesets'.length);
+      const response = await request(zone + '/purge_cache', 'POST', {
+        prefixes: [hosts[1] + '/public/bootstrap', hosts[1] + '/public/001/bootstrap'],
+      });
+      z.object({ id }).parse(response);
+      await verifyBlock();
+    },
     verifyBlock: async () => {
       await verifyBlock();
     },

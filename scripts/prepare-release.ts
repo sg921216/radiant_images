@@ -13,6 +13,21 @@ import { pathToFileURL } from 'node:url';
 import { releaseControlConfig } from './release-control';
 import { releaseSchedules } from './release-owner';
 
+export function predecessorGate(values: Record<string, string | undefined>, root = process.cwd()) {
+  const read = (path: string) => readFileSync(resolve(root, path), 'utf8');
+  const { api, web, assets } = releaseManifests(resolve(values.RELEASE_ARCHIVE!));
+  return boundedReleaseGate(
+    read('specs/001-radiant-images-website/tasks.md'),
+    values,
+    read('specs/002-radiant-images-v1-intent/tasks.md'),
+    {
+      evidence: JSON.parse(read(values.RELEASE_QUALIFICATION!)).predecessor,
+      observation: JSON.parse(read(values.RELEASE_TARGET_SNAPSHOT!)),
+      digests: { api: api.sha256, web: web.sha256, assets: assets.sha256 },
+    },
+  );
+}
+
 export function prepareRelease(
   command: string | undefined,
   values: Record<string, string | undefined>,
@@ -46,12 +61,7 @@ export function prepareRelease(
     if (values.RELEASE_OPERATION === 'publish-bounded-001') {
       if (kind === 'verify-delivery') throw Error('Expected a V1 deployment.');
       const archive = resolve(required('RELEASE_ARCHIVE'));
-      const { api, web, assets } = releaseManifests(archive);
-      const plan = boundedReleaseGate(predecessor, values, candidate, {
-        evidence: evidence('RELEASE_QUALIFICATION').predecessor,
-        observation: evidence('RELEASE_TARGET_SNAPSHOT'),
-        digests: { api: api.sha256, web: web.sha256, assets: assets.sha256 },
-      });
+      const plan = predecessorGate(values, root);
       if (kind === 'api' && !plan.deployApi)
         throw Error('Qualified predecessor requires only a web upload.');
       notes.push(

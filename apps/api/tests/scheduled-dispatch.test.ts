@@ -7,7 +7,8 @@ import { sessionGeneration } from '../src/services/sessionShare';
 import { createApp } from './helpers/app';
 import { withWriteAdmission } from '../src/services/writeAdmission';
 import { probeSharing } from '../../../scripts/release-probe';
-import { installPredecessor } from '../../../scripts/release-installation';
+import { installedPair, installPredecessor } from '../../../scripts/release-installation';
+import { publishPredecessor } from '../../../scripts/release-publication';
 import {
   ReleaseOwner,
   type ReleaseStore,
@@ -409,7 +410,7 @@ test('health publishes aggregate sharing, verification and delivery failures wit
   expect(signal.failures).toMatchObject({ sharing: 1, verification: 2, delivery: 3 });
 });
 
-test('the installation runner recovers a lost upload and a private pause handoff without repeating either effect', async () => {
+async function installedPredecessor() {
   const releaseId = 'first-install',
     pauseId = crypto.randomUUID();
   const versions = { api: crypto.randomUUID(), web: crypto.randomUUID() };
@@ -525,7 +526,260 @@ test('the installation runner recovers a lost upload and a private pause handoff
     pending: null,
     capture: { releaseId, pauseId, bookmark: 'native' },
   });
-});
+
+  const plan = await installedPair(request, store);
+  return { ops, plan, request, snapshot, versions, releaseId, pauseId };
+}
+
+async function qualifiedWebUpdate() {
+  const { ops, plan, request, snapshot, versions, releaseId, pauseId } =
+    await installedPredecessor();
+  const endpoint = 'release/predecessor';
+  const scope = { releaseId, plan };
+  const command = (action: string, fields: object = {}) =>
+    ops.call(endpoint, { ...scope, action, ...fields });
+  expect((await ops.call(endpoint, { ...scope, action: 'status' }, ops.reader)).status).toBe(403);
+  expect.soft((await command('status')).status).toBe(200);
+  expect.soft((await command('status', { releaseId: 'other' })).status).toBe(409);
+  expect.soft((await command('begin', { effect: 'open' })).status).toBe(409);
+  const start = await command('begin', { effect: 'deploy-web' });
+  expect(start.status).toBe(200);
+  const progress = await start.json<{ pending: { token: string } }>();
+  expect(progress).toMatchObject({ phase: 'capture', pauseId, pending: { action: 'deploy-web' } });
+  await evictDurableObject(ops.stub());
+  expect(await (await command('status')).json()).toEqual(progress);
+  expect((await command('complete', { effect: 'deploy-web', token: 'wrong' })).status).toBe(409);
+  expect(
+    (await command('complete', { effect: 'deploy-web', token: progress.pending.token })).status,
+  ).toBe(200);
+  expect((await command('begin', { effect: 'resume', pauseId: 'old' })).status).toBe(409);
+  const resume = await command('begin', { effect: 'resume', pauseId });
+  expect(resume.status).toBe(200);
+  const { pending } = await resume.json<{ pending: { token: string } }>();
+  expect((await command('complete', { effect: 'resume', token: pending.token })).status).toBe(409);
+  expect((await ops.call('schedules/resume', { releaseId, pauseId })).status).toBe(200);
+  expect((await command('complete', { effect: 'resume', token: pending.token })).status).toBe(200);
+  expect((await command('begin', { effect: 'open' })).status).toBe(409);
+  const clearedAt = new Date().toISOString();
+  const opening = await command('begin', { effect: 'open', clearedAt });
+  expect(opening.status).toBe(200);
+  const intent = await opening.json<{ pending: { token: string } }>();
+  expect((await command('complete', { effect: 'open', token: intent.pending.token })).status).toBe(
+    200,
+  );
+  const result = { api: true, web: true, apiVersion: versions.api, webVersion: versions.web };
+  expect((await command('finish', { result: { ...result, webVersion: 'other' } })).status).toBe(
+    409,
+  );
+  await runInDurableObject(ops.stub(), async (_instance, state) => {
+    state.storage.kv.put('admission', {
+      releaseId,
+      pauseId: crypto.randomUUID(),
+      captureState: 'idle',
+    });
+  });
+  expect((await command('finish', { result })).status).toBe(409);
+  await runInDurableObject(ops.stub(), async (_instance, state) => {
+    state.storage.kv.put('admission', null);
+  });
+  const next = {
+    ...plan,
+    releaseId: 'web-next',
+    starting: { apiVersion: versions.api, webVersion: versions.web },
+  };
+  const reserve = {
+    action: 'reserve',
+    releaseId: next.releaseId,
+    plan: next,
+    observedWebVersion: versions.web,
+    scope: request.bindings,
+  };
+  expect((await ops.call(endpoint, reserve)).status).toBe(409);
+  const done = await command('finish', { result });
+  expect(done.status).toBe(200);
+  expect(await done.json()).toMatchObject({
+    phase: 'finished',
+    soleFrom: expect.any(String),
+    clearedAt,
+  });
+  await evictDurableObject(ops.stub());
+  const finished = await ops.stub().readRelease('release/studio/owner');
+  expect(
+    (await ops.call(endpoint, { ...reserve, observedWebVersion: crypto.randomUUID() })).status,
+  ).toBe(409);
+  expect(await ops.stub().readRelease('release/studio/owner')).toEqual(finished);
+  const allocation = await ops.call(endpoint, reserve);
+  expect(allocation.status).toBe(200);
+  const ticket = await allocation.json<{ tag: string }>();
+  expect(ticket).toMatchObject({ upload: true, tag: expect.any(String) });
+  expect((await ops.call(endpoint, { ...reserve, scope: '0'.repeat(64) })).status).toBe(409);
+  expect((await command('status')).status).toBe(409);
+  expect(await (await ops.call(endpoint, reserve)).json()).toMatchObject({
+    upload: false,
+    tag: ticket.tag,
+  });
+  const webVersion = crypto.randomUUID();
+  const bind = { ...reserve, action: 'bind', tag: ticket.tag, webVersion };
+  expect((await ops.call(endpoint, { ...bind, tag: '0'.repeat(32) })).status).toBe(409);
+  expect((await ops.call(endpoint, bind)).status).toBe(200);
+  expect(await (await ops.call(endpoint, reserve)).json()).toMatchObject({
+    upload: false,
+    webVersion,
+  });
+  expect((await ops.call(endpoint, { ...bind, webVersion: crypto.randomUUID() })).status).toBe(409);
+  expect(
+    (await ops.call(endpoint, { releaseId: next.releaseId, plan: next, action: 'status' })).status,
+  ).toBe(409);
+  expect(
+    (
+      await ops.call(endpoint, {
+        releaseId: next.releaseId,
+        plan: { ...next, intended: { ...next.intended, webVersion } },
+        action: 'status',
+      })
+    ).status,
+  ).toBe(200);
+  snapshot.webVersion = versions.web;
+  return {
+    ops,
+    plan: { ...next, intended: { ...next.intended, webVersion } },
+    request,
+    snapshot,
+    versions,
+  };
+}
+
+test.each(['original', 'qualified'] as const)(
+  'the installation runner recovers a lost web deployment and opening across private pause and reclosure (%s)',
+  async (installation) => {
+    const firstInstall = installation === 'original';
+    const {
+      ops,
+      plan: site,
+      request,
+      snapshot,
+      versions,
+    } = firstInstall ? await installedPredecessor() : await qualifiedWebUpdate();
+    const { webVersion } = site.intended;
+    const home = '<html>Archived Home</html>';
+    const gate = {
+      firstInstall,
+      deployApi: firstInstall,
+      deployWeb: true,
+      pair: request.pair,
+      target: {
+        ...site.starting,
+        api: request.pair.api,
+        apiOrigin: 'https://api.example.invalid',
+        webOrigin: 'https://app.example.invalid',
+        installation,
+        schema: '0003' as const,
+        sharingMode: 'off' as const,
+      },
+    };
+    const content = {
+      banner: null,
+      pages: [],
+      faq: [],
+      gallery: [],
+      config: {
+        shootLocations: ['Studio'],
+        referralSources: ['Web'],
+        timezone: 'America/New_York',
+        publicContactEmail: 'hello@example.invalid',
+      },
+      pricing: { revisionId: '0'.repeat(26), publishedAt: request.boundary, packages: [] },
+    };
+    let blocked = firstInstall;
+    const effects: string[] = [];
+    let unsafe = true,
+      wrongHome = true;
+    const read = (stage: string) => async (req: Request) => {
+      const url = new URL(req.url);
+      expect(req.redirect).toBe('manual');
+      expect(req.headers.has('Authorization')).toBe(false);
+      expect(blocked).toBe(stage === 'private');
+      if (url.origin === gate.target.webOrigin)
+        return new Response(stage === 'external' && wrongHome ? 'old' : home, {
+          headers: { 'Content-Type': 'text/html' },
+        });
+      expect(url.origin).toBe(gate.target.apiOrigin);
+      expect(['/public/bootstrap', '/public/001/bootstrap']).toContain(url.pathname);
+      return Response.json(
+        unsafe && url.pathname === '/public/bootstrap' ? { ...content, gallery: [{}] } : content,
+        { headers: { 'Cache-Control': 'public, max-age=0, s-maxage=20, must-revalidate' } },
+      );
+    };
+    const runWeb = () =>
+      publishPredecessor(gate, site, new TextEncoder().encode(home), {
+        control: ops.call,
+        inspect: async () => snapshot,
+        capture: async (plan: ReleaseIntent, pause: string) =>
+          captureInstallation(
+            plan,
+            pause,
+            ops.call,
+            {
+              CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32),
+              CLOUDFLARE_API_TOKEN: crypto.randomUUID(),
+              D1_DATABASE_ID: crypto.randomUUID(),
+            },
+            async () => Response.json({ success: true, result: { bookmark: 'current' } }),
+          ),
+        block: async () => {
+          blocked = true;
+          effects.push('block');
+        },
+        verifyBlock: async () => {
+          if (!blocked) throw Error('hosts open');
+        },
+        verifyOpen: async () => {
+          if (blocked) throw Error('hosts blocked');
+        },
+        open: async () => {
+          blocked = false;
+          effects.push('open');
+          if (effects.filter((x) => x === 'open').length === 1) throw Error('lost open');
+        },
+        deployWeb: async (version: string) => {
+          snapshot.webVersion = version;
+          effects.push('web');
+          throw Error('lost web');
+        },
+        purgeBootstrap: async () => {
+          expect(blocked).toBe(true);
+          effects.push('purge');
+        },
+        approved: async () => [],
+        privateRead: read('private'),
+        externalRead: read('external'),
+      });
+    await expect(runWeb()).rejects.toThrow('lost web');
+    expect(effects).toEqual(firstInstall ? ['web'] : ['block', 'web']);
+    await evictDurableObject(ops.stub());
+    await expect(runWeb()).rejects.toThrow();
+    expect(blocked).toBe(true);
+    expect(effects).not.toContain('open');
+    unsafe = false;
+    await expect(runWeb()).rejects.toThrow('lost open');
+    expect(blocked).toBe(false);
+    await evictDurableObject(ops.stub());
+    await expect(runWeb()).rejects.toThrow();
+    expect(blocked).toBe(true);
+    expect((await ops.status()).state).toBe('paused');
+    wrongHome = false;
+    const success = await runWeb();
+    expect(success).toMatchObject({
+      releaseId: site.releaseId,
+      webVersion,
+      apiVersion: versions.api,
+      soleFrom: expect.any(String),
+    });
+    expect(await runWeb()).toEqual(success);
+    expect(effects.filter((x) => x === 'web')).toHaveLength(1);
+    expect(effects.filter((x) => x === 'open')).toHaveLength(2);
+  },
+);
 
 test('private pause requires a verified R2 handoff before the first protected capture', async () => {
   const plan: ReleaseIntent = {

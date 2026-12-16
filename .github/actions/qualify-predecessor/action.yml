@@ -1,0 +1,50 @@
+name: Qualify bounded 001
+description: Exercise the exact archived Workers with isolated D1, R2 and recovery controls
+inputs:
+  fixture:
+    description: Build a local CI fixture using the public test settings
+    default: 'false'
+  archive:
+    description: Path to the approved ZIP or a new CI fixture destination
+    required: true
+  digest:
+    description: Approved package SHA-256 (required outside fixture mode)
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Build offline fixture
+      id: build
+      if: inputs.fixture == 'true'
+      shell: bash
+      env:
+        ARCHIVE: ${{ inputs.archive }}
+        WEB_ORIGIN: https://app.radiantimagesct.com
+        API_ORIGIN: https://api.radiantimagesct.com
+        PUBLIC_CONTACT_EMAIL: hello@release-fixture.dev
+        TURNSTILE_SITE_KEY: fixture-public-site-key
+      run: |
+        set -euo pipefail
+        metadata="$(pnpm exec tsx scripts/package-predecessor.ts "$ARCHIVE")"
+        digest="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).package)' "$metadata")"
+        [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+        echo "digest=$digest" >> "$GITHUB_OUTPUT"
+    - name: Verify the archived Workers, recovery controls and Chromium withdrawal
+      shell: bash
+      env:
+        RELEASE_PACKAGE_SHA256: ${{ steps.build.outputs.digest || inputs.digest }}
+        RI_PREDECESSOR_ZIP: ${{ inputs.archive }}
+        WEB_ORIGIN: ${{ inputs.fixture == 'true' && 'https://app.radiantimagesct.com' || env.WEB_ORIGIN }}
+        API_ORIGIN: ${{ inputs.fixture == 'true' && 'https://api.radiantimagesct.com' || env.API_ORIGIN }}
+        WRANGLER_SEND_METRICS: 'false'
+      run: |
+        set -euo pipefail
+        [[ "$RELEASE_PACKAGE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+        pnpm exec vitest run --config scripts/cloudflare-recovery-rehearsal/packaged-001.config.ts
+        pnpm exec playwright install --with-deps chromium
+        pnpm exec playwright test --config playwright.predecessor.config.ts
+        echo "Passed 001 recovery and Chromium publication checks for $RELEASE_PACKAGE_SHA256." >> "$GITHUB_STEP_SUMMARY"
+    - name: Check browser diagnostic privacy on success or failure
+      if: always()
+      shell: bash
+      run: pnpm security:artifacts

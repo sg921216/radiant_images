@@ -22,6 +22,10 @@ on:
         description: Install the bounded 001 API through verified capture and leave both hosts closed
         type: boolean
         default: false
+      publish:
+        description: Publish bounded 001 after installation or on an already qualified API
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -40,6 +44,7 @@ jobs:
       operation: ${{ inputs.operation }}
       sharing: ${{ inputs.sharing }}
       install: ${{ inputs.install }}
+      publish: ${{ inputs.publish }}
   web:
     if: inputs.operation != 'activate-sharing' && !inputs.install
     needs: [verify, api]
@@ -50,3 +55,4 @@ jobs:
       operation: ${{ inputs.operation }}
       sharing: ${{ inputs.sharing }}
       install: ${{ inputs.install }}
+      publish: ${{ inputs.publish }}
