@@ -89,3 +89,194 @@ footer p {
     grid-template-columns: 1fr;
   }
 }
+
+/* Public homepage only. The policy shares the header and footer markup. */
+.photography {
+  --gutter: clamp(1.25rem, 6vw, 5rem);
+  background: var(--paper);
+}
+.photography header,
+.photography main {
+  max-width: 84rem;
+  padding-inline: var(--gutter);
+}
+.photography header {
+  padding-block: 0.75rem;
+  gap: 0.5rem;
+  border: 0;
+}
+.photography header img {
+  width: clamp(10rem, 16vw, 13rem);
+}
+.photography nav {
+  align-items: center;
+  gap: clamp(1rem, 3.5vw, 3.5rem);
+}
+.photography nav a:last-child {
+  padding-inline: 1.4rem;
+  border: 1px solid var(--wine);
+  color: var(--wine);
+}
+.photography nav a:last-child:hover {
+  background: var(--wine);
+  color: var(--paper);
+}
+.photography main {
+  padding-block: 0;
+}
+.photography .home-intro {
+  align-items: center;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 4%;
+  padding-block: clamp(2rem, 4vw, 3.5rem) clamp(3rem, 6vw, 5.5rem);
+  border-width: 1px 0;
+}
+.photography .intro-copy {
+  padding: 0;
+}
+.photography .intro-copy .eyebrow::before {
+  display: none;
+}
+.photography h1 {
+  font-size: clamp(2rem, 5.05vw, 4.25rem);
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+  margin-block: 1.5rem;
+}
+.photography .intro-copy > p:not(.eyebrow) {
+  font-size: clamp(1.05rem, 1.5vw, 1.25rem);
+  text-wrap: pretty;
+}
+.photography .button {
+  padding: 0.9rem 1.6rem;
+  gap: 1.2rem;
+  font-size: 1.1rem;
+}
+.photography .button::after,
+.sessions h3 a::after {
+  content: '';
+  width: 0.8rem;
+  height: 0.8rem;
+  border: solid currentColor;
+  border-width: 1px 1px 0 0;
+  background: linear-gradient(
+    135deg,
+    transparent calc(50% - 0.6px),
+    currentColor 50%,
+    transparent calc(50% + 0.8px)
+  );
+}
+.photography .intro-still-life {
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 50% 50% 0 0;
+  outline: 1px solid var(--taupe);
+  outline-offset: 0.5rem;
+}
+.sessions {
+  text-align: center;
+  margin-top: clamp(2.5rem, 5vw, 4.5rem);
+}
+.sessions p {
+  margin-inline: auto;
+}
+.sessions .section-heading {
+  padding: 0;
+}
+.sessions .section-heading::after {
+  display: block;
+  position: static;
+  margin: 1.5rem auto;
+  height: 2.6rem;
+  width: 7rem;
+}
+.sessions .collections {
+  gap: 0;
+  margin: 2rem 0 2.5rem;
+}
+.sessions .collections article {
+  background: none;
+  padding: 0.5rem clamp(1rem, 3vw, 3rem);
+  border: 0;
+}
+.sessions .collections article + article {
+  border-left: 1px solid var(--line);
+}
+.sessions h3 {
+  font-size: clamp(1.7rem, 2.5vw, 2.3rem);
+  margin: 0 0 0.5rem;
+}
+.sessions h3 a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  padding: 0.3em;
+  color: var(--wine);
+  text-decoration: none;
+}
+.sessions h3 a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+}
+.sessions article p {
+  max-width: 26ch;
+  text-wrap: balance;
+  font-size: 1.1rem;
+}
+.application {
+  border-top: 1px solid var(--line);
+  padding-block: clamp(2rem, 5vw, 4.5rem);
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  column-gap: 6%;
+}
+.application h2 {
+  grid-row: span 2;
+  font-size: clamp(1.7rem, 2.8vw, 2.4rem);
+}
+.application p:last-child {
+  margin-bottom: 0;
+}
+@media (max-width: 700px) {
+  .photography .home-intro {
+    grid-template-columns: 1fr;
+    text-align: center;
+    gap: 2.2rem;
+  }
+  .photography h1 {
+    font-size: clamp(1.85rem, 9.8vw, 3.6rem);
+    margin-block: 1rem;
+  }
+  .photography .intro-copy p {
+    margin-inline: auto;
+  }
+  .photography .intro-still-life {
+    grid-row: 2;
+    width: min(96%, 25rem);
+    margin: auto;
+  }
+  .sessions .collections,
+  .application {
+    grid-template-columns: 1fr;
+  }
+  .sessions .collections {
+    margin: 0 auto 1.5rem;
+    max-width: 25rem;
+  }
+  .sessions .collections article {
+    padding: 1rem 0;
+  }
+  .sessions .collections article + article {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+@media (max-width: 600px) {
+  .photography nav {
+    justify-content: center;
+    gap: 1.25rem;
+  }
+  .photography nav a:last-child {
+    padding-inline: 0.8rem;
+  }
+}
