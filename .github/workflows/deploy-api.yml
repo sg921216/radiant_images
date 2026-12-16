@@ -23,6 +23,9 @@ on:
       rotation:
         required: true
         type: string
+      v1:
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
@@ -37,6 +40,9 @@ jobs:
         run: |
           echo "Select at most one bounded 001 operation with sharing off."
           exit 1
+      - name: Reject incompatible V1 transitions
+        if: inputs.v1 != 'verify' && ((inputs.v1 != 'deploy' && inputs.v1 != 'recover' && inputs.v1 != 'repair') || inputs.install || inputs.publish || inputs.rotation != 'none' || inputs.operation == 'publish-bounded-001' || (inputs.v1 == 'repair' && (inputs.sharing || inputs.operation != 'promote')))
+        run: exit 1
       - name: Reject incompatible signing rotation requests
         if: inputs.rotation != 'none' && (inputs.operation != 'promote' || inputs.install || inputs.publish || (inputs.rotation != 'deploy' && inputs.rotation != 'recover'))
         run: exit 1
@@ -64,6 +70,7 @@ jobs:
           RELEASE_DESTINATION_PROFILE: ${{ secrets.RELEASE_DESTINATION_PROFILE }}
         with:
           service: api
+          v1: ${{ inputs.v1 }}
           rotation: ${{ inputs.rotation }}
           account: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           read-token: ${{ secrets.RELEASE_READ_TOKEN }}

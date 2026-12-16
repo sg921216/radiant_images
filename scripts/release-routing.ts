@@ -160,10 +160,13 @@ export function cloudflareIngress(
       throw Error('Release rule identity, scope or priority changed');
     return { base, set, rule };
   }
-  async function verifyBlock() {
+  async function verifyBlock(profile?: 'v1') {
     const current = await readRule();
     if (!current.rule?.enabled || !current.set) throw Error('Both hosts must remain blocked');
-    for (const url of [values.WEB_ORIGIN + '/', values.API_ORIGIN + '/public/bootstrap']) {
+    for (const url of [
+      values.WEB_ORIGIN + '/',
+      values.API_ORIGIN + (profile === 'v1' ? '/public/v1/bootstrap' : '/public/bootstrap'),
+    ]) {
       const response = await call(url, {
         redirect: 'manual',
         cache: 'no-store',
@@ -218,17 +221,21 @@ export function cloudflareIngress(
       const { rule } = await readRule();
       if (rule?.enabled !== false) throw Error('Release rule is not verified open');
     },
-    async purgeBootstrap() {
-      const { base } = await verifyBlock();
+    async purgeBootstrap(profile?: 'v1') {
+      const { base } = await verifyBlock(profile);
       const zone = base.slice(0, -'/rulesets'.length);
       const response = await request(zone + '/purge_cache', 'POST', {
-        prefixes: [hosts[1] + '/public/bootstrap', hosts[1] + '/public/001/bootstrap'],
+        prefixes: [
+          hosts[1] + '/public/bootstrap',
+          hosts[1] + '/public/001/bootstrap',
+          ...(profile === 'v1' ? [hosts[1] + '/public/v1/bootstrap'] : []),
+        ],
       });
       z.object({ id }).parse(response);
-      await verifyBlock();
+      await verifyBlock(profile);
     },
-    verifyBlock: async () => {
-      await verifyBlock();
+    verifyBlock: async (profile?: 'v1') => {
+      await verifyBlock(profile);
     },
   };
 }

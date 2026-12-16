@@ -40,6 +40,43 @@ const cli = join(
   'bin/wrangler.js',
 );
 
+function wranglerEnvironment(values: Settings, report?: string) {
+  // Never forward the private probe session or the operator credential.
+  return Object.assign(Object.create(null) as NodeJS.ProcessEnv, {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    CI: 'true',
+    WRANGLER_SEND_METRICS: 'false',
+    ...(report && { WRANGLER_OUTPUT_FILE_PATH: report }),
+    CLOUDFLARE_ACCOUNT_ID: values.CLOUDFLARE_ACCOUNT_ID,
+    CLOUDFLARE_API_TOKEN: values.CLOUDFLARE_API_TOKEN,
+  });
+}
+
+export function migrateV1(values: Settings) {
+  const config = '.wrangler/check-api.jsonc';
+  const { d1_databases } = JSON.parse(readFileSync(config, 'utf8'));
+  const database = z.uuid().parse(values.D1_DATABASE_ID);
+  const directory = resolve('apps/api/src/db/migrations');
+  z.tuple([
+    z.object({
+      binding: z.literal('DB'),
+      database_id: z.literal(database),
+      migrations_dir: z.literal(directory),
+    }),
+  ]).parse(d1_databases);
+  execFileSync(
+    process.execPath,
+    [cli, 'd1', 'migrations', 'apply', 'DB', '--remote', '--config', config],
+    {
+      windowsHide: true,
+      stdio: 'ignore',
+      timeout: 300000,
+      env: wranglerEnvironment(values),
+    },
+  );
+}
+
 export function uploadVersion(
   service: 'api' | 'web',
   tag: string,
@@ -76,17 +113,7 @@ export function uploadVersion(
       windowsHide: true,
       stdio: 'ignore',
       timeout: 300000,
-      // Pass only the values needed by Wrangler. The runner also holds a
-      // plaintext operator credential that the uploader must never inherit.
-      env: Object.assign(Object.create(null) as NodeJS.ProcessEnv, {
-        PATH: process.env.PATH,
-        HOME: process.env.HOME,
-        CI: 'true',
-        WRANGLER_SEND_METRICS: 'false',
-        WRANGLER_OUTPUT_FILE_PATH: report,
-        CLOUDFLARE_ACCOUNT_ID: values.CLOUDFLARE_ACCOUNT_ID,
-        CLOUDFLARE_API_TOKEN: values.CLOUDFLARE_API_TOKEN,
-      }),
+      env: wranglerEnvironment(values, report),
     });
     const reports = readFileSync(report, 'utf8')
       .trim()

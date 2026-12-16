@@ -88,6 +88,20 @@ export function installationProvider(
     });
   }
   return {
+    async verifyAvailable(pair: { apiVersion: string; webVersion: string }) {
+      for (const service of ['api', 'web'] as const) {
+        const expected = version.parse(service === 'api' ? pair.apiVersion : pair.webVersion);
+        z.object({ id: z.literal(expected) }).parse(
+          await request(scripts[service] + '/versions/' + expected),
+        );
+      }
+    },
+    async bookmark() {
+      const row = z
+        .object({ bookmark: z.string().min(1).max(256) })
+        .parse(await request('d1/database/' + database + '/time_travel/bookmark'));
+      return row.bookmark;
+    },
     async descriptions() {
       const [row] = z
         .tuple([

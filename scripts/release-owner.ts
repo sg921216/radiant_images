@@ -178,9 +178,66 @@ const clearance = z.strictObject({
   method: z.enum(['purged', 'expired']),
   keys: z.array(z.string().min(1)),
 });
+const promotionRequest = rotationRequest.extend({ schema: z.enum(['0003', '0004']) });
+export type Promotion = z.infer<typeof promotionRequest>;
+const promotionEffect = z.enum([
+  'block',
+  'migrate',
+  'deploy-api',
+  'deploy-web',
+  'rollback',
+  'recover-web',
+  'resume',
+  'open',
+]);
+export const promotionCommand = z.discriminatedUnion('action', [
+  promotionRequest.extend({ action: z.literal('claim') }),
+  promotionRequest.extend({ action: z.literal('status') }),
+  promotionRequest.extend({ action: z.literal('reserve'), service }),
+  promotionRequest.extend({
+    action: z.literal('bind'),
+    service,
+    tag: uploadTag,
+    version: z.uuid(),
+  }),
+  promotionRequest.extend({
+    action: z.literal('begin'),
+    effect: promotionEffect,
+    pauseId: id.optional(),
+    bookmark: z.string().min(1).max(256).optional(),
+    defaults: publication.shape.defaults.optional(),
+    openingId: id.optional(),
+    probe: probe.optional(),
+    delivery: delivery.optional(),
+  }),
+  promotionRequest.extend({
+    action: z.literal('complete'),
+    effect: promotionEffect,
+    token: z.uuid(),
+  }),
+  promotionRequest.extend({ action: z.literal('opening') }),
+  promotionRequest.extend({ action: z.literal('reject-api'), token: z.uuid() }),
+  promotionRequest.extend({
+    action: z.literal('reclosed'),
+    token: z.uuid(),
+    openingId: z.uuid(),
+    apiBlocked: z.literal(true),
+    webBlocked: z.literal(true),
+  }),
+  promotionRequest.extend({
+    action: z.literal('confirm'),
+    openingId: id,
+    external: z.union([
+      result,
+      z.strictObject({ target: id, apiBlocked: z.literal(true), webBlocked: z.literal(true) }),
+    ]),
+  }),
+  promotionRequest.extend({ action: z.literal('finish'), result }),
+]);
 const record = z.strictObject({
   intent: releaseIntent,
   rotation: rotation.optional(),
+  promotion: rotation.extend({ rejectedApi: z.literal(true).optional() }).optional(),
   webUpload: z
     .strictObject({
       tag: z.string().regex(/^[a-f0-9]{32}$/),
@@ -282,8 +339,21 @@ export class ReleaseOwner {
       prior: ReleaseIntent['intended'];
       generation: string;
     },
+    promotion?: Promotion,
   ) {
     const row = await this.read();
+    if (
+      promotion &&
+      (!row ||
+        row.store !== this.coordinator ||
+        row.state.phase !== 'finished' ||
+        row.state.intent.schema !== promotion.schema ||
+        (promotion.schema === '0004' &&
+          row.state.signing?.approved !== this.plan.signingGeneration) ||
+        JSON.stringify(row.state.recovery?.pair ?? row.state.intent.intended) !==
+          JSON.stringify(promotion.prior))
+    )
+      throw new ReleaseConflict('Promotion requires the verified prior deployment');
     if (
       rotate &&
       (!row ||
@@ -382,6 +452,7 @@ export class ReleaseOwner {
     await this.save(row?.store ?? this.initial, row?.version ?? null, {
       intent: this.plan,
       ...(rotate && { rotation: { scope: rotate.scope, uploads: {} } }),
+      ...(promotion && { promotion: { scope: promotion.scope, uploads: {} } }),
       ...(webUpload && { webUpload }),
       ...(keys && { signing: keys, previous, previousGeneration: row?.state.signing?.approved }),
       ...(this.plan.schema === '0004' &&
@@ -393,6 +464,250 @@ export class ReleaseOwner {
 
   // Reserve each inactive upload once before the provider allocates a version.
   // The operator can only bind those IDs, never replace stored manifests or keys.
+  private async allocate(
+    row: { store: ReleaseStore; version: string; state: State },
+    uploads: z.infer<typeof rotation>['uploads'],
+    command: Extract<z.infer<typeof rotationCommand>, { action: 'reserve' | 'bind' }>,
+  ) {
+    const { state, store, version } = row;
+    const repair = state.promotion && command.service === 'recovery';
+    if (state.phase !== (repair ? 'capture' : 'claimed') || state.pending)
+      throw new ReleaseConflict('Staging closed');
+    const issued = uploads[command.service];
+    if (command.action === 'reserve') {
+      if (issued) return { ...issued, upload: false };
+      const tag = crypto.randomUUID().replaceAll('-', '');
+      uploads[command.service] = { tag };
+      await this.save(store, version, state);
+      return { tag, upload: true };
+    }
+    if (
+      !issued ||
+      issued.tag !== command.tag ||
+      Object.values(this.plan.starting).includes(command.version) ||
+      (issued.version && issued.version !== command.version) ||
+      Object.values(uploads).some((other) => other !== issued && other.version === command.version)
+    )
+      throw new ReleaseConflict('Invalid upload reservation');
+    issued.version = command.version;
+    if (command.service === 'api') state.intent.intended.apiVersion = command.version;
+    if (command.service === 'web') state.intent.intended.webVersion = command.version;
+    await this.save(store, version, state);
+    return { ...issued, upload: false };
+  }
+
+  async promote(
+    command: z.infer<typeof promotionCommand>,
+    runtime: {
+      apiVersion: string;
+      sharingMode: string;
+      generation: string;
+      delivery: string | undefined;
+      original: boolean;
+    },
+  ) {
+    const { action, prior, plan, scope, schema } = command;
+    const reject = (): never => {
+      throw new ReleaseConflict('Unverified promotion');
+    };
+    const modeOnly = prior.sharingMode !== plan.intended.sharingMode;
+    const activation = modeOnly && plan.intended.sharingMode === 'on';
+    if (
+      plan.schema !== '0004' ||
+      plan.operation !== (activation ? 'activate-sharing' : 'promote') ||
+      plan.starting.apiVersion !== prior.apiVersion ||
+      plan.starting.webVersion !== prior.webVersion ||
+      plan.intended.apiVersion !== 'pending-api' ||
+      plan.intended.webVersion !== (modeOnly ? prior.webVersion : 'pending-web') ||
+      runtime.generation !== plan.signingGeneration ||
+      (schema === '0003' && (modeOnly || prior.sharingMode !== 'off')) ||
+      (modeOnly &&
+        (plan.intended.api !== prior.api ||
+          plan.intended.web !== prior.web ||
+          plan.intended.assets !== prior.assets))
+    )
+      return reject();
+    let row = await this.read();
+    const previous = runtime.apiVersion === prior.apiVersion;
+    const current = previous ? prior : plan.intended;
+    if (runtime.original !== (schema === '0003' && previous)) return reject();
+    const mismatch =
+      runtime.sharingMode !== current.sharingMode ||
+      (runtime.sharingMode === 'on' && runtime.delivery !== current.api);
+    if (previous && mismatch) return reject();
+    if (action === 'claim' && row?.state.phase === 'finished') {
+      if (!previous || row.state.intent.releaseId === plan.releaseId) return reject();
+      await this.claim(false, undefined, undefined, command);
+      row = await this.read();
+    }
+    if (!row || row.store !== this.coordinator) return reject();
+    const { state } = row;
+    if (
+      !state.promotion ||
+      state.promotion.scope !== scope ||
+      !!state.initialCutover !== (schema === '0003') ||
+      JSON.stringify(state.previous) !== JSON.stringify(prior)
+    )
+      return reject();
+    const { uploads } = state.promotion;
+    const intended = {
+      ...plan.intended,
+      apiVersion: uploads.api?.version ?? 'pending-api',
+      webVersion: uploads.web?.version ?? plan.intended.webVersion,
+    };
+    if (
+      !same(state.intent, { ...plan, intended }) ||
+      (!previous &&
+        runtime.apiVersion !== uploads.api?.version &&
+        !(
+          state.recovery?.strategy === 'repair' && runtime.apiVersion === uploads.recovery?.version
+        ))
+    )
+      return reject();
+    if (action === 'reserve' || action === 'bind') {
+      if (command.service === 'recovery') {
+        if (
+          !state.initialCutover ||
+          previous ||
+          mismatch ||
+          state.recovery ||
+          !state.writeResume ||
+          !state.capture ||
+          state.writeResume.pauseId === state.capture.pauseId
+        )
+          return reject();
+        return this.allocate(row, uploads, command);
+      }
+      if (!previous || (modeOnly && command.service === 'web')) return reject();
+      return this.allocate(row, uploads, command);
+    }
+    const status = (s: State) => ({
+      phase: s.phase,
+      pending: s.pending,
+      uploads: s.promotion!.uploads,
+      pauseId: s.capture?.pauseId,
+      opening: s.opening,
+      recovered: !!s.recovery && s.pending?.action !== 'rollback',
+      admitted: !!s.writeResume,
+      expiresAt: s.legacyInquiry?.expiresAt,
+    });
+    if (action === 'status') return status(state);
+    // A confirmed version with the wrong flag cannot resume. Keep it
+    // under the same closure and permit only a return to the prior API.
+    if (action === 'reject-api') {
+      if (
+        schema !== '0004' ||
+        previous ||
+        state.pending?.action !== 'deploy-api' ||
+        state.pending.token !== command.token ||
+        state.writeResume ||
+        state.phase !== 'capture'
+      )
+        return reject();
+      state.promotion.rejectedApi = true;
+      state.phase = 'deploy-api';
+      state.pending = null;
+      await this.save(row.store, row.version, state);
+      return status(state);
+    }
+    if (
+      !previous &&
+      (mismatch || state.promotion.rejectedApi) &&
+      !(command.action === 'begin' && command.effect === 'rollback' && !state.writeResume)
+    )
+      return reject();
+    if (action === 'claim') return status(state);
+    if (state.phase === 'finished' || !uploads.api?.version || (!modeOnly && !uploads.web?.version))
+      return reject();
+    const bound = new ReleaseOwner(
+      this.initial,
+      this.coordinator,
+      state.intent,
+      this.readDescriptions,
+    );
+    const serving = state.recovery?.pair ?? intended;
+    if (action === 'begin' || action === 'complete') {
+      const { effect } = command;
+      const begin = action === 'begin';
+      const repair = state.initialCutover && uploads.recovery?.version;
+      if (effect === 'resume' && uploads.recovery && !state.recovery) return reject();
+      const expected = {
+        block: state.phase === 'claimed' ? prior : serving,
+        migrate: prior,
+        'deploy-api': begin ? prior : intended,
+        'deploy-web': intended,
+        'recover-web': intended,
+        rollback: begin ? intended : serving,
+        resume: serving,
+        open: serving,
+      };
+      if (runtime.apiVersion !== expected[effect].apiVersion) return reject();
+      if (!begin) await bound.complete(effect, command.token);
+      else if (effect === 'migrate') {
+        if (
+          !state.initialCutover ||
+          state.phase !== 'capture' ||
+          state.pending ||
+          state.writeResume ||
+          !state.capture?.bookmark ||
+          command.bookmark !== state.capture.bookmark ||
+          state.legacyInquiry?.pauseId !== state.capture.pauseId
+        )
+          return reject();
+        await this.save(row.store, row.version, {
+          ...state,
+          pending: { action: effect, token: crypto.randomUUID() },
+        });
+      } else {
+        if (effect === 'deploy-web' && state.phase !== 'deploy-api') return reject();
+        if (
+          effect === 'rollback' &&
+          (state.recovery ||
+            (repair
+              ? state.phase !== 'capture' || !state.writeResume
+              : schema !== '0004' ||
+                !(
+                  state.phase === 'deploy-api' ||
+                  state.phase === 'recover-web' ||
+                  (state.phase === 'capture' && state.writeResume && modeOnly)
+                )))
+        )
+          return reject();
+        await bound.begin(
+          effect,
+          effect === 'rollback'
+            ? {
+                pair: repair ? { ...intended, apiVersion: repair } : prior,
+                excludedKeys: [],
+                strategy: repair ? 'repair' : 'code',
+                sourcePauseId: state.capture?.pauseId,
+                signingGeneration: plan.signingGeneration,
+              }
+            : command,
+        );
+      }
+    } else {
+      if (runtime.apiVersion !== serving.apiVersion) return reject();
+      if (command.action === 'reclosed') {
+        if (
+          state.phase !== 'resume' ||
+          state.pending?.action !== 'open' ||
+          state.pending.token !== command.token ||
+          state.opening?.state !== 'held' ||
+          state.opening.openingId !== command.openingId
+        )
+          return reject();
+        await this.save(row.store, row.version, { ...state, phase: 'block', pending: null });
+      }
+      if (action === 'opening') await bound.beginOpening();
+      if (action === 'confirm') await bound.confirmOpening(command.openingId, command.external);
+      if (action === 'finish') await bound.finish(command.result);
+    }
+    const saved = await this.read();
+    if (!saved || !same(saved.state.intent, state.intent)) return reject();
+    return status(saved.state);
+  }
+
   async rotate(
     command: z.infer<typeof rotationCommand>,
     runtime: {
@@ -430,7 +745,7 @@ export class ReleaseOwner {
       row = await this.read();
     }
     if (!row || row.store !== this.coordinator || row.state.phase === 'finished') return reject();
-    const { state, store, version } = row;
+    const { state } = row;
     const request = state.rotation;
     if (
       !request ||
@@ -463,30 +778,8 @@ export class ReleaseOwner {
     )
       return reject();
     if (action === 'reserve' || action === 'bind') {
-      if (!original || state.phase !== 'claimed' || state.pending) return reject();
-      const issued = uploads[command.service];
-      if (action === 'reserve') {
-        if (issued) return { ...issued, upload: false };
-        const tag = crypto.randomUUID().replaceAll('-', '');
-        uploads[command.service] = { tag };
-        await this.save(store, version, state);
-        return { tag, upload: true };
-      }
-      if (
-        !issued ||
-        issued.tag !== command.tag ||
-        Object.values(plan.starting).includes(command.version) ||
-        (issued.version && issued.version !== command.version) ||
-        Object.values(uploads).some(
-          (other) => other !== issued && other.version === command.version,
-        )
-      )
-        return reject();
-      issued.version = command.version;
-      if (command.service === 'api') state.intent.intended.apiVersion = command.version;
-      if (command.service === 'web') state.intent.intended.webVersion = command.version;
-      await this.save(store, version, state);
-      return { ...issued, upload: false };
+      if (!original) return reject();
+      return this.allocate(row, uploads, command);
     }
     const bound = new ReleaseOwner(this.initial, this.coordinator, state.intent);
     if (action === 'begin' || action === 'complete') {
@@ -920,13 +1213,28 @@ export class ReleaseOwner {
       triggers: ['block'],
       'deploy-api': initial ? ['triggers'] : ['capture', 'migrate'],
       'deploy-web': initial || modeOnly ? [] : ['capture', 'deploy-api'],
-      'recover-web': state.rotation ? ['deploy-web'] : [],
+      'recover-web': state.rotation
+        ? ['deploy-web']
+        : state.promotion && !modeOnly && !state.initialCutover
+          ? ['deploy-web', ...(state.writeResume ? ['capture' as const] : [])]
+          : [],
       capture: initial ? [] : ['block', 'deploy-api'],
       rollback: initial ? [] : ['capture', 'migrate', 'deploy-api', 'deploy-web', 'recover-web'],
-      resume: initial ? [] : [modeOnly ? 'deploy-api' : 'deploy-web', 'rollback'],
+      resume: initial
+        ? []
+        : [
+            modeOnly ? 'deploy-api' : 'deploy-web',
+            'rollback',
+            ...(state.promotion && state.writeResume && (state.recovery || state.initialCutover)
+              ? ['capture' as const]
+              : []),
+          ],
       open: initial ? [] : ['resume'],
     };
     if (!allowed[action].includes(state.phase)) throw Error('Unexpected release phase');
+    // A request interrupted before the hold was installed has no Settings
+    // fence to release. Installing the hold also advances the record version.
+    if (action === 'block' && state.opening?.state === 'requested') delete state.opening;
     if (
       this.plan.schema === '0004' &&
       ['deploy-api', 'deploy-web', 'resume', 'rollback', 'open'].includes(action)

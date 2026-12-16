@@ -1,5 +1,47 @@
 # Radiant Images V1 acceptance evidence
 
+## December 16 protected V1 release checks
+
+These are local T065g, T065h and T065j results on synthetic records. See the [operator procedure](./quickstart.md#promoting-or-recovering-v1) and [private release contract](./contracts/README.md#private-scheduled-operations). The tests use local Workers, the coordinator, D1 migrations and R2. The provider, public edge and mailbox replies are controlled. No production change, live trial or hosted T076 rehearsal occurred. T071 still identifies the earlier release and cannot qualify these new modules.
+
+### Release behavior before and after implementation
+
+Run the following from the repository root with `pnpm exec vitest run` followed by the arguments shown. The first failure in each row is the observed gap against the stated requirement. The same cases are included in the passing suites.
+
+| Requirement and arguments | Observed before the change | Observed after the change |
+| --- | --- | --- |
+| Resolve current profiles privately. `apps/api/tests/config.test.ts -t "release profiles"` | A request for a different deployment returned 404 instead of the required 409. | A matching operator read returned sender and recipient identifiers. A changed recipient was visible on a new read. Stale deployments, status credentials and unverified settings could not qualify. |
+| Require explicit deployment and exclusive ownership. `scripts/tests/release-gate.test.ts apps/api/tests/release-promotion.test.ts -t "private promotion\|V1 deployment is explicit"` | The workflow had no V1 selector. Conflicting private claims returned 404 instead of 409. | Verification is the default. Only the final protected job has deployment authority. It checks the same approved pair and owner after interruption. |
+| Admit a verified transition. `apps/api/tests/release-promotion.test.ts -t "protected activation"` | The valid block request returned 409 instead of 200. | Only the recorded action and token advanced the deployment. The Settings hold survived eviction and finish required confirmed openings on both hosts. |
+| Check public reads. `scripts/tests/release-routing.test.ts scripts/tests/release-gate.test.ts scripts/tests/package-application.test.ts -t "V1 checks the actual\|promotion checks both\|offline V1 ZIP"` | Only the old bootstrap was checked. The provider versions, Home and V1 feed checks were incomplete. | The runner checked both Worker versions, Home and all three feeds. Corrupting the archived response stopped the check. An authenticated synthetic probe succeeded in both modes with zero mail and rejected a changed fixture address. |
+| Keep the latest capture. `apps/api/tests/release-promotion.test.ts -t "interrupted recovery\|second delivery"` | Two cases stopped with an incomplete deployment after API rollback acknowledgement loss or a second delivery mismatch. | Restart reconciled the provider result. A second refusal required a fresh check on the recovered pair without another deployment. |
+| Protect interrupted opening. `apps/api/tests/release-promotion.test.ts -t "before-hold\|lost opening request\|initial V1 delivery"` | The runner could strand a requested hold, leave internal admission open after confirmed denials or refuse the corrected first pair. | Confirmed reclosure drains work, seals a fresh point and permits the applicable recovery. Indeterminate edge results retain the Settings hold. |
+| Preserve the migration boundary. `apps/api/tests/release-promotion.test.ts -t "initial cutover\|initial V1 delivery"` | Applying migrations 0001–0003 followed by 0004 returned 409 when verification interpreted the sealed 0003 backup as a V1 backup. | The original backup is checked against its capture schema. After possible admission, the new capture must be V1. A lost migration reply caused one migration only. |
+| Fail closed on stale evidence. `apps/api/tests/release-promotion.test.ts scripts/tests/release-routing.test.ts -t "wrong-mode activation\|restarted upload\|V1 checks the actual"` | A wrong flag prevented safe rollback, a restarted upload missed a sender change and the purge omitted a feed. | The mismatched runtime stayed paused through rollback to verified off. Changed profiles stopped staging. V1 clearance covered all three feeds. |
+| Keep repair separate from ordinary deployment. `apps/api/tests/release-promotion.test.ts scripts/tests/release-gate.test.ts -t "first cutover repair\|V1 deployment is explicit"` | No explicit repair choice existed. A repair attempt followed ordinary deployment and could start a new release. | Only a failed first cutover with a fresh V1 capture could restage the pinned API. Lost upload and deployment replies produced one repair version. The web version and migrated data stayed in place. |
+| Validate the composite action. `scripts/tests/release-gate.test.ts -t "protected predecessor qualification"` | The step calling a reusable action also set a shell for a script. | The action now uses only the action invocation and its inputs. The release gate suite passed 44 tests. |
+
+### Local release verification
+
+The [promotion tests](../../apps/api/tests/release-promotion.test.ts) cover off to off, off to on, on to off and on to on with coordinator restarts. The existing [recovery tests](../../apps/api/tests/recovery-rehearsal.test.ts) also require a fresh authenticated read of an acknowledged edit, a single audit outcome and zero replayed mail. No recovery path here restores a pre-admission snapshot over later writes. First-cutover repair is limited to another version of the same approved API. A different build needs its own qualification.
+
+The offline packages were built with the public CI fixture settings. Repeat with the [package commands](./quickstart.md#protected-release-preparation) in a fresh directory. These SHA-256 values identify local ZIPs only.
+
+| Fixture | ZIP SHA-256 | Result |
+| --- | --- | --- |
+| Bounded 001 | `50ad73a6910b056890a9804c203d2b7b2b7b103a5c2f24413614ef8052a4403a` | 39 selected packaged controls passed with isolated storage. |
+| V1 | `29089f685cf34529aa2b4c29546ab6b1d193e8c014343c0026bdd3317756fe60` | The downloaded-archive test passed both sharing modes, owner activity and zero delivery. |
+
+The eight Chromium cases in the [predecessor walkthrough](./quickstart.md#protected-release-preparation) passed with one worker and no retries. They covered the retained Contact draft, delayed acceptance, rejection and lost reply, gallery isolation, upgrade and both editor builds. `pnpm e2e:isolation` passed. The opt-in `RI_VERIFY_DIAGNOSTIC=1` run of `scripts/tests/diagnostic-trial.test.ts` passed. Actionlint 1.7.12 accepted all three release workflows with its unknown Ubuntu 26.04 label warning excluded. The dependency gate passed with one low-severity entry in the full dependency inventory.
+
+For `e2e/settings.spec.ts`, `e2e/security.spec.ts`, `e2e/accessibility.spec.ts` and `e2e/client-session.spec.ts` together, the exploratory five-worker run recorded 154 passes and one WebKit desktop failure. The two-share case observed zero synthetic messages instead of two. With the configured single worker all 24 WebKit desktop session cases passed. The separate one-worker run across five projects selected `two shares retain|suspension and reactivation|settings.spec.ts` and passed 29 of 30. All Settings cases passed. The WebKit desktop expiry case observed one message instead of three. Both failures occurred during development. The synthetic mailbox lives in Worker memory and a reload during edits can clear it. Neither failure is counted as a pass.
+
+With the source unchanged, `pnpm exec playwright test e2e/client-session.spec.ts --project=webkit-desktop --workers=1 --retries=0 --repeat-each=2 -g "two shares retain|suspension and reactivation"` passed all six executions. The final 001 ZIP passed the archived Chromium case on Home and all three services. The selected legacy write and questionnaire suites passed 45 and four tests respectively.
+
+The final focused run used `pnpm exec playwright test e2e/client-session.spec.ts e2e/settings.spec.ts --workers=1 --retries=0 -g "two shares retain|suspension and reactivation|changing a verified sender|Settings hold"`. All 25 cases passed across Chromium desktop and mobile, Firefox desktop and WebKit desktop and mobile. The cases checked independent summaries, suspension and reactivation before and at the code deadline, the sender gate and retry after a refused Settings edit. `pnpm security:artifacts` found zero blocked files after the passing and failed runs. These results cover the selected release cases. The entire T069 matrix still requires its own run.
+
+The final `pnpm check` with `RI_GET_PROFILE=release` passed formatting, lint, type checks, 1,203 tests across 97 files and the production builds. Only the separate opt-in diagnostic was skipped. An earlier run failed the two interrupted rollback cases described above. The repository privacy scan checked 726 files with zero blocks. `pnpm exec tsx scripts/prepare-release.ts preflight` refused both modes of `promote` and the enabled `activate-sharing` operation at the actual open 001 T001 gate. These local checks leave the hosted CI run, physical devices, owner decisions, participant sessions and protected release rehearsals outstanding.
+
 ## December 15 hosted refresh
 
 Recorded December 15, 2026 Eastern time. The [public branding workflow](https://github.com/sg921216/radiant_images/actions/runs/49691308691)
@@ -254,10 +296,10 @@ Every row below is planned until its referenced tests or observations are record
 | T065d | Ordinary writes, capture hold and interrupted saves | Both schemas and the packaged predecessor, see December 15 recovery checks below | Passed locally |
 | T065e | Interrupted scheduled runs | Both schemas and the packaged predecessor, see December 15 recovery checks below | Passed locally |
 | T065f | Description preflight | Local promotion and recovery checks on the serving archive. See the December 15 results below. | Passed locally |
-| T065g | Promoting with sharing off | Local suspension, recovery and resume checks passed. The protected promotion and opening sequence remains open. | Open |
-| T065h | Activating sharing | Local reactivation and sender checks passed. The protected activation and delivery trial remain open. | Open |
+| T065g | Promoting with sharing off | [Off checks, initial migration, reclosure, fresh capture and repair](#december-16-protected-v1-release-checks). T076g retains the hosted rehearsal. | Passed locally |
+| T065h | Activating sharing | [Protected activation, sender checks and rollback to verified off](#december-16-protected-v1-release-checks). T072, T073 and T076h remain open. | Passed locally |
 | T065i | Signing-key retirement | [Protected rotation and rollback](#protected-rotation-and-rollback) passed with local Workers and controlled provider replies. T076i retains the hosted check. | Passed locally |
-| T065j | Updating an enabled release | Passing control and refusal on the implemented workflow | Open |
+| T065j | Updating an enabled release | [Enabled deployment and rollback](#december-16-protected-v1-release-checks) repeated both delivery checks for the serving pair. T076j remains open. | Passed locally |
 | T065k | Predecessor and rollback builds | [Packaged recovery and browser checks](#bounded-001-publication-and-package-checks) passed on the offline fixture. The protected package still needs qualification. | Open |
 | T076a | Gate evaluation | Rehearsal target, build IDs and observed outcome | Open |
 | T076b | Release ownership | Rehearsal target, build IDs and observed outcome | Open |

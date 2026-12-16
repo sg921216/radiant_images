@@ -43,10 +43,7 @@ import { TrialConfiguration } from '../../../scripts/live-mail-trial-configurati
 import { trialStore } from '../../../scripts/live-mail-trial-store';
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import type { Env } from './env';
-import { readConfig } from './services/config';
-import { inspectSender } from './services/email';
-import { sha256 } from './services/crypto';
-import { senderProfileId } from './services/verificationDelivery';
+import { deliveryProfiles } from './services/verificationDelivery';
 import { ulid } from 'ulid';
 export { JpegValidator } from './services/jpegValidator';
 export { GalleryMutations } from './services/galleryMutations';
@@ -342,13 +339,7 @@ export class TrialApi extends WorkerEntrypoint<Env> {
   }
   async profiles() {
     await this.version();
-    const config = await readConfig(this.env.DB);
-    const sender = await inspectSender(this.env, productionRuntime, config.senderAddress);
-    if (sender.status !== 'verified' || !sender.primaryAddress) throw Error('Sender unavailable');
-    return {
-      sender: await senderProfileId(sender.primaryAddress, config.senderAddress),
-      destination: await sha256(config.inquiryRecipient.trim().toLowerCase()),
-    };
+    return deliveryProfiles(this.env);
   }
   async submit(request: Request, version: string, id: string) {
     if (

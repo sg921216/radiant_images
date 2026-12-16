@@ -79,6 +79,15 @@ function edge() {
   return { state, changes, probes, ingress: cloudflareIngress(environment, call) };
 }
 
+test('V1 checks the actual versioned feed is denied on both sides of internal resume', async () => {
+  const { ingress, probes, changes } = edge();
+  await ingress.block();
+  await ingress.verifyBlock('v1');
+  expect(probes).toContain(environment.API_ORIGIN + '/public/v1/bootstrap');
+  await ingress.purgeBootstrap('v1');
+  expect(changes.at(-1)?.body.prefixes).toContain('api.radiantimagesct.com/public/v1/bootstrap');
+});
+
 test('rejects the live tester bindings, aliases and unverifiable routing before changing the zone', async () => {
   for (const change of [
     (s: ReturnType<typeof edge>['state']) => {

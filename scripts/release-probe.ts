@@ -154,3 +154,65 @@ export async function probeSharing({ clientId, webOrigin, mode, send, measure, r
     sent: 0,
   });
 }
+
+// Use only a real, already authenticated owner session and a non-deliverable
+// fixture. No release credential or session is sent to anonymous routes.
+export async function probeGateway(input: {
+  session: string;
+  clientId: string;
+  webOrigin: string;
+  apiOrigin: string;
+  mode: 'on' | 'off';
+  db: D1Database;
+  fetch(request: Request): Promise<Response>;
+}) {
+  const { db, session, mode, webOrigin, apiOrigin } = input;
+  const clientId = idSchema.parse(input.clientId);
+  if (!/^[a-zA-Z0-9_-]{43}$/.test(session)) throw Error('Invalid probe session');
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(session));
+  const hash = Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
+  return probeSharing({
+    clientId,
+    webOrigin,
+    mode,
+    async measure() {
+      const row = await db
+        .prepare(
+          `SELECT
+        (SELECT last_seen_at FROM sessions WHERE token_hash=?1) AS lastSeen,
+        (SELECT count(*) FROM client_session_codes) AS issued,
+        (SELECT count(*) FROM verification_history_receipts) +
+        (SELECT count(*) FROM client_emails WHERE subject='Session verification') AS sent
+        FROM clients c LEFT JOIN client_session_details d ON d.client_id=c.id
+        WHERE c.id=?2 AND lower(c.email) LIKE '%.invalid'
+          AND lower(coalesce(d.recipient_email,c.email)) LIKE '%.invalid'`,
+        )
+        .bind(hash, clientId)
+        .first<{ lastSeen: string | null; issued: number; sent: number }>();
+      if (!row?.lastSeen) throw Error('Missing owner session or synthetic probe record');
+      return row;
+    },
+    async send(path, method, data) {
+      if (
+        data &&
+        'confirmedAddress' in data &&
+        !String(data.confirmedAddress).toLowerCase().endsWith('.invalid')
+      )
+        throw Error('Probe fixture changed');
+      const admin = path.startsWith('/admin/');
+      return input.fetch(
+        new Request(apiOrigin + path, {
+          method,
+          redirect: 'manual',
+          signal: AbortSignal.timeout(15000),
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: webOrigin,
+            ...(admin && { Authorization: 'Bearer ' + session }),
+          },
+          ...(data && { body: JSON.stringify(data) }),
+        }),
+      );
+    },
+  });
+}

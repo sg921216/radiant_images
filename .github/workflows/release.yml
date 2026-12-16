@@ -31,6 +31,11 @@ on:
         type: choice
         options: [none, deploy, recover]
         default: none
+      v1:
+        description: Verify, deploy V1, recover the prior V1 pair, or repair the first cutover with a fresh V1 API version
+        type: choice
+        options: [verify, deploy, recover, repair]
+        default: verify
 permissions:
   contents: read
 concurrency:
@@ -51,8 +56,9 @@ jobs:
       install: ${{ inputs.install }}
       publish: ${{ inputs.publish }}
       rotation: ${{ inputs.rotation }}
+      v1: ${{ inputs.v1 }}
   web:
-    if: inputs.operation != 'activate-sharing' && !inputs.install
+    if: '!inputs.install'
     needs: [verify, api]
     uses: ./.github/workflows/deploy-web.yml
     with:
@@ -63,3 +69,4 @@ jobs:
       install: ${{ inputs.install }}
       publish: ${{ inputs.publish }}
       rotation: ${{ inputs.rotation }}
+      v1: ${{ inputs.v1 }}

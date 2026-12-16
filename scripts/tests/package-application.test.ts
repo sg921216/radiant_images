@@ -6,7 +6,8 @@ import type { Env } from '../../apps/api/src/env';
 import { ownerHeaders } from '../../apps/api/tests/helpers/owner';
 import { seedLocalDatabase } from '../../apps/api/src/db/seedData';
 import { SERVICE_CATEGORY_IDS } from '../../packages/shared/src';
-import { probeSharing } from '../release-probe';
+import { probeSharing, probeGateway } from '../release-probe';
+import { readV1Site } from '../release-publication';
 import { join, dirname, basename } from 'node:path';
 import { tmpdir } from 'node:os';
 import { packageApplication } from '../package-application';
@@ -64,10 +65,40 @@ async function exercisePackage(
       body: '{}',
     });
     expect(response.status).toBe(400);
+    for (const command of ['promotion', 'profiles']) {
+      const invalid = await CONTROL.fetch('https://control.invalid/v1/release/' + command, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + credential },
+        body: '{}',
+      });
+      expect(invalid.status).toBe(400);
+    }
     await api.applyD1Migrations('DB');
     await seedLocalDatabase(env.DB, true);
     const web = server.getWorker(pair.web.name);
     expect((await web.fetch('/portfolio')).status).toBe(200);
+    const { WEB_ORIGIN, API_ORIGIN } = pair.api.vars;
+    let broken = false;
+    const check = () =>
+      readV1Site(
+        async (request) => {
+          const url = new URL(request.url);
+          if (broken && url.pathname === '/public/bootstrap')
+            return Response.json({ gallery: [{}] });
+          const worker = url.origin === WEB_ORIGIN ? web : api;
+          const response = await worker.fetch(url.pathname);
+          return new Response(await response.arrayBuffer(), {
+            status: response.status,
+            headers: Object.fromEntries(response.headers),
+          });
+        },
+        API_ORIGIN,
+        WEB_ORIGIN,
+        [],
+      );
+    await check();
+    broken = true;
+    await expect(check()).rejects.toThrow();
     const headers = await ownerHeaders(env, new Date(Date.now() - 60000));
     const send = async (path: string, method: string, data?: object) => {
       const result = await api.fetch(path, {
@@ -102,6 +133,30 @@ async function exercisePackage(
       measure,
     });
     expect(proof).toMatchObject({ sharingMode: mode, ownerActivity: true, issued: 0, sent: 0 });
+    const gateway = () =>
+      probeGateway({
+        clientId: id,
+        session: headers.Authorization.slice(7),
+        webOrigin: WEB_ORIGIN,
+        apiOrigin: API_ORIGIN,
+        mode,
+        db: env.DB,
+        fetch: async (request) => {
+          const path = new URL(request.url).pathname;
+          expect(request.headers.has('authorization')).toBe(path.startsWith('/admin/'));
+          const response = await api.fetch(path, {
+            method: request.method,
+            headers: Object.fromEntries(request.headers),
+            ...(request.body && { body: await request.text() }),
+          });
+          return new Response(await response.arrayBuffer(), { status: response.status });
+        },
+      });
+    expect(await gateway()).toEqual(proof);
+    await env.DB.prepare("UPDATE clients SET email='different@example.org' WHERE id=?")
+      .bind(id)
+      .run();
+    await expect(gateway()).rejects.toThrow();
     expect((await measure()).sent).toBe(0);
   } finally {
     await server.close();

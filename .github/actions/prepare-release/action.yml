@@ -1,6 +1,18 @@
 name: Verify packaged Worker
 description: Check the protected inputs and exercise the qualified Worker upload locally
 inputs:
+  v1:
+    description: Protected V1 transition
+    default: verify
+  v1-token:
+    description: Scoped V1 deployment credential
+    required: false
+  probe-session:
+    description: Short-lived normal owner session for the private check
+    required: false
+  probe-client:
+    description: Dedicated synthetic client ID
+    required: false
   service:
     description: api or web
     required: true
@@ -55,6 +67,7 @@ runs:
     - shell: bash
       name: Read protected package and release records
       env:
+        V1: ${{ inputs.v1 }}
         ROTATION: ${{ inputs.rotation }}
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account }}
         CLOUDFLARE_API_TOKEN: ${{ inputs.read-token }}
@@ -69,6 +82,12 @@ runs:
         pnpm exec wrangler r2 object get "$prefix/$RELEASE_PACKAGE_SHA256.zip" --remote --file .wrangler/release.zip
         pnpm exec wrangler r2 object get "$prefix/qualification.json" --remote --file .wrangler/qualification.json
         pnpm exec wrangler r2 object get "$prefix/target.json" --remote --file .wrangler/target.json
+        if [[ "$V1" == recover ]]; then
+          digest="$(node -p "require('./.wrangler/qualification.json').previousPackage")"
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          pnpm exec wrangler r2 object get "$prefix/$digest.zip" --remote --file .wrangler/previous.zip
+          pnpm exec wrangler r2 object get "$prefix/recovery-qualification.json" --remote --file .wrangler/recovery-qualification.json
+        fi
         if [[ "$ROTATION" != none ]]; then
           digest="$(node -p "require('./.wrangler/qualification.json').rotation.previousPackage")"
           [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
@@ -91,6 +110,10 @@ runs:
         set -euo pipefail
         pnpm exec tsx scripts/release-package.ts
         pnpm exec tsx scripts/prepare-release.ts preflight
+        if [[ "$SERVICE" == web && "$RELEASE_OPERATION" == activate-sharing ]]; then
+          echo "Activation preserves the serving web version."
+          exit 0
+        fi
         if [[ "$SERVICE" == web && "$RELEASE_OPERATION" == promote && "$SESSION_SHARING_ENABLED" == false ]]; then
           api_only="$(node -p "require('./.wrangler/target.json').deployed.sharingMode === 'on'")"
           if [[ "$api_only" == true ]]; then
@@ -109,6 +132,7 @@ runs:
       name: Exercise the downloaded V1 bundles in both modes on isolated storage
       if: env.RELEASE_OPERATION != 'publish-bounded-001'
       env:
+        V1: ${{ inputs.v1 }}
         ROTATION: ${{ inputs.rotation }}
         WRANGLER_SEND_METRICS: 'false'
       run: |
@@ -117,12 +141,15 @@ runs:
           RI_V1_ZIP="$1" RI_V1_SHA256="$2" pnpm exec vitest run scripts/tests/package-application.test.ts
         }
         check_archive .wrangler/release.zip "$RELEASE_PACKAGE_SHA256"
+        if [[ "$V1" == recover ]]; then
+          previous="$(node -p "require('./.wrangler/qualification.json').previousPackage")"
+          check_archive .wrangler/previous.zip "$previous"
+        fi
         if [[ "$ROTATION" != none ]]; then
           previous="$(node -p "require('./.wrangler/qualification.json').rotation.previousPackage")"
           check_archive .wrangler/previous.zip "$previous"
         fi
-    - shell: bash
-      name: Exercise the protected predecessor package on isolated storage
+    - name: Exercise the protected predecessor package on isolated storage
       if: env.RELEASE_OPERATION == 'publish-bounded-001'
       uses: ./.github/actions/qualify-predecessor
       with:
@@ -134,6 +161,24 @@ runs:
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account }}
         CLOUDFLARE_API_TOKEN: ${{ inputs.routing-token }}
       run: pnpm exec tsx scripts/release-ingress.ts verify
+    - shell: bash
+      name: Run the selected V1 transition under the protected release claim
+      if: inputs.service == 'web' && inputs.v1 != 'verify' && inputs.rotation == 'none' && inputs.install != 'true' && inputs.publish != 'true' && env.RELEASE_OPERATION != 'publish-bounded-001'
+      env:
+        RELEASE_V1: ${{ inputs.v1 }}
+        RELEASE_PROBE_SESSION: ${{ inputs.probe-session }}
+        RELEASE_PROBE_CLIENT: ${{ inputs.probe-client }}
+        RELEASE_OPERATOR: ${{ inputs.operator }}
+        RELEASE_STATUS_DIGEST: ${{ inputs.status-digest }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account }}
+        CLOUDFLARE_API_TOKEN: ${{ inputs.v1-token }}
+        WRANGLER_SEND_METRICS: 'false'
+        RELEASE_TOOLING: ${{ github.sha }}
+        RELEASE_ARCHIVE: .wrangler/candidate
+        RELEASE_QUALIFICATION: .wrangler/qualification.json
+        RELEASE_TARGET_SNAPSHOT: .wrangler/target.json
+        RELEASE_SERVING_HISTORY: .wrangler/serving-history.json
+      run: pnpm exec tsx scripts/release-promote.ts
     - shell: bash
       name: Install original 001 admission controls and verify recovery under closure
       if: inputs.service == 'api' && inputs.install == 'true' && env.RELEASE_OPERATION == 'publish-bounded-001'

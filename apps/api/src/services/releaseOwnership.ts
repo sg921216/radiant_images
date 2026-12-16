@@ -6,10 +6,12 @@ import {
   ReleaseOwner,
   releaseIntent,
   rotationCommand,
+  promotionCommand,
 } from '../../../../scripts/release-owner';
 import { sessionGeneration } from './sessionShare';
 import { verifiedCapture } from './releaseRecovery';
 import { verifiedBackup } from './backup';
+import { databaseVersion } from './backupFormat';
 import { readDeletionLedger } from './clientDeletion';
 import type { Env } from '../env';
 
@@ -51,8 +53,9 @@ const publication = z.discriminatedUnion('action', [
 async function confirmBackup(
   env: Env,
   proof: { runId: string; checksum: string; generation: number },
+  capturedVersion?: 1 | 2,
 ) {
-  const backup = await verifiedBackup(env, proof.runId);
+  const backup = await verifiedBackup(env, proof.runId, capturedVersion);
   if (
     !backup ||
     backup.checksum !== proof.checksum ||
@@ -77,7 +80,9 @@ export async function ownershipRequest(
   const transfer = action === 'handoff';
   const submission = action === 'predecessor' ? publication.safeParse(body) : undefined;
   const rotation = action === 'rotation' ? rotationCommand.safeParse(body) : undefined;
-  const input = rotation ?? submission ?? (transfer ? request : capture).safeParse(body);
+  const promotion = action === 'promotion' ? promotionCommand.safeParse(body) : undefined;
+  const input =
+    promotion ?? rotation ?? submission ?? (transfer ? request : capture).safeParse(body);
   if (!input.success) return deny(400);
   const { releaseId, plan } = input.data;
   if (target !== plan.target || releaseId !== plan.releaseId) return deny(409);
@@ -89,6 +94,9 @@ export async function ownershipRequest(
       async write(key, previous, value) {
         // A late pause can land after both probes and before the final CAS.
         const finish =
+          (promotion?.success &&
+            (['claim', 'finish', 'opening'].includes(promotion.data.action) ||
+              (promotion.data.action === 'begin' && promotion.data.effect === 'open'))) ||
           (submission?.success && submission.data.action === 'finish') ||
           (rotation?.success && rotation.data.action === 'claim');
         const saved = await coordinator.writeRelease(key, previous, value, finish);
@@ -98,8 +106,70 @@ export async function ownershipRequest(
       },
     },
     plan,
+    async () => {
+      if (
+        !promotion?.success ||
+        promotion.data.action !== 'begin' ||
+        promotion.data.effect !== 'resume'
+      )
+        throw new ReleaseConflict('Missing release descriptions');
+      const row = await env.DB.withSession('first-primary')
+        .prepare('SELECT description_overrides FROM site_content WHERE id=1')
+        .first<string>('description_overrides');
+      if (!row) throw new ReleaseConflict('Missing saved descriptions');
+      return { defaults: promotion.data.defaults, overrides: JSON.parse(row) };
+    },
   );
   try {
+    if (promotion?.success) {
+      const command = promotion.data;
+      if (
+        command.action === 'reject-api' ||
+        ((command.action === 'reserve' || command.action === 'bind') &&
+          command.service === 'recovery') ||
+        ((command.action === 'begin' || command.action === 'complete') &&
+          command.effect !== 'block' &&
+          command.effect !== 'open' &&
+          !(command.effect === 'resume' && command.action === 'complete'))
+      ) {
+        const paused = drained.safeParse(await coordinator.releasePause(releaseId));
+        const row = await coordinator.readRelease('release/' + target + '/owner');
+        const record = row && JSON.parse(row.value);
+        const point = record?.capture;
+        // The first sealed point stays on schema 001 across migration.
+        // Subsequent captures after possible admission must be V1 copies.
+        const capturedVersion = record?.initialCutover && !record.writeResume ? 1 : 2;
+        const liveVersion = command.action === 'begin' && command.effect === 'migrate' ? 1 : 2;
+        if (
+          !paused.success ||
+          paused.data.captureState !== 'finished' ||
+          !verifiedCapture(point, releaseId, paused.data.pauseId) ||
+          (await databaseVersion(env.DB)) !== liveVersion ||
+          !(await confirmBackup(env, point, capturedVersion))
+        )
+          return deny(409);
+      } else if (command.action === 'complete' && command.effect === 'resume') {
+        const status = await coordinator.control(target, 'schedules/status', true, null);
+        if (
+          status.status !== 200 ||
+          !z
+            .object({
+              state: z.literal('running'),
+              pauseId: z.null(),
+              writes: z.object({ state: z.literal('open') }),
+            })
+            .safeParse(status.body).success
+        )
+          return deny(409);
+      }
+      const result = await owner.promote(command, {
+        ...runtime,
+        generation: await sessionGeneration(env),
+        delivery: env.VERIFICATION_DELIVERY_DIGEST,
+        original: !!env.RELEASE_START_CLOSED,
+      });
+      return { status: 200, body: { releaseId, ...result } };
+    }
     if (rotation?.success) {
       const command = rotation.data;
       if (env.RELEASE_START_CLOSED) return deny(409);
@@ -232,7 +302,7 @@ export async function ownershipRequest(
     }
     return { status: 200, body: { releaseId, pauseId } };
   } catch (error) {
-    if (error instanceof ReleaseConflict) return deny(409);
+    if (error instanceof ReleaseConflict || promotion?.success) return deny(409);
     throw error;
   }
 }

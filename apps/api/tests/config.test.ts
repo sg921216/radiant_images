@@ -72,6 +72,70 @@ function fixture(verified = true) {
       ),
   };
 }
+test('release profiles recheck the saved sender and destination without disclosing either', async () => {
+  const f = fixture();
+  const ops = await controlFixture({
+    version: 'active',
+    enabled: 'true',
+    delivery: 'a'.repeat(64),
+  });
+  const releaseId = 'opening';
+  const apiVersion = 'active';
+  const openingId = 'attempt';
+  const request = { releaseId, apiVersion };
+  const route = 'release/profiles';
+  await ops.writeOwner(releaseId);
+  const key = 'release/studio/owner';
+  async function record(state: string) {
+    const row = (await ops.stub().readRelease(key))!;
+    const previous = JSON.parse(row.value);
+    const value = {
+      ...previous,
+      phase: state === 'finished' ? 'finished' : 'resume',
+      opening: { openingId, state },
+    };
+    expect(await ops.stub().writeRelease(key, row.version, JSON.stringify(value))).toBe(true);
+  }
+  expect((await f.save()).status).toBe(200);
+  const provider = vi.spyOn(globalThis, 'fetch').mockImplementation(f.runtime.fetch);
+  try {
+    expect((await ops.call(route, request, ops.reader)).status).toBe(403);
+    expect((await ops.call(route, { ...request, apiVersion: 'other' })).status).toBe(409);
+    expect(provider).not.toHaveBeenCalled();
+    await record('finished');
+    const initial = await ops.call(route, request);
+    expect(initial.status).toBe(200);
+    const expected = {
+      ...request,
+      sharingMode: 'on',
+      deliveryDigest: 'a'.repeat(64),
+      senderProfileId: await senderProfileId('connected@example.invalid', draft.senderAddress),
+      destinationProfileId: await sha256(draft.inquiryRecipient),
+    };
+    expect(await initial.json()).toEqual(expected);
+    const inquiryRecipient = 'replacement@example.invalid';
+    expect((await f.save({ ...draft, inquiryRecipient })).status).toBe(200);
+    const held = { ...request, openingId };
+    await record('draining');
+    expect((await ops.call(route, held)).status).toBe(409);
+    await record('held');
+    expect((await ops.call(route, { ...held, releaseId: 'other' })).status).toBe(409);
+    expect((await ops.call(route, { ...held, openingId: 'other' })).status).toBe(409);
+    expect(await (await ops.call(route, held)).json()).toEqual({
+      ...expected,
+      openingId,
+      destinationProfileId: await sha256(inquiryRecipient),
+    });
+    provider.mockImplementation(fixture(false).runtime.fetch);
+    const refused = await ops.call(route, held);
+    expect(refused.status).toBe(503);
+    expect(await refused.text()).not.toContain('@');
+    expect(f.sent).toHaveLength(0);
+  } finally {
+    provider.mockRestore();
+  }
+});
+
 test('a private trial hold refuses an authenticated Settings save before sender lookup and drains on release', async () => {
   const target = { ...env, TRIAL_TARGET: 'live-mail-trial', SESSION_SHARING_ENABLED: 'false' };
   const f = fixture();

@@ -41,6 +41,7 @@ test('protected predecessor qualification exercises the exact downloaded ZIP bef
     (step: { uses?: string }) => step.uses === './.github/actions/qualify-predecessor',
   );
   expect(run).toBeDefined();
+  expect(run.shell).toBeUndefined();
   expect(run.with.archive).toBe('.wrangler/release.zip');
   expect(run.with.digest).toBe('${{ env.RELEASE_PACKAGE_SHA256 }}');
   expect(run.with.fixture).toBeUndefined();
@@ -638,6 +639,38 @@ const legacy = {
     { id: 'daily-backup', result: 'committed', reference: 'verified-backup' },
   ],
 };
+test('V1 deployment is explicit and only the last protected job receives promotion authority', () => {
+  const read = (file: string) => parse(readFileSync('.github/' + file, 'utf8'));
+  const workflow = read('workflows/release.yml');
+  expect(workflow.on.workflow_dispatch.inputs.v1).toMatchObject({
+    default: 'verify',
+    options: ['verify', 'deploy', 'recover', 'repair'],
+  });
+  for (const service of ['api', 'web']) {
+    const child = read('workflows/deploy-' + service + '.yml');
+    expect(JSON.stringify(child.jobs.prepare.steps)).toContain("inputs.v1 != 'repair'");
+    const args = child.jobs.prepare.steps.at(-1).with;
+    expect(workflow.jobs[service].with.v1).toBe('${{ inputs.v1 }}');
+    expect(args.v1).toBe('${{ inputs.v1 }}');
+    if (service === 'api') {
+      expect(JSON.stringify(child)).not.toMatch(/RELEASE_V1_TOKEN|RELEASE_PROBE_SESSION/);
+    } else {
+      for (const key of ['v1-token', 'probe-session', 'probe-client']) {
+        expect(args[key]).toContain("inputs.v1 != 'verify'");
+      }
+    }
+  }
+  const steps = read('actions/prepare-release/action.yml').runs.steps;
+  const run = steps.find((item: { run?: string }) => item.run?.includes('release-promote.ts'));
+  expect(run.if).toContain("inputs.service == 'web'");
+  expect(run.if).toContain("inputs.v1 != 'verify'");
+  expect(run.if).toContain("inputs.rotation == 'none'");
+  expect(run.env.CLOUDFLARE_API_TOKEN).toBe('${{ inputs.v1-token }}');
+  expect(steps.indexOf(run)).toBeGreaterThan(
+    steps.findIndex((item: { run?: string }) => item.run?.includes('release-ingress.ts verify')),
+  );
+});
+
 test('protected V1 verification runs both downloaded Worker archives offline before rotation', () => {
   const { steps } = parse(readFileSync('.github/actions/prepare-release/action.yml', 'utf8')).runs;
   const step = steps.find((item: { run?: string }) =>
@@ -685,6 +718,37 @@ test('only an explicit protected promotion can deploy a signing rotation or its 
   expect(steps.indexOf(step)).toBeGreaterThan(
     steps.findIndex((s: { run?: string }) => s.run?.includes('release-ingress.ts verify')),
   );
+});
+
+test('promotion checks both rollback versions and compares the current D1 bookmark', async () => {
+  const pair = { apiVersion: crypto.randomUUID(), webVersion: crypto.randomUUID() };
+  let changed = false;
+  const provider = installationProvider(
+    {
+      CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32),
+      D1_DATABASE_ID: crypto.randomUUID(),
+      CLOUDFLARE_API_TOKEN: crypto.randomUUID(),
+      API_WORKER_NAME: 'api',
+      WEB_WORKER_NAME: 'web',
+    },
+    async (input) => {
+      const path = new URL(String(input)).pathname;
+      const result = path.endsWith('/time_travel/bookmark')
+        ? { bookmark: 'current' }
+        : {
+            id: path.includes('/api/versions/')
+              ? pair.apiVersion
+              : changed
+                ? crypto.randomUUID()
+                : pair.webVersion,
+          };
+      return Response.json({ success: true, result });
+    },
+  );
+  await provider.verifyAvailable(pair);
+  expect(await provider.bookmark()).toBe('current');
+  changed = true;
+  await expect(provider.verifyAvailable(pair)).rejects.toThrow();
 });
 
 test('installation provider rejects split traffic, changed migrations and ambiguous uploads', async () => {

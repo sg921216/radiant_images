@@ -23,6 +23,9 @@ on:
       rotation:
         required: true
         type: string
+      v1:
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
@@ -32,6 +35,9 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
+      - name: Reject incompatible V1 transitions
+        if: inputs.v1 != 'verify' && ((inputs.v1 != 'deploy' && inputs.v1 != 'recover' && inputs.v1 != 'repair') || inputs.install || inputs.publish || inputs.rotation != 'none' || inputs.operation == 'publish-bounded-001' || (inputs.v1 == 'repair' && (inputs.sharing || inputs.operation != 'promote')))
+        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -56,6 +62,10 @@ jobs:
           RELEASE_DESTINATION_PROFILE: ${{ secrets.RELEASE_DESTINATION_PROFILE }}
         with:
           service: web
+          v1: ${{ inputs.v1 }}
+          v1-token: ${{ inputs.v1 != 'verify' && secrets.RELEASE_V1_TOKEN || '' }}
+          probe-session: ${{ inputs.v1 != 'verify' && secrets.RELEASE_PROBE_SESSION || '' }}
+          probe-client: ${{ inputs.v1 != 'verify' && secrets.RELEASE_PROBE_CLIENT || '' }}
           account: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           read-token: ${{ secrets.RELEASE_READ_TOKEN }}
           routing-token: ${{ secrets.RELEASE_ROUTING_READ_TOKEN }}
@@ -64,5 +74,5 @@ jobs:
           rotation: ${{ inputs.rotation }}
           rotation-token: ${{ inputs.rotation != 'none' && secrets.RELEASE_ROTATION_TOKEN || '' }}
           signing-key: ${{ inputs.rotation != 'none' && secrets.RELEASE_SIGNING_KEY || '' }}
-          operator: ${{ (inputs.publish || inputs.rotation != 'none') && secrets.RELEASE_OPERATOR || '' }}
-          status-digest: ${{ (inputs.publish || inputs.rotation != 'none') && secrets.RELEASE_STATUS_DIGEST || '' }}
+          operator: ${{ (inputs.publish || inputs.rotation != 'none' || inputs.v1 != 'verify') && secrets.RELEASE_OPERATOR || '' }}
+          status-digest: ${{ (inputs.publish || inputs.rotation != 'none' || inputs.v1 != 'verify') && secrets.RELEASE_STATUS_DIGEST || '' }}

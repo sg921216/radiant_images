@@ -9,7 +9,7 @@ import { verifyDeployedDelivery } from './release-artifacts';
 
 type SettingsControl = (route: string, body: object) => Promise<Response>;
 
-async function installVerification(
+export async function installVerification(
   recovery: VerificationStore | undefined,
   bucket: string | undefined,
   delivery: ReturnType<typeof verifyDeployedDelivery>,

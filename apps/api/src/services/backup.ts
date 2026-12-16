@@ -117,7 +117,7 @@ export async function createBackup(env: Env, now: Date, runId?: string): Promise
   if (!saved || (await saved.text()) !== text) throw new Error('backup_verification_failed');
   return key;
 }
-export async function verifiedBackup(env: Env, runId: string) {
+export async function verifiedBackup(env: Env, runId: string, capturedVersion?: 1 | 2) {
   if (!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(runId)) return false;
   const object = await env.RECOVERY.get(`backups/${runId}.json`);
   if (!object || object.size > BACKUP_MAX_BYTES || object.customMetadata?.runId !== runId)
@@ -125,7 +125,7 @@ export async function verifiedBackup(env: Env, runId: string) {
   const raw = await object.json<{ snapshot: unknown }>();
   const { snapshot, sha256: checksum } = envelopeSchema.parse(raw);
   validateManifest(snapshot.tables, snapshot.version);
-  return snapshot.version === (await databaseVersion(env.DB)) &&
+  return snapshot.version === (capturedVersion ?? (await databaseVersion(env.DB))) &&
     snapshot.createdAt === object.customMetadata.createdAt &&
     snapshot.expiresAt === object.customMetadata.expiresAt &&
     (await sha256(JSON.stringify(raw.snapshot))) === checksum

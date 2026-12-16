@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { bootstrapSchema } from '../packages/shared/src/schemas/content';
+import { bootstrapSchema, v1BootstrapSchema } from '../packages/shared/src/schemas/content';
 import { z } from '../packages/shared/src/validation';
 import type { boundedReleaseGate } from './release-gate';
 import { releaseIntent, releaseSchedules, type ReleaseIntent } from './release-owner';
@@ -122,6 +122,58 @@ const running = z.object({
   writes: z.object({ state: z.literal('open') }),
 });
 type Read = (request: Request) => Promise<Response>;
+
+export async function readV1Site(
+  read: Read,
+  apiOrigin: string,
+  webOrigin: string,
+  approved: string[],
+) {
+  async function get(url: string, type: string) {
+    const response = await read(
+      new Request(url, {
+        redirect: 'manual',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(15000),
+      }),
+    );
+    if (response.status !== 200 || response.headers.get('content-type')?.split(';')[0] !== type)
+      throw Error('Unexpected V1 response');
+    return response;
+  }
+  async function feed(path: string) {
+    const response = await get(apiOrigin + '/public/' + path + 'bootstrap', 'application/json');
+    if (response.headers.get('cache-control') !== 'public, max-age=0, s-maxage=20, must-revalidate')
+      throw Error('Unexpected V1 feed lifetime');
+    return response.json();
+  }
+  const archived = bootstrapSchema.parse(await feed(''));
+  const bounded = bootstrapSchema.parse(await feed('001/'));
+  const current = v1BootstrapSchema.parse(await feed('v1/'));
+  const home = await get(webOrigin + '/', 'text/html');
+  const html = await home.text();
+  const embedded = html.match(
+    /<script id="studio-publication" type="application\/json">([\s\S]*?)<\/script>/,
+  )?.[1];
+  if (
+    !embedded ||
+    !html.includes('<link rel="canonical" href="' + webOrigin + '/"/>') ||
+    !html.includes('</main>') ||
+    home.headers.get('cache-control') !== 'no-store' ||
+    !isDeepStrictEqual(v1BootstrapSchema.parse(JSON.parse(embedded)), current) ||
+    archived.gallery.length ||
+    new Set(approved).size !== approved.length ||
+    !isDeepStrictEqual(archived, { ...bounded, gallery: [] }) ||
+    !isDeepStrictEqual(archived.pricing, current.pricing) ||
+    ![bounded, current].every((doc) =>
+      isDeepStrictEqual(
+        doc.gallery.map((photo) => photo.id),
+        approved,
+      ),
+    )
+  )
+    throw Error('Unverified V1 publication');
+}
 type Ports = {
   control: (route: string, body?: object) => Promise<Response>;
   inspect: () => Promise<unknown>;

@@ -1,7 +1,22 @@
 import type { Env } from '../env';
 import { sha256 } from './crypto';
+import { readConfig } from './config';
+import { inspectSender } from './email';
+import { productionRuntime } from './runtime';
 export const senderProfileId = (primaryAddress: string, senderAddress: string) =>
   sha256(JSON.stringify([primaryAddress.toLowerCase(), senderAddress.toLowerCase()]));
+
+// The live trial and production must identify the same effective account, alias
+// and mailbox. An ordinary D1 binding reads the primary here.
+export async function deliveryProfiles(env: Env) {
+  const config = await readConfig(env.DB);
+  const sender = await inspectSender(env, productionRuntime, config.senderAddress);
+  if (sender.status !== 'verified' || !sender.primaryAddress) throw Error('Sender unavailable');
+  return {
+    sender: await senderProfileId(sender.primaryAddress, config.senderAddress),
+    destination: await sha256(config.inquiryRecipient.trim().toLowerCase()),
+  };
+}
 
 export async function hasVerificationDeliveryEvidence(
   env: Env,

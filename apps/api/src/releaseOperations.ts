@@ -3,6 +3,11 @@ import { sessionSharingEnabled, type Env } from './env';
 import { sha256 } from './services/crypto';
 import { sessionGeneration } from './services/sessionShare';
 import { ownershipRequest } from './services/releaseOwnership';
+import { deliveryProfiles } from './services/verificationDelivery';
+import { z } from 'zod';
+
+const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
+const profiles = z.strictObject({ releaseId: id, apiVersion: id, openingId: id.optional() });
 
 // Named service binding only. This entry point is not mounted in the public Hono app.
 export class ReleaseOperations extends WorkerEntrypoint<Env> {
@@ -30,6 +35,39 @@ export class ReleaseOperations extends WorkerEntrypoint<Env> {
       if (route === 'v1/release/mode' && request.method === 'GET') {
         return deployed ? respond(200, deployed) : respond(503);
       }
+      if (route === 'v1/release/profiles' && request.method === 'POST') {
+        const input = profiles.safeParse(await request.json().catch(() => null));
+        if (!input.success) return respond(400);
+        if (!deployed || this.env.TRIAL_TARGET || input.data.apiVersion !== apiVersion)
+          return respond(409);
+        const { releaseId, openingId } = input.data;
+        const coordinator = this.env.SCHEDULED_OPERATIONS.getByName('recovery');
+        const key = 'release/' + target + '/owner';
+        const row = await coordinator.readRelease(key);
+        if (!row) return respond(409);
+        const state = JSON.parse(row.value);
+        if (
+          state.intent.target !== target ||
+          (openingId
+            ? state.intent.releaseId !== releaseId ||
+              state.phase !== 'resume' ||
+              state.opening?.openingId !== openingId ||
+              state.opening.state !== 'held'
+            : state.phase !== 'finished' && state.intent.releaseId !== releaseId)
+        )
+          return respond(409);
+        const { sender, destination } = await deliveryProfiles(this.env);
+        if ((await coordinator.readRelease(key))?.version !== row.version) return respond(409);
+        return respond(200, {
+          ...input.data,
+          ...deployed,
+          senderProfileId: sender,
+          destinationProfileId: destination,
+          ...(deployed.sharingMode === 'on' && {
+            deliveryDigest: this.env.VERIFICATION_DELIVERY_DIGEST,
+          }),
+        });
+      }
       if (
         request.method === 'POST' &&
         [
@@ -38,6 +76,7 @@ export class ReleaseOperations extends WorkerEntrypoint<Env> {
           'v1/release/captured',
           'v1/release/predecessor',
           'v1/release/rotation',
+          'v1/release/promotion',
         ].includes(route)
       ) {
         if (!deployed) return respond(503);
