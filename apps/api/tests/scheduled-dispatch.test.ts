@@ -7,6 +7,7 @@ import { sessionGeneration } from '../src/services/sessionShare';
 import { createApp } from './helpers/app';
 import { withWriteAdmission } from '../src/services/writeAdmission';
 import { probeSharing } from '../../../scripts/release-probe';
+import { installPredecessor } from '../../../scripts/release-installation';
 import {
   ReleaseOwner,
   type ReleaseStore,
@@ -24,7 +25,7 @@ import {
 import { seedLocalDatabase } from '../src/db/seedData';
 import { createBackup } from '../src/services/backup';
 import { auditedMutation } from '../src/services/mutation';
-import { captureDeployment } from '../../../scripts/release-capture';
+import { captureDeployment, captureInstallation } from '../../../scripts/release-capture';
 import { deleteImage } from '../src/services/images';
 import { recoverySnapshot } from './helpers/recovery-copy';
 import {
@@ -406,6 +407,261 @@ test('health publishes aggregate sharing, verification and delivery failures wit
   for (const marker of ['@', 'private-fixture', 'fixture-correlation', '/s/'])
     expect(stored.includes(marker)).toBe(false);
   expect(signal.failures).toMatchObject({ sharing: 1, verification: 2, delivery: 3 });
+});
+
+test('the installation runner recovers a lost upload and a private pause handoff without repeating either effect', async () => {
+  const releaseId = 'first-install',
+    pauseId = crypto.randomUUID();
+  const versions = { api: crypto.randomUUID(), web: crypto.randomUUID() };
+  const ops = await controlFixture({
+    version: versions.api,
+    enabled: 'false',
+    startClosed: releaseId,
+  });
+  const request = {
+    releaseId,
+    target: 'studio',
+    starting: { apiVersion: 'old', webVersion: 'legacy' },
+    pair: { api: 'a'.repeat(64), web: 'b'.repeat(64), assets: 'c'.repeat(64) },
+    package: 'd'.repeat(64),
+    tooling: 'e'.repeat(40),
+    bindings: 'f'.repeat(64),
+    boundary: '2026-11-18T00:00:00.000Z',
+  };
+  const snapshot = { ...request.starting, schema: '0003', crons: ['*/5 * * * *', '0 3 * * *'] };
+  const uploads = new Map<string, string>();
+  const store = trialStore(env.RECOVERY);
+  let blocked = false,
+    transfers = 0,
+    bookmarks = 0;
+  const run = () =>
+    installPredecessor(request, store, {
+      inspect: async () => ({ ...snapshot }),
+      verifyBlock: async () => {
+        expect(blocked).toBe(true);
+      },
+      block: async () => {
+        blocked = true;
+      },
+      async upload(service, tag) {
+        expect(uploads.has(service)).toBe(false);
+        uploads.set(service, tag);
+        if (service === 'api') throw Error('lost upload');
+        return versions[service];
+      },
+      async lookup(service, tag) {
+        expect(uploads.get(service)).toBe(tag);
+        return versions[service];
+      },
+      schedules: async (crons) => {
+        snapshot.crons = crons;
+      },
+      legacy: async () => ({
+        releaseId,
+        schema: '0003',
+        from: request.boundary,
+        through: new Date().toISOString(),
+        webBlocked: true,
+        apiBlocked: true,
+        manualWritesBlocked: true,
+        cronsDisabled: true,
+        inventoryComplete: true,
+        admitted: ['owner'],
+        outcomes: [{ id: 'owner', result: 'committed', reference: 'receipt' }],
+      }),
+      async deploy(version) {
+        expect(snapshot.apiVersion).toBe('old');
+        snapshot.apiVersion = version;
+        await runInDurableObject(ops.stub(), async (_instance, state) => {
+          state.storage.kv.put('admission', { releaseId, pauseId, captureState: 'idle' });
+        });
+      },
+      async handoff(plan) {
+        const response = await ops.call('release/handoff', { releaseId, plan });
+        expect(response.status).toBe(200);
+        if (++transfers === 1) throw Error('lost transfer');
+        return response.json();
+      },
+      async capture(plan, pause) {
+        await captureInstallation(
+          plan,
+          pause,
+          ops.call,
+          {
+            CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32),
+            CLOUDFLARE_API_TOKEN: crypto.randomUUID(),
+            D1_DATABASE_ID: crypto.randomUUID(),
+          },
+          async () => {
+            bookmarks++;
+            return Response.json({ success: true, result: { bookmark: 'native' } });
+          },
+        );
+      },
+    });
+  await expect(run()).rejects.toThrow('lost upload');
+  expect(blocked).toBe(false);
+  await expect(run()).rejects.toThrow('lost transfer');
+  expect(snapshot.crons).toEqual([]);
+  await evictDurableObject(ops.stub());
+  expect(await run()).toMatchObject({
+    releaseId,
+    pauseId,
+    apiVersion: versions.api,
+    webVersion: 'legacy',
+  });
+  await evictDurableObject(ops.stub());
+  await run();
+  expect(bookmarks).toBe(2);
+  expect((await env.RECOVERY.list({ prefix: 'backups/' })).objects).toHaveLength(1);
+  expect(await ops.status()).toMatchObject({
+    state: 'paused',
+    captureState: 'finished',
+    pauseId,
+    writes: { state: 'closed' },
+  });
+  expect(JSON.parse((await ops.stub().readRelease('release/studio/owner'))!.value)).toMatchObject({
+    phase: 'capture',
+    pending: null,
+    capture: { releaseId, pauseId, bookmark: 'native' },
+  });
+});
+
+test('private pause requires a verified R2 handoff before the first protected capture', async () => {
+  const plan: ReleaseIntent = {
+    operation: 'publish-bounded-001',
+    releaseId: 'install',
+    target: 'studio',
+    schema: '0003',
+    starting: { apiVersion: 'original', webVersion: 'before' },
+    intended: {
+      apiVersion: 'staged',
+      webVersion: 'bounded',
+      api: 'a'.repeat(64),
+      web: 'b'.repeat(64),
+      assets: 'c'.repeat(64),
+      sharingMode: 'off',
+    },
+  };
+  const initial = trialStore(env.RECOVERY);
+  const key = 'release/studio/owner';
+  const owner = new ReleaseOwner(initial, initial, plan);
+  const request = { releaseId: plan.releaseId, plan };
+  const { call, reader, stub, status, capture } = await controlFixture({
+    version: 'staged',
+    enabled: 'false',
+    startClosed: plan.releaseId,
+  });
+  const handoff = 'release/handoff';
+  // The test entry point's environment is independent of the bound Durable Object.
+  // Start that instance with the same closed admission as RELEASE_START_CLOSED.
+  await runInDurableObject(stub(), async (_instance, state) => {
+    state.storage.kv.put('admission', {
+      releaseId: plan.releaseId,
+      pauseId: crypto.randomUUID(),
+      captureState: 'idle',
+    });
+  });
+  expect((await call(handoff, request, '')).status).toBe(401);
+  expect((await call(handoff, request, reader)).status).toBe(403);
+  expect.soft((await call(handoff, request)).status).toBe(409);
+  await owner.claim(true);
+  await owner.perform('block', async () => {});
+  await owner.perform('triggers', async () => {});
+  expect.soft((await call(handoff, request)).status).toBe(409);
+  await owner.perform('deploy-api', async () => {}, {
+    releaseId: 'install',
+    schema: '0003',
+    from: '2026-11-18T00:00:00.000Z',
+    through: '2026-11-19T00:00:00.000Z',
+    webBlocked: true,
+    apiBlocked: true,
+    manualWritesBlocked: true,
+    cronsDisabled: true,
+    inventoryComplete: true,
+    admitted: [],
+    outcomes: [],
+  });
+  const staged = (await initial.read(key))!;
+  const wrong = await controlFixture({
+    version: 'different',
+    enabled: 'false',
+    startClosed: 'install',
+  });
+  expect.soft((await wrong.call(handoff, request)).status).toBe(409);
+  expect.soft((await call(handoff, { ...request, releaseId: 'rival' })).status).toBe(409);
+  expect
+    .soft((await call(handoff, { ...request, plan: { ...plan, target: 'elsewhere' } })).status)
+    .toBe(409);
+  expect
+    .soft(
+      (
+        await call(handoff, {
+          ...request,
+          plan: { ...plan, intended: { ...plan.intended, web: plan.intended.api } },
+        })
+      ).status,
+    )
+    .toBe(409);
+  expect(await stub().readRelease(key)).toBeNull();
+  expect(await initial.read(key)).toEqual(staged);
+  const { pauseId } = await status();
+  expect(pauseId).toBeTruthy();
+  // Interruption between the coordinator claim and the conditional R2 marker.
+  expect(await stub().writeRelease(key, null, staged.value)).toBe(true);
+  await evictDurableObject(stub());
+  const closure = { releaseId: plan.releaseId, pauseId };
+  expect.soft((await call('recovery/capture/begin', closure)).status).toBe(409);
+  const transferred = await call(handoff, request);
+  expect(transferred.status).toBe(200);
+  expect(await transferred.json()).toEqual(closure);
+  expect(JSON.parse((await initial.read(key))!.value)).toEqual({
+    coordinator: true,
+    target: 'studio',
+    releaseId: 'install',
+  });
+  await evictDurableObject(stub());
+  expect((await call(handoff, request)).status).toBe(200);
+  expect(await status()).toMatchObject({ pauseId, state: 'paused', writes: { state: 'closed' } });
+  const point = { ...request, pauseId };
+  expect((await call('release/capture', point, reader)).status).toBe(403);
+  expect((await call('release/capture', { ...point, pauseId: 'stale' })).status).toBe(409);
+  expect((await call('release/capture', point)).status).toBe(200);
+  expect((await call('release/captured', point)).status).toBe(409);
+  const saved = await capture(closure);
+  await evictDurableObject(stub());
+  expect.soft((await call(handoff, request)).status).toBe(200);
+  const recover = () =>
+    captureInstallation(plan, pauseId, call, {}, async () => {
+      throw Error('unexpected bookmark');
+    });
+  const intact = (await env.RECOVERY.get(saved.backup))!;
+  const bytes = await intact.arrayBuffer();
+  await env.RECOVERY.delete(saved.backup);
+  expect.soft((await call('release/captured', point)).status).toBe(503);
+  expect.soft(JSON.parse((await stub().readRelease(key))!.value).phase).toBe('deploy-api');
+  await env.RECOVERY.put(saved.backup, bytes, { customMetadata: intact.customMetadata! });
+  await recover();
+  await evictDurableObject(stub());
+  await recover();
+  expect(JSON.parse((await stub().readRelease(key))!.value)).toMatchObject({
+    phase: 'capture',
+    pending: null,
+    capture: saved,
+  });
+  expect((await call('schedules/resume', closure)).status).toBe(409);
+  // A damaged marker does not prove the coordinator owns this first installation.
+  const marker = (await initial.read(key))!;
+  await initial.write(
+    key,
+    marker.version,
+    JSON.stringify({
+      coordinator: true,
+      target: 'studio',
+      releaseId: 'rival',
+    }),
+  );
+  expect((await call('release/captured', point)).status).toBe(409);
 });
 
 test('the recovery coordinator retains release ownership across eviction and rejects stale transitions', async () => {

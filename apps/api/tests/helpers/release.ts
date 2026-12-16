@@ -5,7 +5,7 @@ import { ReleaseOperations } from '../../src';
 import { sha256 } from '../../src/services/crypto';
 import { captureDeployment } from '../../../../scripts/release-capture';
 export async function controlFixture(
-  deployment: { version: string; enabled: string; auth?: string } = {
+  deployment: { version: string; enabled: string; auth?: string; startClosed?: string } = {
     version: 'deployed-api',
     enabled: 'true',
   },
@@ -16,6 +16,7 @@ export async function controlFixture(
     ...env,
     AUTH_KEY: deployment.auth ?? env.AUTH_KEY,
     RELEASE_TARGET: 'studio',
+    ...(deployment.startClosed && { RELEASE_START_CLOSED: deployment.startClosed }),
     RELEASE_VERSION: { id: deployment.version, tag: 'test', timestamp: new Date().toISOString() },
     SESSION_SHARING_ENABLED: deployment.enabled,
     RELEASE_CREDENTIALS: JSON.stringify({

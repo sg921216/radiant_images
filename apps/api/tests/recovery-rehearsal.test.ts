@@ -1745,6 +1745,34 @@ test.each(['private', 'public'] as const)(
     await owner().perform('block', noop);
     const before = await protect();
     expect(before.date).toBe(input.sessionDate);
+    if (initial) {
+      // This recovery fixture already uses the V1 tables. Model only the
+      // provider's schema change and native bookmark, keeping the private
+      // pause, R2 verification and owner transitions on the real coordinator.
+      const outgoing = await controlFixture({ version: previous.apiVersion, enabled: 'false' });
+      const { bookmark } = JSON.parse((await permanent.read(key))!.value).capture;
+      let schema = '0003';
+      const migration = {
+        control: outgoing.call,
+        inspect: async () => ({
+          ...plan.starting,
+          target: plan.target,
+          releaseId,
+          pauseId: before.pauseId,
+          schema,
+          bookmark,
+          webBlocked: blocked,
+          apiBlocked: blocked,
+        }),
+        apply: async () => {
+          expect(schema).toBe('0003');
+          schema = '0004';
+        },
+      };
+      await expect(owner().perform('deploy-api', noop)).rejects.toThrow(/migration/);
+      await owner().migrate(migration);
+      expect(schema).toBe('0004');
+    }
     await owner().perform('deploy-api', noop);
     await owner().perform('deploy-web', noop);
     // A refused deployment read must leave the release ready for correction.

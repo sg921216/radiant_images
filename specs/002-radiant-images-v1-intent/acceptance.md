@@ -118,7 +118,7 @@ Every row below is planned until its referenced tests or observations are record
 | T063k | Predecessor web build | Behavioral failure with controlled fixtures | Open |
 | T065a | Gate evaluation | Local qualification and refusal checks passed. Protected upload and serving history remain open. | Open |
 | T065b | Release ownership and private-by-default configuration | Passing control and refusal on the implemented workflow | Open |
-| T065c | Scheduled pause and resume | Passing control and refusal on the implemented workflow | Open |
+| T065c | Scheduled pause and resume | Both schemas and the packaged predecessor, including interrupted first installation. See the December 15 first-install results below. | Passed locally |
 | T065d | Ordinary writes, capture hold and interrupted saves | Both schemas and the packaged predecessor, see December 15 recovery checks below | Passed locally |
 | T065e | Interrupted scheduled runs | Both schemas and the packaged predecessor, see December 15 recovery checks below | Passed locally |
 | T065f | Description preflight | Local promotion and recovery checks on the serving archive. See the December 15 results below. | Passed locally |
@@ -1285,4 +1285,57 @@ On Windows 10.0.26300, Playwright reported Chromium 159.0.8154.6, Firefox 159.0 
 | `pnpm exec playwright test --project=chromium-desktop --project=chromium-mobile -g "@smoke\|suspension and reactivation" --workers=1 --retries=0` | All 24 smoke cases and four suspension cases passed, including sender evidence, both pending-code deadlines, the owner workflow and automated pricing revision checks. |
 | `pnpm security:secrets` and `pnpm security:artifacts` | Zero blocked across 707 repository files and 16 browser diagnostic files, including the failed suspension run. |
 
-The local T065d and T065e controls exercise the T065c private pause and admission implementation. First installation through the protected workflow remains open under T065c. Emulated devices do not establish physical device or screen-reader coverage. The full hosted matrix, manual print and PDF inspection, and hosted performance and recovery trials remain open.
+The local T065d and T065e controls exercise the T065c private pause and admission implementation. Emulated devices do not establish physical device or screen-reader coverage. The full hosted matrix, manual print and PDF inspection, and hosted performance and recovery trials remain open.
+
+### T065c · Protected first installation, December 15
+
+The [protected workflow](../../.github/workflows/release.yml) defaults to verification. The explicit [first installation](../../scripts/release-installation.ts) applies only to the original 001 API with sharing off. It stages both inactive versions, installs the API under closure, restores the schedules under the same pause and verifies capture. It leaves the original web version in place, both public hosts blocked and both admissions paused. The later V1 migration has a separate guard.
+
+| Local check | Failure observed first | Result after correction |
+| --- | --- | --- |
+| `scheduled-dispatch.test.ts` with `-t "verified R2 handoff"` | The private handoff returned 404. Early capture returned 200 before the permanent marker. A missing backup could still advance the release to capture. | The service verifies the staged version, blocked admissions, terminal legacy record and matching coordinator owner. A damaged marker or a missing backup prevents confirmation. The runner can recover after loss of the transfer reply. |
+| `release-gate.test.ts` with `-t "protected installation fences\|installation provider rejects\|protected predecessor qualification"` | Preparation ended before closure. The workflow lacked the protected ZIP check and did not reject an incompatible installation request. The initial claim omitted the cron inventory. | The runner records its claim before upload, checks both deployed versions and the 0003 journal, refuses split traffic and ambiguous upload tags, and requires terminal evidence through trigger closure. Lost block and deployment replies produced one API deployment. |
+| `release-gate.test.ts` with `-t "first migration needs"` | The first V1 deployment ran before migration. | The runner checks the same pause, both closed hosts, the serving version pair, sealed R2 copy and current D1 bookmark. It reconciles a lost migration reply by reading the new schema. Both affected recovery cases passed after the rehearsal followed that transition. |
+| `scheduled-dispatch.test.ts` with `-t "installation runner recovers"` | This integration case combines the upload and ownership interruptions above. | Two coordinator restarts preserved the same pause. One backup and two bookmark reads sufficed across retries. The local checks use isolated D1, R2 and Durable Objects with controlled provider responses. |
+
+The first 001 regression run refused three later inquiry closures with HTTP 409. Restricting the extra reservation check to the staged API restored those controls. The old-schema configuration passed all 44 selected tests. The packaged configuration passed all 38 selected tests against the following freshly built CI fixture. The Wrangler dry runs also compared both Worker module sets byte for byte for deployment and inactive upload.
+
+| Offline 001 fixture | SHA-256 |
+| --- | --- |
+| ZIP | `763345c99949c9ce781b95e4054d866e0a37d74ee9e14439123de02e5b63caa7` |
+| API module manifest | `39ca582ea1fbd9831cfab4cdbd8e9f9a11902d16417003e5d14cb1168ca6a6be` |
+| Web module manifest | `3e8c180997b0a71266380f479acf96e6d9b1553233edd94664282ba7914cd3ae` |
+| Static assets | `fa3a66603b566d2cce8819f9ad039c026682a5df809c2d1aae6956e7f5f4a448` |
+
+This fixture cannot authorize deployment. T076c still needs an isolated hosted rehearsal with the approved package, actual routing and permissions, and provider observations. T065a, T065b and T065k still need the protected path through web deployment, verified opening and recovery. No production release, traffic change, live mail or public opening was attempted.
+
+### T065b and T069 · Verification after the installation changes, December 15
+
+Authenticated read-only checks at 23:35–23:36 UTC found both application hosts on `ri-t071-tester`, the apex on `radiant-images-branding`, no zone Worker routes and no production web Worker. The production API had one version serving 100%, migration tag `bulk-reads-v1`, both configured crons and both public aliases disabled. The read-only `scripts/release-ingress.ts verify` check stopped at the unexpected web mapping. Keep installation blocked.
+
+| Check | Result |
+| --- | --- |
+| `RI_GET_PROFILE=release pnpm check` | Format, lint, type checks and production builds passed. 1,151 tests passed in 95 files. The opt-in diagnostic ran separately. |
+| `RI_VERIFY_DIAGNOSTIC=1 pnpm exec vitest run scripts/tests/diagnostic-trial.test.ts` | Passed with the expected inner failure, readable retry trace, masked screenshot and clean artifact scan. |
+| `pnpm e2e:isolation` | Passed with one worker and no retries. Two diagnostic files passed the privacy check. |
+| Chromium desktop with `-g "001 (open editors\|archived feed\|pending inquiry)"` | All six passed without retries. The accepted, rejected and lost replies preserved the inquiry state. Both editors retained drafts and only bounded readers received portraits. Two diagnostic files passed the privacy check. |
+| `pnpm security:dependencies` | Passed the configured threshold. One low-severity development advisory remains. |
+| `pnpm exec playwright test --list` | Discovered 620 tests in 18 files. The complete release matrix and manual print and PDF checks remain open. |
+
+### T068 · Mobile Portfolio loading after the release changes, December 15
+
+The [local measurements](./evidence/t068-install-20261215.json) retain the full GET inventory, all 20 synthetic inquiry times and each set of 50 cold visits. These runs used the release profile on the local Worker stack, 200 synthetic clients and 60 fixture photographs. The browser had a 375 × 812 viewport, DPR 1, 4× CPU throttling, 1.6 Mbps down, 750 Kbps up and 150 ms round-trip latency.
+
+With 10 warm-ups and 100 samples at concurrency five, all 24 GETs passed their contracts and timing limits. The highest p95 was 446.47 ms on `/admin/testimonials`. Independent session view, verification and forget p95s were 58.71, 87.20 and 55.95 ms. All 20 independent mobile inquiries reached visible synthetic acceptance within 1,417.91 ms.
+
+The first Chromium run of `e2e/performance.spec.ts` passed five checks. Two Portfolio visits breached the 2,500 ms LCP budget at 2,504 and 2,508 ms. The focused `web-worker.test.ts` check found the image preload at offset 1,903, after the first module preload at 364. Moving it before the module requests and publication data passed the focused check. A repeat of the ten-route cold profile still recorded a 2,696 ms Portfolio paint.
+
+A local trace identified the first portrait as the largest element. Four nearby lazy images competed with it. The server and interactive Portfolio tests first failed because the subsequent figures had no mobile preview source. The first portrait now retains its original responsive selection. On narrow screens with scripting enabled, later pictures can start with their existing thumbnails. Hydration removes that source and the browser selects its responsive image. The script-free path retains the responsive images.
+
+The diagnostic visits fetched four additional previews whose fixture bodies total 56,176 bytes. Include those requests when measuring the cold gallery and cache traffic on the deployment. The HTML and module changes require fresh deployed web evidence. The previous hosted cohort used different bytes.
+
+The final Chromium repeat passed the same 50-visit profile. Portfolio median usability was 2,230.80 ms and the slowest LCP was 1,936 ms. Verified session median usability was 2,309.14 ms. Family came closest to the three-second median limit at 2,978.59 ms. Two Family visits and two verified-session visits individually exceeded three seconds. Maximum JavaScript was 219,145 bytes and the largest above-fold image total was 65,404 bytes. Artifact checks blocked zero files across all three profile runs.
+
+These results use local fixtures. Both device classes still have insufficient field data. The final renderer CPU cohort, actual service usage and headroom, approved photographs and hosted delivery checks remain open.
+
+After the Portfolio changes, `pnpm check` passed formatting, lint, types, 1,152 tests in 95 files and the production builds. The opt-in diagnostic had passed separately. All seven Chromium desktop cases in `e2e/seo.spec.ts` passed without retries, including the eight marketing routes with scripts enabled and disabled. Both diagnostic files passed the privacy scan. The repository scan blocked zero of 712 files.

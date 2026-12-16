@@ -77,6 +77,16 @@ function renderPortfolio(id = '') {
 const allFilter = /^all(?: photos)?$/i;
 afterEach(() => vi.restoreAllMocks());
 
+test('interactive Portfolio upgrades mobile previews to the responsive photographs', () => {
+  vi.spyOn(content, 'usePublicContent').mockReturnValue(published());
+  const { container } = renderPortfolio();
+  expect(container.querySelectorAll('.gallery picture img')).toHaveLength(photos.length - 1);
+  expect(container.querySelector('.gallery source')).toBeNull();
+  expect(container.querySelector('.gallery picture img')?.getAttribute('srcset')).toContain(
+    photos[1]!.urls.full,
+  );
+});
+
 test('Home shows its artwork, published introduction, area and both actions on first load and after clearing a hero', () => {
   const read = vi.spyOn(content, 'usePublicContent').mockReturnValue(published());
   const home = () => (

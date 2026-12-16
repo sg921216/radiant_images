@@ -11,6 +11,7 @@ import {
 import { checkedExposure } from './release-exposure';
 import { pathToFileURL } from 'node:url';
 import { releaseControlConfig } from './release-control';
+import { releaseSchedules } from './release-owner';
 
 export function prepareRelease(
   command: string | undefined,
@@ -142,7 +143,7 @@ export function prepareRelease(
             { binding: 'MEDIA', bucket_name: required('MEDIA_BUCKET') },
             { binding: 'RECOVERY', bucket_name: required('RECOVERY_BUCKET') },
           ],
-          triggers: { crons: ['*/5 * * * *', '0 3 * * *'] },
+          triggers: { crons: releaseSchedules },
         }
       : {
           ...base,

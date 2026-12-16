@@ -488,6 +488,10 @@ export class ScheduledOperations extends DurableObject<Env> {
     }
     if (route === 'recovery/capture/begin' || route === 'recovery/capture/finish') {
       const begin = route.endsWith('begin');
+      // The first coordinator record can exist before R2 has acknowledged
+      // handoff. Only its owner can reserve that staged API's first capture.
+      if (begin && current.phase === 'deploy-api' && current.capture?.pauseId !== pauseId)
+        return refuse(409);
       if (!begin && paused.captureState === 'idle') return refuse(409);
       if (current.initialCutover && !current.legacyInquiry) {
         if (!owner || !begin || paused.captureState !== 'idle') return refuse(503);
@@ -534,6 +538,12 @@ export class ScheduledOperations extends DurableObject<Env> {
       return { status: 200, body: this.snapshot(operator) };
     }
     return refuse(404);
+  }
+
+  releasePause(releaseId: string) {
+    const pause = this.admission();
+    if (!pause || pause.releaseId !== releaseId || this.recoveryBusy) return null;
+    return this.snapshot(true);
   }
 
   readRelease(key: string) {

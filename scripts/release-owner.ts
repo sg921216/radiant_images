@@ -36,7 +36,7 @@ const running = z.object({
   captureState: z.literal('idle'),
   writes: z.object({ state: z.literal('open') }),
 });
-const intent = z.strictObject({
+export const releaseIntent = z.strictObject({
   target: id,
   releaseId: id,
   operation: z.enum(['first-install', 'publish-bounded-001', 'promote', 'activate-sharing']),
@@ -45,7 +45,9 @@ const intent = z.strictObject({
   starting: versions,
   intended: deployment,
 });
-export type ReleaseIntent = z.infer<typeof intent>;
+export type ReleaseIntent = z.infer<typeof releaseIntent>;
+export class ReleaseConflict extends Error {}
+export const releaseSchedules = ['*/5 * * * *', '0 3 * * *'] as const;
 
 export type ReadDescriptions = (scope: {
   releaseId: string;
@@ -74,6 +76,7 @@ const action = z.enum([
   'deploy-api',
   'deploy-web',
   'capture',
+  'migrate',
   'resume',
   'open',
   'rollback',
@@ -153,7 +156,7 @@ const clearance = z.strictObject({
   keys: z.array(z.string().min(1)),
 });
 const record = z.strictObject({
-  intent,
+  intent: releaseIntent,
   signing: signing.optional(),
   previous: deployment.optional(),
   previousGeneration: digest.optional(),
@@ -163,6 +166,8 @@ const record = z.strictObject({
     .optional(),
   phase: z.enum(['claimed', ...action.options, 'finished']),
   legacy: legacyWork.optional(),
+  schedules: z.tuple([z.literal(releaseSchedules[0]), z.literal(releaseSchedules[1])]).optional(),
+  disabledAt: z.iso.datetime().optional(),
   capture: z
     .strictObject({
       pauseId: id,
@@ -205,7 +210,7 @@ export class ReleaseOwner {
     plan: ReleaseIntent,
     private readonly readDescriptions?: ReadDescriptions,
   ) {
-    this.plan = intent.parse(plan);
+    this.plan = releaseIntent.parse(plan);
     this.key = 'release/' + this.plan.target + '/owner';
   }
 
@@ -218,10 +223,15 @@ export class ReleaseOwner {
       if (handed.data.target !== this.plan.target) throw Error('Wrong release target');
       const active = await this.coordinator.read(this.key);
       if (!active) throw Error('Missing coordinator ownership after handoff');
+      const state = record.parse(JSON.parse(active.value));
+      // Successor claims keep the original installation marker. The first
+      // claim itself must match the release that transferred it.
+      if (state.legacy && state.intent.releaseId !== handed.data.releaseId)
+        throw new ReleaseConflict('Incorrect installation marker');
       return {
         store: this.coordinator,
         version: active.version,
-        state: record.parse(JSON.parse(active.value)),
+        state,
       };
     }
     return { store: this.initial, version: row.version, state: record.parse(parsed) };
@@ -316,8 +326,79 @@ export class ReleaseOwner {
   private async owned() {
     const row = await this.read();
     if (!row || row.state.phase === 'finished' || !same(row.state.intent, this.plan))
-      throw Error('Release owner or manifest mismatch');
+      throw new ReleaseConflict('Release owner or manifest mismatch');
     return row;
+  }
+
+  // The 001 -> V1 schema transition runs exactly once. After an ambiguous
+  // provider reply only a verified 0004 read may complete the intent.
+  async migrate(port: {
+    control: (route: string, body?: object) => Promise<Response>;
+    inspect: () => Promise<unknown>;
+    apply: () => Promise<void>;
+  }) {
+    const { store, state, version } = await this.owned();
+    const { target, releaseId, starting } = this.plan;
+    const point = state.capture;
+    if (
+      store !== this.coordinator ||
+      !state.initialCutover ||
+      this.plan.schema !== '0004' ||
+      this.plan.operation !== 'promote' ||
+      state.phase !== 'capture' ||
+      state.writeResume ||
+      state.recovery ||
+      (state.pending && state.pending.action !== 'migrate') ||
+      !point?.runId ||
+      point.releaseId !== releaseId ||
+      point.backup !== 'backups/' + point.runId + '.json' ||
+      !point.checksum ||
+      point.generation === undefined ||
+      !point.bookmark ||
+      state.legacyInquiry?.pauseId !== point.pauseId
+    )
+      throw Error('Migration requires the verified initial cutover point');
+    const { pauseId, bookmark } = point;
+    const sameClosure = z.object({ releaseId: z.literal(releaseId), pauseId: z.literal(pauseId) });
+    async function confirm(schema: '0003' | '0004') {
+      const observed = sameClosure.extend({
+        schema: z.literal(schema),
+        target: z.literal(target),
+        apiVersion: z.literal(starting.apiVersion),
+        webVersion: z.literal(starting.webVersion),
+        apiBlocked: z.literal(true),
+        webBlocked: z.literal(true),
+        ...(schema === '0003' && { bookmark: z.literal(bookmark) }),
+      });
+      const response = await port.control('schedules/status');
+      const status = drained.extend({
+        pauseId: z.literal(pauseId),
+        captureState: z.literal('finished'),
+      });
+      if (
+        response.status !== 200 ||
+        !status.safeParse(await response.json()).success ||
+        !observed.safeParse(await port.inspect()).success
+      )
+        throw Error('Migration closure or database checkpoint changed');
+    }
+    let pending = state.pending;
+    if (!pending) {
+      await confirm('0003');
+      const proof = await port.control('release/captured', { releaseId, pauseId, plan: this.plan });
+      if (proof.status !== 200 || !sameClosure.safeParse(await proof.json()).success)
+        throw Error('Migration recovery copy unavailable');
+      pending = { action: 'migrate', token: crypto.randomUUID() };
+      await this.save(store, version, { ...state, pending });
+      await port.apply();
+    }
+    await confirm('0004');
+    await this.complete('migrate', pending.token);
+  }
+
+  async checkpoint() {
+    const { state } = await this.owned();
+    return { phase: state.phase, pending: state.pending?.action, disabledAt: state.disabledAt };
   }
 
   async beginOpening() {
@@ -465,7 +546,7 @@ export class ReleaseOwner {
       row.state.pending ||
       row.state.legacy?.releaseId !== this.plan.releaseId
     )
-      throw Error('Staged API or legacy outcomes not confirmed');
+      throw new ReleaseConflict('Staged API or legacy outcomes not confirmed');
     const stored = await this.coordinator.read(this.key);
     if (!stored) await this.save(this.coordinator, null, row.state);
     const verified = await this.coordinator.read(this.key);
@@ -483,10 +564,37 @@ export class ReleaseOwner {
       throw Error('Handoff requires reconciliation');
   }
 
+  // The bookmark is obtained by the runner, outside the Worker. Only reserve
+  // or seal this capture here. Never accept a replacement owner record over HTTP.
+  async recordCapture(pauseId: string, sealed: boolean, inspectedVersion: string) {
+    const { store, state, version } = await this.owned();
+    if (store !== this.coordinator) throw new ReleaseConflict('Incomplete ownership transfer');
+    if (version !== inspectedVersion)
+      throw new ReleaseConflict('Capture changed during verification');
+    if (state.capture?.pauseId === pauseId) {
+      if (state.phase === 'capture' && !state.pending && sealed) return;
+      if (state.pending?.action !== 'capture') throw new ReleaseConflict('Unrelated capture');
+      if (sealed) await this.save(store, version, { ...state, phase: 'capture', pending: null });
+      return;
+    }
+    if (sealed || state.pending || !['block', 'deploy-api'].includes(state.phase))
+      throw new ReleaseConflict('Unexpected capture phase');
+    this.prepareCapture(state, pauseId);
+    state.pending = { action: 'capture', token: crypto.randomUUID() };
+    await this.save(store, version, state);
+  }
+
+  private prepareCapture(state: State, pauseId: string) {
+    if (state.opening && state.opening.state !== 'released')
+      throw Error('Resolve Settings hold before recovery');
+    if (state.writeResume?.pauseId === pauseId) throw Error('Fresh recovery point required');
+    state.capture = { pauseId };
+  }
+
   // Persist intent before the provider call. On interruption the only way to
   // advance is to read back the provider outcome under the exact same owner.
   async perform(
-    action: Action,
+    action: Exclude<Action, 'migrate'>,
     change: () => Promise<void>,
     evidence?: unknown,
     beforeOpening?: () => Promise<void>,
@@ -497,13 +605,20 @@ export class ReleaseOwner {
     const modeOnly =
       this.plan.operation === 'activate-sharing' ||
       (state.previous?.sharingMode === 'on' && this.plan.intended.sharingMode === 'off');
-    const allowed: Record<Action, State['phase'][]> = {
+    if (
+      state.initialCutover &&
+      !state.writeResume &&
+      ((action === 'deploy-api' && state.phase !== 'migrate') ||
+        (action === 'deploy-web' && state.phase !== 'deploy-api'))
+    )
+      throw Error('Verified migration required before the first V1 deployment');
+    const allowed: Record<typeof action, State['phase'][]> = {
       block: initial ? ['claimed'] : ['claimed', 'open', 'resume'],
       triggers: ['block'],
-      'deploy-api': initial ? ['triggers'] : ['capture'],
+      'deploy-api': initial ? ['triggers'] : ['capture', 'migrate'],
       'deploy-web': initial || modeOnly ? [] : ['capture', 'deploy-api'],
       capture: initial ? [] : ['block', 'deploy-api'],
-      rollback: initial ? [] : ['capture', 'deploy-api', 'deploy-web'],
+      rollback: initial ? [] : ['capture', 'migrate', 'deploy-api', 'deploy-web'],
       resume: initial ? [] : [modeOnly ? 'deploy-api' : 'deploy-web', 'rollback'],
       open: initial ? [] : ['resume'],
     };
@@ -534,11 +649,8 @@ export class ReleaseOwner {
       state.legacy = work.data;
     }
     if (action === 'capture') {
-      if (state.opening && state.opening.state !== 'released')
-        throw Error('Resolve Settings hold before recovery');
       const { pauseId } = z.object({ pauseId: id }).parse(evidence);
-      if (state.writeResume?.pauseId === pauseId) throw Error('Fresh recovery point required');
-      state.capture = { pauseId };
+      this.prepareCapture(state, pauseId);
     }
     if (action === 'rollback') {
       const restored = recovery.parse(evidence);
@@ -680,7 +792,7 @@ export class ReleaseOwner {
     await this.complete(action, pending.token);
   }
 
-  async reconcile(action: Action, verified: () => Promise<boolean>) {
+  async reconcile(action: Exclude<Action, 'migrate'>, verified: () => Promise<boolean>) {
     const { state } = await this.owned();
     if (state.pending?.action !== action || (await verified()) !== true)
       throw Error('Provider outcome unverified');
@@ -695,6 +807,7 @@ export class ReleaseOwner {
       ...state,
       pending: null,
       phase: action,
+      ...(action === 'triggers' && { disabledAt: now() }),
       ...(action === 'open' && { openedAt: now() }),
     });
   }

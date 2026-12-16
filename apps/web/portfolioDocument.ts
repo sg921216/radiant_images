@@ -1,5 +1,11 @@
 import type { V1Bootstrap } from '@radiant/shared';
-import { emptyGallery, gallerySizes, gallerySources, visibleImages } from './app/lib/galleryImage';
+import {
+  emptyGallery,
+  gallerySizes,
+  gallerySources,
+  mobilePreviewMedia,
+  visibleImages,
+} from './app/lib/galleryImage';
 import { portfolioSelection } from './app/lib/portfolioSelection';
 
 const entities: Record<string, string> = {
@@ -32,7 +38,12 @@ function portfolioGallery(images: V1Bootstrap['gallery']) {
     }
     const src = escapeHtml(photo.urls.card);
     const alt = escapeHtml(photo.altText);
-    return `<figure style="aspect-ratio:${photo.width}/${photo.height}"><img src="${src}" srcSet="${sources}" sizes="${gallerySizes}" width="${photo.width}" height="${photo.height}" alt="${alt}" loading="${loading}" fetchPriority="${priority}" decoding="async"/></figure>`;
+    const image = `<img src="${src}" srcSet="${sources}" sizes="${gallerySizes}" width="${photo.width}" height="${photo.height}" alt="${alt}" loading="${loading}" fetchPriority="${priority}" decoding="async"/>`;
+    const content =
+      index === 0
+        ? image
+        : `<picture><source media="${mobilePreviewMedia}" srcSet="${escapeHtml(photo.urls.thumb)}"/>${image}</picture>`;
+    return `<figure style="aspect-ratio:${photo.width}/${photo.height}">${content}</figure>`;
   });
   return {
     preloads: [...preloads.values()].join(''),

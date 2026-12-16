@@ -1,4 +1,5 @@
 import { z } from '../packages/shared/src/validation';
+import type { ReleaseIntent } from './release-owner';
 
 export const drained = z.object({
   pauseId: z.string().min(1),
@@ -49,6 +50,34 @@ export async function captureRecovery(
 
 type Closure = Parameters<typeof captureRecovery>[0];
 type Control = Parameters<typeof captureRecovery>[1];
+
+// On restart the protected copy and bookmark may already be sealed. Confirm
+// their durable transition without taking another recovery point.
+export async function captureInstallation(
+  plan: ReleaseIntent,
+  pauseId: string,
+  control: Control,
+  values: Record<string, string | undefined>,
+  call: typeof fetch = fetch,
+) {
+  const { releaseId } = plan;
+  const closure = { releaseId, pauseId };
+  const match = z.strictObject({ releaseId: z.literal(releaseId), pauseId: z.literal(pauseId) });
+  const status = await control('schedules/status');
+  if (status.status !== 200) throw Error('Private pause unavailable');
+  const paused = drained.parse(await status.json());
+  if (paused.pauseId !== pauseId) throw Error('Different installation pause');
+  async function transition(route: string) {
+    const response = await control(route, { ...closure, plan });
+    if (response.status !== 200 || !match.safeParse(await response.json()).success)
+      throw Error('Could not confirm installation capture');
+  }
+  if (paused.captureState !== 'finished') {
+    await transition('release/capture');
+    await captureDeployment(closure, control, values, call);
+  }
+  await transition('release/captured');
+}
 const opaqueId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/);
 const interrupted = drained
   .extend({

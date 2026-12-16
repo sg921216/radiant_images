@@ -13,6 +13,18 @@ inputs:
   routing-token:
     description: Read-only zone, Worker route and script inventory credential
     required: true
+  install:
+    description: Stage original 001 admission controls through capture
+    default: 'false'
+  install-token:
+    description: Protected first installation credential
+    required: false
+  operator:
+    description: Private release operator credential
+    required: false
+  status-digest:
+    description: SHA-256 of the independent status credential
+    required: false
 runs:
   using: composite
   steps:
@@ -73,8 +85,31 @@ runs:
         pnpm exec tsx scripts/prepare-release.ts "check-$SERVICE"
         pnpm exec wrangler deploy --dry-run --config ".wrangler/check-$SERVICE.jsonc" --outfile ".wrangler/$SERVICE.multipart"
     - shell: bash
+      name: Exercise the protected predecessor package on isolated storage
+      if: inputs.service == 'api' && env.RELEASE_OPERATION == 'publish-bounded-001'
+      env:
+        RI_PREDECESSOR_ZIP: .wrangler/release.zip
+        WRANGLER_SEND_METRICS: 'false'
+      run: pnpm exec vitest run --config scripts/cloudflare-recovery-rehearsal/packaged-001.config.ts
+    - shell: bash
       name: Verify live production host bindings and aliases
       env:
         CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account }}
         CLOUDFLARE_API_TOKEN: ${{ inputs.routing-token }}
       run: pnpm exec tsx scripts/release-ingress.ts verify
+    - shell: bash
+      name: Install original 001 admission controls and verify recovery under closure
+      if: inputs.service == 'api' && inputs.install == 'true' && env.RELEASE_OPERATION == 'publish-bounded-001'
+      env:
+        SERVICE: ${{ inputs.service }}
+        RELEASE_INSTALL: ${{ inputs.install }}
+        RELEASE_OPERATOR: ${{ inputs.operator }}
+        RELEASE_STATUS_DIGEST: ${{ inputs.status-digest }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account }}
+        CLOUDFLARE_API_TOKEN: ${{ inputs.install-token }}
+        WRANGLER_SEND_METRICS: 'false'
+        RELEASE_TOOLING: ${{ github.sha }}
+        RELEASE_ARCHIVE: .wrangler/candidate
+        RELEASE_QUALIFICATION: .wrangler/qualification.json
+        RELEASE_TARGET_SNAPSHOT: .wrangler/target.json
+      run: pnpm exec tsx scripts/release-install.ts

@@ -1,6 +1,9 @@
 import type { V1GalleryImage } from '@radiant/shared';
 
 export const gallerySizes = '(max-width: 600px) 90vw, (max-width: 1000px) 45vw, 30vw';
+// Match the one-column layout. With scripts disabled, the responsive image
+// remains the only source throughout the visit.
+export const mobilePreviewMedia = '(max-width: 700px) and (scripting: enabled)';
 export const emptyGallery = 'Photographs will appear here as the collection is published.';
 export function visibleImages(images: V1GalleryImage[], categoryId?: string) {
   return images

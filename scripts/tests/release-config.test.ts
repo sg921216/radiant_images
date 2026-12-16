@@ -1110,16 +1110,34 @@ test(
         dirname(createRequire(import.meta.url).resolve('wrangler/package.json')),
         'bin/wrangler.js',
       );
-      for (const [kind, name] of [
-        ['api', 'index.js'],
-        ['web', 'worker.js'],
+      const registryPath = join(directory, 'operator.secret');
+      writeFileSync(
+        registryPath,
+        JSON.stringify({
+          RELEASE_CREDENTIALS: JSON.stringify({ [hash(crypto.randomUUID())]: 'release-operator' }),
+        }),
+      );
+      for (const [kind, name, staged] of [
+        ['api', 'index.js', false],
+        ['web', 'worker.js', false],
+        ['api', 'index.js', true],
+        ['web', 'worker.js', true],
       ] as const) {
-        const payload = join(directory, kind + '.multipart');
+        const payload = join(directory, kind + (staged ? '-upload' : '') + '.multipart');
         execFileSync(
           process.execPath,
           [
             cli,
-            'deploy',
+            ...(staged
+              ? [
+                  'versions',
+                  'upload',
+                  '--no-bundle',
+                  '--tag',
+                  crypto.randomUUID().replaceAll('-', ''),
+                  ...(kind === 'api' ? ['--secrets-file', registryPath] : []),
+                ]
+              : ['deploy']),
             '--dry-run',
             '--config',
             '.wrangler/release-' + kind + '.jsonc',

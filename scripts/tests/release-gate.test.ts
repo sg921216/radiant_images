@@ -5,6 +5,8 @@ import { ReleaseOwner, type ReleaseIntent, type ReleaseStore } from '../release-
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { defaultDescriptions } from '../../packages/shared/src/schemas/siteContent';
+import { installPredecessor } from '../release-installation';
+import { installationProvider } from '../release-install-provider';
 
 test('quality checks run recovery on the packaged predecessor before release', () => {
   const quality = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
@@ -18,6 +20,35 @@ test('quality checks run recovery on the packaged predecessor before release', (
   expect(job.if).toBeUndefined();
   expect(job['continue-on-error']).toBeUndefined();
   expect(JSON.stringify(job)).not.toMatch(/secrets\.|--remote/);
+});
+
+test('protected predecessor qualification exercises the exact downloaded ZIP before handoff', () => {
+  const { steps } = parse(readFileSync('.github/actions/prepare-release/action.yml', 'utf8')).runs;
+  const run = steps.find((step: { run?: string }) => step.run?.includes('packaged-001.config.ts'));
+  expect(run).toBeDefined();
+  expect(run.env.RI_PREDECESSOR_ZIP).toBe('.wrangler/release.zip');
+  expect(run.if).toContain("env.RELEASE_OPERATION == 'publish-bounded-001'");
+  expect(run['continue-on-error']).toBeUndefined();
+  expect(run.run).not.toMatch(/package-predecessor|--remote|--update/);
+  expect(steps.indexOf(run)).toBeGreaterThan(
+    steps.findIndex((s: { run?: string }) => s.run?.includes('prepare-release.ts preflight')),
+  );
+  expect(steps.indexOf(run)).toBeLessThan(
+    steps.findIndex((s: { run?: string }) => s.run?.includes('release-install.ts')),
+  );
+  const workflow = parse(readFileSync('.github/workflows/release.yml', 'utf8'));
+  expect(workflow.on.workflow_dispatch.inputs.install.default).toBe(false);
+  const child = parse(readFileSync('.github/workflows/deploy-api.yml', 'utf8'));
+  const refused = child.jobs.prepare.steps.find((s: { run?: string }) => s.run?.includes('exit 1'));
+  expect(refused?.if).toContain("inputs.operation != 'publish-bounded-001'");
+  expect(refused?.if).toContain('inputs.sharing');
+  expect(workflow.jobs.api.if).toBeUndefined();
+  const install = steps.find((step: { run?: string }) => step.run?.includes('release-install.ts'));
+  expect(install.if).toContain("inputs.service == 'api'");
+  expect(install.if).toContain("inputs.install == 'true'");
+  expect(install.if).toContain("env.RELEASE_OPERATION == 'publish-bounded-001'");
+  expect(install.env.RELEASE_OPERATOR).toBe('${{ inputs.operator }}');
+  expect(install.env.CLOUDFLARE_API_TOKEN).toBe('${{ inputs.install-token }}');
 });
 
 function checkedTasks(feature: string) {
@@ -573,6 +604,206 @@ const legacy = {
     { id: 'daily-backup', result: 'committed', reference: 'verified-backup' },
   ],
 };
+test('installation provider rejects split traffic, changed migrations and ambiguous uploads', async () => {
+  const account = 'a'.repeat(32),
+    database = crypto.randomUUID();
+  const versions = { api: crypto.randomUUID(), web: crypto.randomUUID() };
+  const tag = crypto.randomUUID().replaceAll('-', '');
+  let split = false,
+    duplicate = false;
+  const names = ['0001_initial.sql', '0002_lifecycle.sql', '0003_restore_state.sql'];
+  const calls: unknown[] = [];
+  const token = crypto.randomUUID();
+  const provider = installationProvider(
+    {
+      CLOUDFLARE_ACCOUNT_ID: account,
+      CLOUDFLARE_API_TOKEN: token,
+      D1_DATABASE_ID: database,
+      API_WORKER_NAME: 'studio',
+      WEB_WORKER_NAME: 'site',
+    },
+    async (input, init) => {
+      const request = new Request(input, init);
+      expect(request.redirect).toBe('manual');
+      expect(request.headers.get('authorization')).toBe('Bearer ' + token);
+      const url = new URL(request.url);
+      const path = url.pathname.split('/accounts/' + account + '/')[1];
+      const ok = (result: unknown) => Response.json({ success: true, result });
+      if (path === 'd1/database/' + database + '/query') {
+        expect(await request.json()).toEqual({ sql: 'SELECT name FROM d1_migrations ORDER BY id' });
+        return ok([{ success: true, results: names.map((name) => ({ name })) }]);
+      }
+      if (request.method !== 'GET') {
+        calls.push([path, request.method, await request.json()]);
+        return ok({});
+      }
+      if (path === 'workers/scripts/studio/schedules')
+        return ok({ schedules: [{ cron: '0 3 * * *' }] });
+      if (path === 'workers/scripts/studio/versions') {
+        const row = { id: versions.api, annotations: { 'workers/tag': tag } };
+        return ok({ items: duplicate ? [row, row] : [row] });
+      }
+      const version_id =
+        path === 'workers/scripts/studio/deployments' ? versions.api : versions.web;
+      return ok({
+        deployments: [
+          {
+            created_on: new Date().toISOString(),
+            versions: [{ version_id, percentage: split ? 75 : 100 }],
+          },
+        ],
+      });
+    },
+  );
+  expect(await provider.inspect()).toEqual({
+    apiVersion: versions.api,
+    webVersion: versions.web,
+    schema: '0003',
+    crons: ['0 3 * * *'],
+  });
+  split = true;
+  await expect(provider.inspect()).rejects.toThrow();
+  split = false;
+  names.push('0004_radiant_v1.sql');
+  await expect(provider.inspect()).rejects.toThrow();
+  expect(await provider.lookup('api', tag)).toBe(versions.api);
+  duplicate = true;
+  await expect(provider.lookup('api', tag)).rejects.toThrow();
+  expect(calls).toEqual([]);
+  await provider.schedules([]);
+  await provider.deploy(versions.api);
+  expect(calls).toEqual([
+    ['workers/scripts/studio/schedules', 'PUT', []],
+    [
+      'workers/scripts/studio/deployments',
+      'POST',
+      { strategy: 'percentage', versions: [{ version_id: versions.api, percentage: 100 }] },
+    ],
+  ]);
+});
+
+test('protected installation fences each provider call and recovers the staged version before capture', async () => {
+  const store = releaseStore(),
+    permanent = releaseStore();
+  const effects: string[] = [];
+  let closed = false,
+    ready = false,
+    restored = false;
+  const crons = ['*/5 * * * *', '0 3 * * *'];
+  const live = { ...intent.starting, schema: '0003', crons };
+  const versions = { apiVersion: crypto.randomUUID(), webVersion: crypto.randomUUID() };
+  const request = {
+    releaseId: 'one',
+    target: 'studio',
+    starting: intent.starting,
+    pair,
+    package: 'a'.repeat(64),
+    tooling,
+    bindings: 'b'.repeat(64),
+    boundary: legacy.from,
+  };
+  const closure = { releaseId: 'one', pauseId: 'pause' };
+  const ports = {
+    inspect: async () => ({ ...live }),
+    verifyBlock: async () => {
+      if (!closed) throw Error('open');
+    },
+    block: async () => {
+      closed = true;
+      effects.push('block');
+      throw Error('lost block');
+    },
+    schedules: async (next: string[]) => {
+      expect(closed).toBe(true);
+      live.crons = next;
+      effects.push(next.length ? 'restore' : 'disable');
+      restored = next.length > 0;
+    },
+    legacy: async () => (ready ? { ...legacy, through: new Date().toISOString() } : null),
+    upload: async (service: 'api' | 'web', tag: string) => {
+      expect((await store.read('release/studio/owner'))?.value).toContain('one');
+      expect(tag.length).toBeGreaterThan(16);
+      effects.push('upload-' + service);
+      return service === 'api' ? versions.apiVersion : versions.webVersion;
+    },
+    lookup: async () => {
+      throw Error('unexpected upload replay');
+    },
+    deploy: async (version: string) => {
+      expect(closed && ready && live.crons.length === 0).toBe(true);
+      effects.push('deploy');
+      live.apiVersion = version;
+      throw Error('lost reply');
+    },
+    handoff: async (plan: ReleaseIntent) => {
+      expect(plan.intended).toEqual({ ...intent.intended, ...versions });
+      expect(live.apiVersion).toBe(versions.apiVersion);
+      effects.push('transfer');
+      await new ReleaseOwner(store, permanent, plan).handoff();
+      return closure;
+    },
+    capture: async (plan: ReleaseIntent, pauseId: string) => {
+      expect(restored && closed).toBe(true);
+      expect(pauseId).toBe(closure.pauseId);
+      expect(plan.intended.webVersion).toBe(versions.webVersion);
+      effects.push('capture');
+    },
+  };
+  const start = (change = {}) => installPredecessor({ ...request, ...change }, store, ports);
+  await expect(start()).rejects.toThrow(/lost block/);
+  const originalClaim = JSON.parse((await store.read('release/studio/owner'))!.value);
+  expect.soft(originalClaim).toMatchObject({
+    intent: { schema: '0003', intended: versions },
+    schedules: crons,
+    pending: { action: 'block' },
+  });
+  const before = [...effects];
+  for (const mismatch of [
+    { releaseId: 'two' },
+    { tooling: 'c'.repeat(40) },
+    { bindings: 'd'.repeat(64) },
+  ])
+    await expect(start(mismatch)).rejects.toThrow();
+  expect(effects).toEqual(before);
+  await expect(start()).rejects.toThrow(/legacy/i);
+  expect(live.crons).toEqual([]);
+  ready = true;
+  await expect(start()).rejects.toThrow(/lost reply/);
+  expect(live.apiVersion).toBe(versions.apiVersion);
+  live.schema = '0004';
+  await expect(start()).rejects.toThrow();
+  expect(effects).not.toContain('transfer');
+  live.schema = '0003';
+  await start();
+  expect(effects).toEqual([
+    'upload-api',
+    'upload-web',
+    'block',
+    'disable',
+    'deploy',
+    'transfer',
+    'restore',
+    'capture',
+  ]);
+  await expect(start({ releaseId: 'two' })).rejects.toThrow();
+  await start();
+  expect(effects.slice(-2)).toEqual(['transfer', 'capture']);
+  expect(effects.filter((e) => e === 'deploy')).toHaveLength(1);
+  expect(JSON.parse((await permanent.read('release/studio/owner'))!.value)).toMatchObject({
+    schedules: crons,
+    disabledAt: expect.any(String),
+  });
+  // A substituted upload receipt cannot redirect the transferred release.
+  const receipt = 'release/studio/installations/one';
+  const prior = (await store.read(receipt))!;
+  const changed = JSON.parse(prior.value);
+  changed.plan.intended.api = 'e'.repeat(64);
+  await store.write(receipt, prior.version, JSON.stringify(changed));
+  const finished = [...effects];
+  await expect(start()).rejects.toThrow(/installation receipt/i);
+  expect(effects).toEqual(finished);
+});
+
 test('an admitted 001 owner save and daily backup must both settle before staging or capture', async () => {
   const owner = new ReleaseOwner(releaseStore(), releaseStore(), intent);
   await owner.claim(true);
@@ -731,6 +962,102 @@ async function releaseAtCapture(plan = v1) {
   const state = async () => JSON.parse((await permanent.read(key))!.value);
   return { owner, state, permanent, key, initial };
 }
+test('the first migration needs the same drained pause, verified R2 copy and native bookmark', async () => {
+  const { owner, state, permanent, key } = await releaseAtCapture();
+  const runId = '01K00000000000000000000001';
+  const closure = { releaseId: 'v1', pauseId: 'drained' };
+  const point = {
+    ...closure,
+    runId,
+    backup: 'backups/' + runId + '.json',
+    generation: 2,
+    checksum: pair.api,
+    bookmark: 'bookmark',
+  };
+  const seed = {
+    ...(await state()),
+    initialCutover: true,
+    legacyInquiry: { pauseId: 'drained', expiresAt: null },
+    capture: point,
+  };
+  const write = async (fields: object) => {
+    const row = (await permanent.read(key))!;
+    await permanent.write(key, row.version, JSON.stringify({ ...seed, ...fields }));
+  };
+  await write({});
+  const effects: string[] = [];
+  const deploy = async () => {
+    effects.push('deploy');
+  };
+  await expect.soft(owner().perform('deploy-api', deploy)).rejects.toThrow(/migration/i);
+  expect.soft(effects).toEqual([]);
+  await write({});
+  const status = {
+    pauseId: 'drained',
+    state: 'paused',
+    queued: 0,
+    active: 0,
+    scheduledRuns: [],
+    writes: { state: 'closed', active: 0, outstanding: [] },
+    captureState: 'finished',
+  };
+  let live = { ...status },
+    mark = 'bookmark',
+    schema = '0003',
+    verified = true,
+    blocked = true;
+  const run = () =>
+    owner().migrate({
+      control: async (route: string, body?: object) => {
+        if (route === 'schedules/status') return Response.json(live);
+        expect(route).toBe('release/captured');
+        expect(body).toEqual({ ...closure, plan: v1 });
+        return verified ? Response.json(closure) : new Response(null, { status: 503 });
+      },
+      inspect: async () => ({
+        ...v1.starting,
+        ...closure,
+        target: v1.target,
+        schema,
+        bookmark: mark,
+        webBlocked: blocked,
+        apiBlocked: true,
+      }),
+      apply: async () => {
+        effects.push('0004');
+        schema = '0004';
+        throw Error('lost reply');
+      },
+    });
+  for (const capture of [
+    { ...point, checksum: undefined },
+    { ...point, runId: '01K00000000000000000000002' },
+    { ...point, pauseId: 'another' },
+  ]) {
+    await write({ capture });
+    await expect(run()).rejects.toThrow();
+  }
+  await write({});
+  live = { ...status, queued: 1 };
+  await expect(run()).rejects.toThrow();
+  live = status;
+  mark = 'new';
+  await expect(run()).rejects.toThrow();
+  mark = 'bookmark';
+  blocked = false;
+  await expect(run()).rejects.toThrow();
+  blocked = true;
+  verified = false;
+  await expect(run()).rejects.toThrow();
+  verified = true;
+  expect(effects).toEqual([]);
+  await expect(run()).rejects.toThrow(/lost reply/);
+  await expect(owner().perform('deploy-api', deploy)).rejects.toThrow();
+  await run();
+  await owner().perform('deploy-api', deploy);
+  expect(effects).toEqual(['0004', 'deploy']);
+});
+
 test('V1 never records write admission without a verified publication', async () => {
   const { owner, initial, permanent, state } = await releaseAtCapture();
   await owner().perform('deploy-api', change);

@@ -14,6 +14,9 @@ on:
       sharing:
         required: true
         type: boolean
+      install:
+        required: true
+        type: boolean
 permissions:
   contents: read
 jobs:
@@ -23,6 +26,11 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
+      - name: Reject incompatible first-install requests
+        if: inputs.install && (inputs.operation != 'publish-bounded-001' || inputs.sharing)
+        run: |
+          echo "First installation requires publish-bounded-001 with sharing off."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -50,3 +58,7 @@ jobs:
           account: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           read-token: ${{ secrets.RELEASE_READ_TOKEN }}
           routing-token: ${{ secrets.RELEASE_ROUTING_READ_TOKEN }}
+          install: ${{ inputs.install }}
+          install-token: ${{ inputs.install && secrets.RELEASE_INSTALL_TOKEN || '' }}
+          operator: ${{ inputs.install && secrets.RELEASE_OPERATOR || '' }}
+          status-digest: ${{ inputs.install && secrets.RELEASE_STATUS_DIGEST || '' }}

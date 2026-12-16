@@ -79,6 +79,9 @@ async function render(template: string, url: URL, publication: Publication, orig
   const body = portfolio ?? (await import('./marketingReact')).renderReactBody(url, data);
   // React includes high-priority image preload links ahead of its rendered content.
   const preloads = body.match(/^(?:<link\b[^>]*\/?>)*/)?.[0] ?? '';
+  // Select the first responsive image after the viewport declaration, before
+  // the browser encounters the module requests and the full gallery snapshot.
+  const firstModuleOrData = /<link rel="modulepreload"|<script id="studio-publication"/i;
   return template
     .replace(/<title>[\s\S]*?<\/title>/i, () => title)
     .replace(/<meta name="description"[^>]*>/i, () => description)
@@ -89,7 +92,7 @@ async function render(template: string, url: URL, publication: Publication, orig
       () => publication.hydration,
     )
     .replace(/<link rel="preload" as="image"[^>]*stationery[^>]*>/gi, '')
-    .replace('</head>', () => preloads + '</head>')
+    .replace(firstModuleOrData, (tag) => preloads + tag)
     .replace(/<\/header>[\s\S]*?<\/footer>/, () => '</header>' + body.slice(preloads.length));
 }
 

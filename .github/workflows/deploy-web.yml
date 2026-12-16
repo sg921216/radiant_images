@@ -14,6 +14,9 @@ on:
       sharing:
         required: true
         type: boolean
+      install:
+        required: true
+        type: boolean
 permissions:
   contents: read
 jobs:

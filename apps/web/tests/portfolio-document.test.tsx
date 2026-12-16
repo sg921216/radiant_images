@@ -57,6 +57,21 @@ test('the published Portfolio matches the React shell byte for byte for every ca
       { id: gallery[1]!.id, label: 'Studio & family', url: origin + '/social?a=1&b=2' },
     ],
   };
+  // A narrow, script-enabled browser can start several lazy requests while
+  // the leading portrait is still loading. Only later images may use previews.
+  const html = portfolioBody(shell, data, '')!;
+  const figures = html.split('<figure ').slice(1);
+  expect(figures).toHaveLength(3);
+  expect(figures[0]).not.toContain('<source');
+  for (const [index, figure] of figures.entries()) {
+    const id = 2 - index;
+    expect(figure).toContain('src="' + origin + '/card?i=' + id + '&amp;w=m"');
+    if (index > 0) {
+      expect(figure).toContain('media="(max-width: 700px) and (scripting: enabled)"');
+      expect(figure).toContain('srcSet="' + origin + '/thumb?i=' + id + '&amp;w=s"');
+      expect(figure).toContain('loading="lazy"');
+    }
+  }
   for (const notice of [
     null,
     banner,

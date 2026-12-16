@@ -1,4 +1,4 @@
-name: Verify protected release
+name: Protected release
 on:
   workflow_dispatch:
     inputs:
@@ -18,6 +18,10 @@ on:
         description: Expected session sharing mode
         type: boolean
         default: false
+      install:
+        description: Install the bounded 001 API through verified capture and leave both hosts closed
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -35,8 +39,9 @@ jobs:
       release_id: ${{ inputs.release_id }}
       operation: ${{ inputs.operation }}
       sharing: ${{ inputs.sharing }}
+      install: ${{ inputs.install }}
   web:
-    if: inputs.operation != 'activate-sharing'
+    if: inputs.operation != 'activate-sharing' && !inputs.install
     needs: [verify, api]
     uses: ./.github/workflows/deploy-web.yml
     with:
@@ -44,3 +49,4 @@ jobs:
       release_id: ${{ inputs.release_id }}
       operation: ${{ inputs.operation }}
       sharing: ${{ inputs.sharing }}
+      install: ${{ inputs.install }}

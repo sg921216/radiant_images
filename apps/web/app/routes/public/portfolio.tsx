@@ -25,6 +25,7 @@ export default function Portfolio() {
         </div>
       )}
       <Gallery
+        mobilePreviews
         images={data?.gallery ?? []}
         {...(selected && { categoryId: selected.id })}
         loading={!data}

@@ -102,9 +102,9 @@ type Feed = (request: Request) => Promise<Response>;
 const fixtureApi = 'https://candidate-api.example.invalid';
 const fixtureEmail = 'studio@example.invalid';
 const template =
-  '<!doctype html><html><head><title>Radiant Images</title><meta name="description" content="Studio"><link rel="canonical" href="' +
+  '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"/><title>Radiant Images</title><meta name="description" content="Studio"><link rel="canonical" href="' +
   origin +
-  '/"><script type="application/ld+json">{}</script><script id="studio-publication" type="application/json">null</script></head><body><header></header><main id="main"></main><footer></footer></body></html>';
+  '/"><link rel="modulepreload" href="/entry.js"/><script type="application/ld+json">{}</script><script id="studio-publication" type="application/json">null</script></head><body><header></header><main id="main"></main><footer></footer></body></html>';
 const documentAssets = {
   async fetch(request: Request) {
     return new URL(request.url).pathname === '/security-policy.json'
@@ -160,6 +160,11 @@ test('repeated Portfolio reads respect the selected category, current publicatio
     const html = await result.text();
     expect(result.status).toBe(200);
     expect(html).toContain('alt="Family portrait"');
+    const image = html.indexOf('<link rel="preload" as="image"');
+    expect(image).toBeGreaterThan(html.indexOf('<meta name="viewport"'));
+    expect(image).toBeLessThan(html.indexOf('<link rel="modulepreload"'));
+    expect(image).toBeLessThan(html.indexOf('<script id="studio-publication"'));
+    expect(html.match(/<link rel="preload" as="image"/g)).toHaveLength(1);
     expect(html.includes('href="/contact?sessionTypeId=' + family.id + '"')).toBe(
       query.includes('category='),
     );
@@ -167,7 +172,9 @@ test('repeated Portfolio reads respect the selected category, current publicatio
   const other = discovery.categories.find((category) => category.serviceKey === 'newborn')!;
   expect(await (await page('?category=' + other.id)).text()).not.toContain('alt="Family portrait"');
   published.gallery = [];
-  expect(await (await page('')).text()).not.toContain('Family portrait');
+  const empty = await (await page('')).text();
+  expect(empty).not.toContain('Family portrait');
+  expect(empty).not.toContain('<link rel="preload" as="image"');
   read.mockResolvedValueOnce(Response.json({ ...published, categories: null }));
   expect((await page('')).status).toBe(503);
   read.mockResolvedValueOnce(new Response(null, { status: 503 }));
