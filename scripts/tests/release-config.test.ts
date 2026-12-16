@@ -1060,6 +1060,38 @@ test(
       };
       const activate = (start: unknown) => checkStart(start, 'activate-sharing');
       const suspend = (start: unknown) => checkStart(start, 'promote', 'false');
+      // A known exposure requires at least one portrait in the permission review.
+      // An unknown build may have had no published portraits during its interval.
+      const emptyReview = { ...closure, reviewed: 0, withdrawn: 0, verifiedAbsent: 0 };
+      for (const [classification, review, allowed] of [
+        ['exposed_without_deadline', emptyReview, false],
+        ['exposed_without_deadline', closure, true],
+        ['unknown', emptyReview, true],
+      ] as const) {
+        writeFileSync(acceptancePath, acceptance(classification, { history, closures: [review] }));
+        for (const start of [running, enabledStart]) {
+          const preflight = () =>
+            checkStart(production(start), 'promote', String(start.sharingMode === 'on'));
+          if (allowed)
+            expect.soft(preflight()).toContain(priorWeb + ' approved exposure exception');
+          else expect.soft(preflight).toThrow(/permission or withdrawal review/);
+        }
+      }
+      writeFileSync(acceptancePath, acceptance('no_public_portraits', exposure));
+      // A non-boolean declaration must never override the list of serving builds.
+      const contradictory = {
+        ...history,
+        intervals: [{ ...history.intervals[0], noPublicTraffic: 'true' }, history.intervals[1]],
+      };
+      expect
+        .soft(() =>
+          checkedExposure(
+            acceptance('no_public_portraits', { history: contradictory, closures: [] }),
+            history.target,
+            contradictory,
+          ),
+        )
+        .toThrow(/interval/);
       for (const bad of [
         null,
         { ...production(enabledStart), owner: 'different' },

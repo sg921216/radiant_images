@@ -8,6 +8,10 @@ export default defineConfig({
   forbidOnly: true,
   retries: process.env.CI ? 1 : 0,
   failOnFlakyTests: true,
+  // The Actions defaults embed author email, source diffs and free-form PR
+  // titles in the HTML report. Keep only the revision for identification.
+  captureGitInfo: { commit: false, diff: false },
+  metadata: process.env.GITHUB_ACTIONS ? { ci: { commitHash: process.env.GITHUB_SHA } } : {},
   reporter: [
     ['./scripts/private-test-reporter.ts'],
     ['list'],

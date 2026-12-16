@@ -1,5 +1,8 @@
 # Radiant Images V1 implementation tasks
 
+**December 16, 2026 · [Release follow-up](acceptance.md#december-16-release-follow-up).**
+The release gate rejects an empty review of a known portrait exposure. Session text wraps at narrow widths and browser reports exclude sensitive repository metadata. Local verification passed 1,203 tests, 591 browser cases and 15 separate reflow cases. The hosted Quality run withheld an artifact on the previous code. A successful hosted rerun, protected release evidence, device and participant checks and the owner’s approvals are still required. The ten remaining top-level tasks stay open.
+
 **December 16, 2026 · [Protected V1 release checks](acceptance.md#december-16-protected-v1-release-checks).**
 T065g, T065h and T065j passed locally. T065a, T065b and T065k still require protected package, serving history and deployed target evidence. The T076 rehearsals remain open. Production and the private participant build were unchanged.
 

@@ -59,6 +59,7 @@ const documented = (value: unknown) => typeof value === 'string' && Boolean(valu
 const classes = ['no_public_portraits', 'verified_deadline', 'exposed_without_deadline', 'unknown'];
 
 function validateClosure(c: Closure, history: History, rows: Map<string, string>) {
+  const exposed = rows.get(c.affectedBuild) === 'exposed_without_deadline';
   const serving = history.intervals.filter((interval) => interval.builds.includes(c.affectedBuild));
   requireEvidence(
     serving.length && c.from === serving[0]!.from && c.until === serving.at(-1)!.until,
@@ -83,10 +84,7 @@ function validateClosure(c: Closure, history: History, rows: Map<string, string>
   );
   const reviewed = utc(c.reviewedAt);
   let reviewBoundary = utc(history.cacheClearedAt);
-  if (
-    rows.get(c.affectedBuild) === 'exposed_without_deadline' &&
-    c.lastPossiblePortraitResponseAt
-  ) {
+  if (exposed && c.lastPossiblePortraitResponseAt) {
     const last = utc(c.lastPossiblePortraitResponseAt);
     requireEvidence(
       documented(c.lastResponseEvidence) &&
@@ -106,6 +104,7 @@ function validateClosure(c: Closure, history: History, rows: Map<string, string>
   );
   requireEvidence(
     [c.reviewed, c.withdrawn, c.verifiedAbsent].every((n) => Number.isSafeInteger(n) && n >= 0) &&
+      (!exposed || c.reviewed > 0) &&
       c.reviewed >= c.withdrawn &&
       c.withdrawn === c.verifiedAbsent &&
       c.guardianPermissionsReviewed === true &&
@@ -191,7 +190,7 @@ export function checkedExposure(acceptance: string, target: string, observed?: u
         documented(interval.source) &&
         Array.isArray(interval.builds) &&
         (interval.builds.length
-          ? interval.noPublicTraffic !== true
+          ? interval.noPublicTraffic === undefined || interval.noPublicTraffic === false
           : interval.noPublicTraffic === true) &&
         interval.builds.every((id) => rows.has(id)) &&
         new Set(interval.builds).size === interval.builds.length,

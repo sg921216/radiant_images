@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
-import { mkdir, mkdtemp, readFile, readdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
 import { archiveTexts, privateText } from '../privacy-gates';
@@ -95,6 +95,14 @@ test.runIf(process.env.RI_VERIFY_DIAGNOSTIC === '1')(
     await mkdir(parent, { recursive: true });
     const trialDirectory = await mkdtemp(join(parent, 'run-'));
     const resultsDirectory = join(trialDirectory, 'test-results');
+    // Exercise Playwright's Actions metadata collection even on a local run.
+    const event = join(trialDirectory, 'event.json');
+    await writeFile(
+      event,
+      JSON.stringify({
+        pull_request: { title: 'Review by fixture@example.invalid', number: 1, base: {} },
+      }),
+    );
     const trial = spawnSync(
       process.execPath,
       [
@@ -114,6 +122,8 @@ test.runIf(process.env.RI_VERIFY_DIAGNOSTIC === '1')(
         env: {
           ...process.env,
           CI: 'true',
+          GITHUB_ACTIONS: 'true',
+          GITHUB_EVENT_PATH: event,
           RI_DIAGNOSTIC_TRIAL: '1',
           PLAYWRIGHT_HTML_OPEN: 'never',
           PLAYWRIGHT_HTML_OUTPUT_DIR: join(trialDirectory, 'playwright-report'),

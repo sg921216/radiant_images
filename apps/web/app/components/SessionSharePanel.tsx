@@ -148,8 +148,10 @@ export function SessionSharePanel({
         )}
         {review && (
           <div>
-            <p>Current message: {share.message || 'None'}</p>
-            <p>Current verification address: {share.verificationAddress}</p>
+            <p className="message-text">Current message: {share.message || 'None'}</p>
+            <p className="message-text">
+              Current verification address: {share.verificationAddress}
+            </p>
           </div>
         )}
         <button onClick={() => void save('details')}>
@@ -164,7 +166,7 @@ export function SessionSharePanel({
           A security update closed the previous link. Confirm the address to share a replacement.
         </p>
       )}
-      <p>Verification address: {share.verificationAddress}</p>
+      <p className="message-text">Verification address: {share.verificationAddress}</p>
       {share.otherClientCount > 0 && (
         <p>
           {share.otherClientCount} other client{' '}

@@ -291,7 +291,9 @@ function SessionPage({ token }: { token: string }) {
           {summary.message && (
             <>
               <dt>Message from Rebekah</dt>
-              <dd style={{ whiteSpace: 'pre-wrap' }}>{summary.message}</dd>
+              <dd style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                {summary.message}
+              </dd>
             </>
           )}
         </dl>
