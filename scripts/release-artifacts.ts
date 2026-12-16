@@ -9,6 +9,7 @@ import {
   readPackagedDescriptions,
 } from './release-descriptions';
 import type { ReadDescriptions } from './release-owner';
+import type { ReleaseDigests } from './release-gate';
 import { sharingProof } from './release-probe';
 import { z } from '../packages/shared/src/validation';
 
@@ -56,6 +57,56 @@ export function releaseManifests(archive: string) {
     api: manifest(join(archive, 'api'), 'index.js'),
     web: manifest(join(archive, 'web'), 'worker.js'),
     assets: manifest(join(archive, 'assets')),
+  };
+}
+
+export type PinnedPair = { archive: string; digests: ReleaseDigests };
+
+export function archivedModules(archive: string, service: 'api' | 'web') {
+  const base_dir = resolve(archive, service);
+  return {
+    main: join(base_dir, service === 'api' ? 'index.js' : 'worker.js'),
+    no_bundle: true,
+    base_dir,
+    find_additional_modules: true,
+    rules: [{ type: 'ESModule', globs: ['**/*.js', '**/*.mjs'], fallthrough: false }],
+  };
+}
+
+// T071 and T074 establish the evidence used by production. Their private
+// configurations must check the bytes without depending on that evidence.
+export function privateArtifacts(
+  { archive, digests }: PinnedPair,
+  webOrigin: string,
+  apiOrigin: string,
+) {
+  const manifests = releaseManifests(archive);
+  for (const key of ['api', 'web', 'assets'] as const)
+    if (manifests[key].sha256 !== digests[key])
+      throw Error('Private release manifest mismatch: ' + key);
+  // A matching digest alone does not establish that the gateway will serve
+  // the origins baked into the browser's canonical links and network policy.
+  const portfolio = readFileSync(join(archive, 'assets/portfolio/index.html'), 'utf8');
+  const policy = JSON.parse(readFileSync(join(archive, 'assets/security-policy.json'), 'utf8'));
+  if (
+    webOrigin === apiOrigin ||
+    [webOrigin, apiOrigin].some(
+      (origin) => new URL(origin).origin !== origin || !origin.startsWith('https://'),
+    ) ||
+    !portfolio.includes('<link rel="canonical" href="' + webOrigin + '/portfolio"') ||
+    !policy['Content-Security-Policy']
+      ?.split(';')
+      .some(
+        (rule: string) =>
+          rule.trim() ===
+          "connect-src 'self' " + apiOrigin + ' https://challenges.cloudflare.com data:',
+      )
+  )
+    throw Error('Private target origins differ from the V1 browser package');
+  return {
+    api: archivedModules(archive, 'api'),
+    web: archivedModules(archive, 'web'),
+    assets: resolve(archive, 'assets'),
   };
 }
 

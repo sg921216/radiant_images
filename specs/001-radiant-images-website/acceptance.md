@@ -1,5 +1,44 @@
 # Implementation evidence: Radiant Images
 
+## December 15 public refresh and scheduled health
+
+On December 15, 2026 Eastern time, Rebekah’s current content and sample artwork
+approval covered the existing public material. The homepage used only the existing
+logo, stationery, lavender and copy. No portraits or application routes were added.
+The new session links open email drafts addressed to the existing public mailbox.
+The visitor decides whether to send the draft. The privacy HTML remained byte-identical.
+
+The session-heading test initially found zero links where three were required.
+`pnpm exec vitest run apps/web/tests/branding.test.tsx scripts/tests/branding-build.test.ts`
+then passed 12 tests. The branding-only build and upload dry run passed. Comparing
+the rendered text and responsive image sources against the previous site showed no
+changes at widths from 320 to 1440 px. Local and public no-JavaScript and axe checks
+passed for both pages at 320, 768 and 1280 px. Private and API paths returned 404.
+
+[Branding run 49691308691](https://github.com/sg921216/radiant_images/actions/runs/49691308691)
+published `7ebdb1a6a91c9614194579f7cc37aa4b21ae0857` on the apex domain. The active
+version was `30f1e320-7c90-4fb2-a0ed-91a9e6df15ef` at 100% from 2026-12-16 01:17:58 UTC.
+The first Windows public comparison found CRLF in the local base stylesheet. Rebuilding
+from the committed LF bytes, as on the hosted runner, passed
+`pnpm branding:verify --public --match-build` without relaxing the comparison.
+The hosted [quality run](https://github.com/sg921216/radiant_images/actions/runs/49691308667)
+and the subsequent [recovery monitor](https://github.com/sg921216/radiant_images/actions/runs/49692007610)
+also passed. Separate live Chromium 159.0.8154.6, Firefox 159.0 and WebKit 27.2 checks
+loaded the images, three addressed draft links and current policy with scripts disabled.
+Widths 320, 375, 600, 700, 701, 768, 1024, 1280 and 1440 px had no horizontal overflow.
+In Chromium, keyboard activation of Skip to content reached the main area. The next
+four Tab presses focused the primary action and three session links with visible outlines.
+
+At 2026-12-16 00:53:06 UTC the independent recovery monitor reported no issues.
+The existing API version `2ecf83f7-00c0-4471-a2bf-aca16112359b` retains the daily
+`0 3 * * *` schedule. On December 15 UTC the normal backup completed at 03:00:06.162
+and the Gmail health check reported verified at 03:00:06.746. Maintenance was current
+at December 16 00:51:00.542 UTC. There were 28 backups, 743,000 bytes in recovery,
+26,522 bytes in the newest backup and no overdue removals. This establishes the
+post-rotation scheduled health substep of T067. No manual send or credential change
+was performed. A local credential file remains present. Confirm its lifecycle before
+closing T067. The owner reports that Google review is pending under T066.
+
 ## Moodboard theme verification
 
 On 2026-11-17, local verification covered FR-007 on the seven prerendered public app

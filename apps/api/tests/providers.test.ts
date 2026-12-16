@@ -35,6 +35,17 @@ test('one dispatch returns acceptance only with an accepted Gmail response', asy
   expect(await sendEmail(env, r, message)).toEqual({ kind: 'accepted', providerId: 'message-id' });
   expect(r.fetch).toHaveBeenCalledTimes(2);
 });
+test('the private candidate cannot dispatch mail even with a stale live trial setting', async () => {
+  const candidate = { ...env, TRIAL_TARGET: 'private-candidate', TRIAL_LIVE_SENDING: 'enabled' };
+  const r = runtime(async () => Response.json({ id: 'unexpected' }));
+  const deliverEmail = vi.fn(async () => ({ kind: 'accepted' as const, providerId: 'unexpected' }));
+  expect.soft(await sendEmail(candidate, r, message)).toEqual({ kind: 'not_sent' });
+  expect
+    .soft(await sendEmail(candidate, { ...r, deliverEmail }, message))
+    .toEqual({ kind: 'not_sent' });
+  expect.soft(r.fetch).not.toHaveBeenCalled();
+  expect.soft(deliverEmail).not.toHaveBeenCalled();
+});
 test.each(['disabled', undefined, 'invalid'])(
   'trial mail with setting %s stops before any sender can dispatch',
   async (setting) => {

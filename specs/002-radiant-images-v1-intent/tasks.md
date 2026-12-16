@@ -1,5 +1,14 @@
 # Radiant Images V1 implementation tasks
 
+**December 15, 2026 · [Hosted refresh and follow-up](acceptance.md#december-15-hosted-refresh).**
+The informational homepage is live. The private Checkpoint B update passed its deployment
+and owner publication checks. Rebekah’s walkthrough, ten synthetic examples and interim
+content and sample approvals are recorded separately. T075 still needs same-build
+participant evidence. T070 needs permission records and Pixieset verification. The T071
+pass belongs to the earlier package. Google review is pending and T072 notification
+remains unconfirmed. T065, T067–T070 and T072–T076 remain open. No production promotion
+or sharing activation occurred.
+
 Use [the feature spec](./spec.md), [implementation plan](./plan.md), [data model](./data-model.md), [research decisions](./research.md), [OpenAPI 0.3.0](./contracts/openapi.yaml), [route contracts](./contracts/README.md) and [validation guide](./quickstart.md). The existing 001 application is the starting point. Paths below are relative to the repository root.
 
 Under [Constitution 1.0.0](../../.specify/memory/constitution.md), write and run a failing behavior test before changing executable code, including fixtures, migrations and release tooling. Record the requirement, command, expected and observed red, then the green result against the same case. An import or environment error does not establish red. Use the existing 001 tests for retained behavior. Keep private values out of all evidence, including request-URL logging on the private deployment. Use fresh browser contexts, semantic locators, controlled time and the real React/API/storage path. Substitute only external providers. Check a task only when its stated outcome has been observed.

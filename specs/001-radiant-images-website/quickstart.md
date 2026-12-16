@@ -2,6 +2,16 @@
 
 This guide proves the feature works against the [spec](./spec.md) acceptance scenarios. It is a run/validation guide — implementation detail lives in `tasks.md` and the code.
 
+## 2026-12-15 · Google and public site handoff
+
+The [December 15 scheduled check](acceptance.md#december-15-public-refresh-and-scheduled-health)
+passed following the November rotation. Keep the installed grant in place while review
+continues. Confirm whether Google received the December 3 policy clarification in the
+existing thread. Record the decision, applicable limits, any follow-up and the disposition
+of temporary token files without recording credential values. The [owner follow-up list](../../002-brief.md#follow-up-for-rebekah)
+includes a draft. Only branding is public. For exact byte verification on Windows,
+build with both stylesheet inputs using their committed LF line endings.
+
 ## 2026-11-17 — Google production handoff (T066 → T067)
 
 **Latest owner update — under review:** The owner confirms the verification package

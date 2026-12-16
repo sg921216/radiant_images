@@ -21,6 +21,8 @@ import { defaultDescriptions } from '../../packages/shared/src/schemas/siteConte
 import { DatabaseSync } from 'node:sqlite';
 import { zipSync } from 'fflate';
 import { unpackRelease } from '../release-package';
+import { trialConfigs } from '../prepare-live-mail-trial';
+import { privateCandidateConfigs } from '../private-browser/prepare-rehearsal';
 import { openV1, releaseSettings } from '../release-ingress';
 import { ReleaseOwner, type ReleaseIntent, type ReleaseStore } from '../release-owner';
 
@@ -248,6 +250,120 @@ function releaseFixture(directory: string) {
     checkDescriptions,
   };
 }
+
+test('private qualification uses the same archived V1 pair without production release approval', () =>
+  withRelease(({ archive, qualification, evidence, hash }) => {
+    const { api, web } = evidence.t071;
+    writeFileSync(
+      join(archive, 'assets/portfolio/index.html'),
+      '<link rel="canonical" href="' + qualification.WEB_ORIGIN + '/portfolio"/>',
+    );
+    writeFileSync(
+      join(archive, 'assets/security-policy.json'),
+      JSON.stringify({
+        'Content-Security-Policy':
+          "default-src 'self'; connect-src 'self' " +
+          qualification.API_ORIGIN +
+          ' https://challenges.cloudflare.com data:;',
+      }),
+    );
+    const assets = releaseManifests(archive).assets.sha256;
+    const pinned = { archive, digests: { api, web, assets } };
+    const inventory = {
+      accountId: '0'.repeat(32),
+      apiWorker: 'trial-api',
+      webWorker: 'trial-web',
+      controlWorker: 'trial-control',
+      operatorWorker: 'trial-operator',
+      webOrigin: qualification.WEB_ORIGIN,
+      apiOrigin: qualification.API_ORIGIN,
+      databaseName: 'trial-db',
+      databaseId: '00000000-0000-0000-0000-000000000001',
+      mediaBucket: 'trial-media',
+      recoveryBucket: 'trial-recovery',
+      probeClient: 'synthetic',
+      operatorIds: [],
+    };
+    const candidate = (mode: 'on' | 'off', pin = pinned, target = 'private-candidate') =>
+      privateCandidateConfigs(
+        { target, run: 'review' },
+        inventory.databaseId,
+        inventory.webOrigin,
+        inventory.apiOrigin,
+        { ...pin, mode },
+      );
+    const trial = trialConfigs(inventory, pinned);
+    for (const change of [
+      { apiWorker: 'radiant-images-api' },
+      { webWorker: 'radiant-images-web' },
+      { mediaBucket: 'radiant-images-media' },
+      { recoveryBucket: 'radiant-images-recovery' },
+      { databaseName: 'radiant-images' },
+      { webWorker: 'radiant-images-web-rehearsal' },
+      { apiWorker: 'ri-private-candidate-review-api' },
+      { databaseId: '003885df-e1f5-4bc1-acf6-8a21915e7406' },
+    ])
+      expect.soft(() => trialConfigs({ ...inventory, ...change }, pinned)).toThrow(/isolated/i);
+    expect
+      .soft(() =>
+        privateCandidateConfigs(
+          { target: 'private-candidate', run: 'review' },
+          '003885df-e1f5-4bc1-acf6-8a21915e7406',
+          inventory.webOrigin,
+          inventory.apiOrigin,
+          { ...pinned, mode: 'off' },
+        ),
+      )
+      .toThrow(/isolated/i);
+    expect.soft(trial.api.main).toBe(join(archive, 'api/index.js'));
+    expect.soft(trial.web.assets.directory).toBe(join(archive, 'assets'));
+    expect.soft(trial.api.vars.TRIAL_LIVE_SENDING).toBe('disabled');
+    for (const mode of ['off', 'on'] as const) {
+      const pair = candidate(mode);
+      expect(Object.keys(pair).sort()).toEqual(['api', 'web']);
+      expect(pair.api.vars).toEqual({
+        WEB_ORIGIN: inventory.webOrigin,
+        API_ORIGIN: inventory.apiOrigin,
+        TRIAL_TARGET: 'private-candidate',
+        RELEASE_TARGET: pair.api.name,
+        SESSION_SHARING_ENABLED: String(mode === 'on'),
+      });
+      expect(pair.api.d1_databases[0]?.database_name).toBe('ri-private-candidate-review');
+      expect(pair.api.r2_buckets.map((row) => row.bucket_name)).toEqual([
+        'ri-private-candidate-review-media',
+        'ri-private-candidate-review-recovery',
+      ]);
+      expect(pair.web.name).toBe('radiant-images-web-rehearsal');
+      expect(pair.web.services).toEqual([{ binding: 'API', service: pair.api.name }]);
+      expect(pair.web.vars).not.toHaveProperty('SESSION_SHARING_ENABLED');
+      expect(JSON.stringify(pair)).not.toMatch(/REHEARSAL_|TRIAL_LIVE_SENDING|mailbox|triggers/);
+      for (const configs of [pair, trial]) {
+        for (const [service, entry] of [
+          ['web', 'worker.js'],
+          ['api', 'index.js'],
+        ] as const) {
+          expect(configs[service]).toMatchObject({
+            main: join(archive, service, entry),
+            base_dir: join(archive, service),
+            no_bundle: true,
+            find_additional_modules: true,
+            routes: [],
+            workers_dev: false,
+            preview_urls: false,
+          });
+          expect(configs[service]).not.toHaveProperty('minify');
+        }
+        expect(configs.web.assets.directory).toBe(join(archive, 'assets'));
+        checkWorkerRoutes(configs.web.assets.run_worker_first);
+      }
+    }
+    expect(() => candidate('off', pinned, 'cutover-rehearsal')).toThrow();
+    for (const field of ['api', 'web', 'assets']) {
+      const changed = { archive, digests: { ...pinned.digests, [field]: hash('substitution') } };
+      expect(() => trialConfigs(inventory, changed)).toThrow(/manifest/i);
+      expect(() => candidate('off', changed)).toThrow(/manifest/i);
+    }
+  }));
 
 test('the protected archive must match the pinned package and cannot write outside it', () =>
   withRelease(({ directory }) => {

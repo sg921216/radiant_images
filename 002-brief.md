@@ -1,48 +1,57 @@
 # Radiant Images V1 · Feature 002 handoff
 
-**December 15, 2026** · Branch `002-radiant-images-v1-intent` · [68 of 80 top-level tasks complete](specs/002-radiant-images-v1-intent/tasks.md)
+**December 15, 2026** · Branch `002-radiant-images-v1-intent` · [70 of 80 top-level tasks complete](specs/002-radiant-images-v1-intent/tasks.md)
 
-**T071 stopped before completion on December 15.** Leave Admin and Contact closed.
-Do not submit, resend or request acceptance for this run. The application recorded
-four official receipts. All six delivered inquiries matched in under nine seconds.
-Only the informational homepage and privacy policy had launched publicly.
+**The [public homepage](https://radiantimagesct.com/) is updated.** The three session
+headings open email drafts using the existing address. The [privacy policy](https://radiantimagesct.com/privacy)
+is unchanged. The full application is still private. Its [latest hosted check](specs/002-radiant-images-v1-intent/acceptance.md#december-15-hosted-refresh)
+verified an owner edit and restoration in a separate visitor window. Live trial sending remains disabled.
 
-## Inquiry trial (T071)
+## Follow-up for Rebekah
 
-The [trial record](specs/002-radiant-images-v1-intent/acceptance.md#t071--resuming-the-original-run-december-15-utc)
-identifies run `t071-20261203-owner-read` and candidate `ri-45d6553346fb`.
-At 18:03:38 and 18:04:36 UTC the operator observed `closing` with `failed=true`.
-The original claim and configuration hold were still present. Sharing was off.
-The exact cause is unconfirmed. Renewing a login cannot reopen this run.
+- **Google review is pending.** Check the existing review thread for confirmation of the
+  December 3 policy update. If it has not been sent, the following draft is ready to use.
+  Keep the reply date, outcome, any requested changes and applicable limits. No message was sent in this update.
 
-- **01–04** each had one accepted submission and one recorded, matching receipt.
-- **05–06** each had one accepted submission. The local checker matched the two
-  original mailbox messages in 7.327 and 7.054 seconds respectively. Neither
-  result is an official receipt. The desktop file **Radiant Images Trial.html**
-  preserves the six timings and links to the [local checker](http://127.0.0.1:4274/).
-  See the [offline review instructions](specs/002-radiant-images-v1-intent/quickstart.md#reviewing-the-remaining-messages-together).
-- **07–10** had no attempts. The ten-case delivery gate remains open.
+  > We updated https://radiantimagesct.com/privacy on December 3 to clarify that the owner’s existing Gmail access also sends verification codes requested by clients for their own shared session links. Please include this clarification in the pending review.
 
-The [four remaining scenarios](specs/002-radiant-images-v1-intent/quickstart.md#field-checks-for-the-remaining-four-scenarios)
-now cover all 18 inquiry fields in the isolated mailbox. The Desktop report lists
-the expected fields and omissions. These tests leave 01–06 unchanged. The new
-tester and comparison code remains local. Use it only with a fresh authorized
-roster and the matching tester configuration.
+- **Visitor results.** Rebekah’s walkthrough and ten synthetic examples are confirmed.
+  The separate first-time visitor check uses at least five mobile and five desktop starters.
+  If it has already happened, record the date, tested build, starts and unaided first-submit
+  successes for each group in [the evidence log](specs/002-radiant-images-v1-intent/acceptance.md#december-15-hosted-refresh).
+  Otherwise run it on the same private build as the walkthrough. Count anyone who stops.
+  The combined target is at least 90%. Keep names and client details out of the log.
+- **Photo permissions and delivery.** Rebekah approved the current copy and sample photos
+  for now. Confirm permission for each identifiable subject, including guardian permission
+  where applicable. On the studio’s Pixieset plan, record a pass or failure for passwords,
+  download controls, favorites, expiry and exclusion from search indexing.
+- **Hands-on checks.** Arrange the remaining phone, screen-reader and pricing print/PDF
+  reviews. Record the device, browser, assistive technology and observed result.
 
-The renewed owner approval was saved at 18:01:15 UTC. The last write to the
-failed claim was at 18:01:38 UTC. All six request IDs were reconciled with HTTP
-202, and no previous runner was active. The [protected recovery](https://github.com/sg921216/radiant_images/actions/runs/49613425751)
-sealed the failed result at 18:19:43 UTC and released the hold and claim.
-The [private API returned to sending disabled](https://github.com/sg921216/radiant_images/actions/runs/49613837149).
-The original approval covered ten named cases only. No replacement run is authorized.
+**T071 passed.** The tester inspected and accepted all ten [December 15 deliveries](specs/002-radiant-images-v1-intent/acceptance.md#t071--fresh-inquiry-cohort-december-15).
+The protected workflow recorded ten matching receipts and [closed the trial](https://github.com/sg921216/radiant_images/actions/runs/49629106292).
+Delivery took 5.691 to 7.961 seconds. All 103 expected values and 77 required
+omissions matched. The desktop report **Radiant Images Trial.html** includes
+both runs. Neither roster can accept more submissions.
 
-A temporary owner approval lapse can pause an **active** run and preserve its
-original six submissions for a restart at case 07. This run reached a terminal
-failure. It cannot accept more receipts. T071 requires a new approved roster of
-ten distinct IDs and a new run ID. Keep the old results for reference.
+The passing record covers `t071-20261215-fields` on candidate `ri-45d6553346fb`.
+Recheck the exact web, asset and API manifests and both private delivery profiles
+before promotion. Sharing stayed off. The trial released its hold and claim.
+The [private API returned to sending disabled](https://github.com/sg921216/radiant_images/actions/runs/49629295415)
+on 100% of traffic. Only the informational homepage and privacy policy had launched publicly.
 
-[Watch the autofill walkthrough](specs/002-radiant-images-v1-intent/evidence/t071-autofill-walkthrough.webm)
-for a local demonstration with synthetic mail.
+## Previous inquiry trial (T071)
+
+[The original run](specs/002-radiant-images-v1-intent/acceptance.md#t071--resuming-the-original-run-december-15-utc)
+had six deliveries, four official receipts and two local matches. [Recovery](https://github.com/sg921216/radiant_images/actions/runs/49613425751)
+sealed the failed result and released ownership. No previous case counted toward
+the replacement run. The earlier failure’s exact cause remains unconfirmed.
+Isolated tests verified continuation after approval renewal and a single retry
+of a temporary inspection failure. Neither path retries a send.
+
+[Review the field checks](specs/002-radiant-images-v1-intent/quickstart.md#field-checks-for-the-remaining-four-scenarios)
+or [watch the local autofill walkthrough](specs/002-radiant-images-v1-intent/evidence/t071-autofill-walkthrough.webm)
+for a demonstration with synthetic mail.
 
 ## What passed
 
@@ -52,24 +61,27 @@ for a local demonstration with synthetic mail.
   All 85 local browser checks passed. Visitors saw saved changes within the 60-second target.
   The team deployed the private rehearsal build for the human walkthrough.
 
-## Remaining release work
+## Remaining release work for the deployment team
 
-- **T075 → T074.** On December 15 an authenticated owner edit appeared in a separate visitor
-  window in 22.775 seconds. Restoration took 24.551 seconds. No participants had started.
-  Run Rebekah’s unassisted walkthrough and recruit
-  at least five mobile and five desktop first-time visitors. At least 90% must succeed on
-  their first submission without help. Then verify the production bundles privately with sharing off.
-- **T063, T065, T076.** Finish release controls and rehearse cutover and both rollback paths.
+- **T075 → T074.** Link the walkthrough to its tested build. The refreshed private pair
+  needs matching participant evidence. Once complete, verify the production bundles privately
+  with sharing off. The refreshed rehearsal uses a synthetic mailbox.
+- **T065, T076.** T063 is complete. Finish release controls and rehearse cutover and both rollback paths.
   The [gap in historical portrait exposure records](specs/002-radiant-images-v1-intent/acceptance.md#build-exposure-inventory)
   still blocks promotion.
-- **T067–T070.** Complete device and screen-reader checks, release performance and cost
-  measurements, full CI, content and photo approvals, Pixieset checks and the ten inherited
+- **T067–T071.** Complete performance and cost measurements, full CI, the owner checks above
+  and the ten inherited
   [001 launch gates](specs/001-radiant-images-website/tasks.md).
+  All three current package manifests differ from the approved ten-delivery trial.
+  A new protected T071 run on the final package needs a fresh approved roster.
+  Scheduled Gmail health passed on December 15. Finish the Google review and confirm
+  cleanup of temporary credentials before closing 001 T067.
 - **T072–T073 apply only to enabling session sharing.** The approved privacy wording went live
   December 3. Google reviewer notification remains unconfirmed. After T072, run the separate
   ten-client verification-code trial and check Gmail capacity. A sharing-off launch still
-  requires T071 and every other launch gate.
+  requires matching T071 evidence and every other launch gate.
 
-**Before switching branches**, preserve the local changes. Branch HEAD is `d18792e`, while
-the trial uses `45d6553`. The tester gateway, owner approval work and latest acceptance notes
-include uncommitted files. The root `todo.md` describes the earlier 001 handoff.
+**Before switching branches**, preserve the local changes. The public branding commit is
+[`7ebdb1a`](https://github.com/sg921216/radiant_images/commit/7ebdb1a6a91c9614194579f7cc37aa4b21ae0857).
+The closed trial used `45d6553`. The feature workspace includes uncommitted release tooling
+and acceptance notes. The root `todo.md` describes the earlier 001 handoff.

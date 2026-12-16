@@ -18,6 +18,21 @@ test('homepage identifies the business and owner-only application without requir
   expect(document.querySelector('img')?.getAttribute('alt')).toContain('Radiant Images');
 });
 
+test('each session heading opens a draft to the approved address with its own subject', () => {
+  const document = new DOMParser().parseFromString(renderBrandingPage('/', config), 'text/html');
+  expect(
+    Array.from(document.querySelectorAll('h3 a'), (link) => [
+      link.textContent,
+      link.getAttribute('href'),
+    ]),
+  ).toEqual(
+    ['Maternity', 'Newborn', 'Family'].map((session) => [
+      session,
+      `mailto:${config.contactEmail}?subject=${session}`,
+    ]),
+  );
+});
+
 test('privacy explains the actual Gmail use, lifecycle, revocation and separate provider boundaries', () => {
   const html = renderBrandingPage('/privacy', config);
   const document = new DOMParser().parseFromString(html, 'text/html');

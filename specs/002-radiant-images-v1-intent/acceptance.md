@@ -1,5 +1,133 @@
 # Radiant Images V1 acceptance evidence
 
+## December 15 hosted refresh
+
+Recorded December 15, 2026 Eastern time. The [public branding workflow](https://github.com/sg921216/radiant_images/actions/runs/49691308691)
+published only the homepage refresh. The [001 record](../001-radiant-images-website/acceptance.md#december-15-public-refresh-and-scheduled-health)
+covers the approved text and artwork, unchanged privacy HTML, public accessibility checks
+and scheduled Gmail health. The application and API hostnames remained on the protected
+tester. The production API and trial deployment were unchanged. The trial API reported
+live sending disabled. No client mail, reviewer message or new verification request was sent.
+
+### Owner confirmation and participant evidence
+
+- **T070.** The owner reports that Rebekah approves the current final copy and use of
+  the sample photos for now. This covers the current selection. Retain per-photo and
+  applicable guardian permission records before public portrait use. Historical exposure
+  review remains open. No additional portraits were published.
+- **T072.** Google review is pending per the owner. The December 3 publication still
+  explains client-requested codes. Notification to the reviewer remains unconfirmed.
+  See the [draft and owner checklist](../../002-brief.md#follow-up-for-rebekah).
+- **T075 / SC-004.** The owner confirms Rebekah’s unassisted walkthrough was verified.
+  The confirmation preceded the refresh and did not identify the tested versions or
+  timing for each edit. Retain this result. Match it to the participant build before
+  closing T075, repeating the walkthrough if the build differs.
+- **T071 / SC-002.** The owner confirms ten verified synthetic examples. The [closed
+  ten-delivery run](#t071--fresh-inquiry-cohort-december-15) has ten matching receipts
+  on `ri-45d6553346fb` in 5.691–7.961 seconds. No additional deliveries were counted.
+- **T075 / SC-003.** The previous automated smoke recorded zero human starters. No
+  human starts or first-submit results by device were supplied with the confirmation.
+  Count every first-time starter, including anyone who stops. On the same tested pair,
+  require at least five starters in each device group and at least 90% unaided success
+  on the first submission across both groups. Record only date, versions and totals.
+
+| Visitor group | Starters | Unaided first-submit successes | Rate |
+| --- | --- | --- | --- |
+| Mobile | Pending | Pending | Unmeasured |
+| Desktop | Pending | Pending | Unmeasured |
+| Combined | Pending | Pending | Unmeasured |
+
+| T070 studio plan check | Observed result |
+| --- | --- |
+| Gallery passwords | Unverified |
+| Download controls | Unverified |
+| Favorites | Unverified |
+| Gallery expiry | Unverified |
+| Exclusion from search indexing | Unverified |
+
+### T075 private deployment
+
+The `qa1127` build used the feature workspace based on `78d70ce76c61a112df64cf3c4c72345a8832d093`
+including the local mail guard. Each Worker serves 100% privately. Cloudflare's active
+module downloads matched the dry-run module bytes. The previous versions are recorded
+in the [earlier deployment](#t075--private-checkpoint-b-deployment-december-3-utc).
+
+| Worker | Active version | SHA-256 of deployed module |
+| --- | --- | --- |
+| Web | `24c755cd-bd77-4a16-9d63-4933bb4edc0e` | `1291275e05338e32a5fbb0c17ee2eef35e6db4a1b3cabd88ddb66ae5d706e6ee` |
+| API | `1a831f1e-14d1-4184-b8ce-25f9aaa363ca` | `b1bb5746668b94a0a758830b40c809b91d7eaaf922edd8590cb202950cad1c88` |
+
+The 71-file static inventory had SHA-256 `b79ee0de4750f971ee31cfa755b8de5deb62ec5bdc4789f85433336584840dbf`
+over sorted relative POSIX path, tab, file SHA-256 and LF records. All 61 directly served
+static files matched by hash. The deployed header configuration matched the generated
+headers. The linked Workers retained all 18 API and four web bindings, including the
+synthetic mailbox, isolated storage and sharing enabled. No routes, domains, previews,
+workers.dev endpoints or schedules were enabled on this pair. The database listed
+the four expected migrations through `0004_radiant_v1.sql`.
+
+Through private service bindings, all eight marketing documents and the V1 bootstrap
+returned 200. The documents had the expected headings, canonical URLs and publication
+data. Admin and invalid questionnaire and session links returned the application shell
+with no-store, noindex, nofollow and no-referrer. Anonymous access to owner content
+returned 401. At 2026-12-16 01:19:19 UTC the
+Chromium 159.0.8154.6 synthetic owner check completed. A separate anonymous visitor
+saw the saved service area after 23.609 seconds and the restoration after 25.079
+seconds, both within 60 seconds. The reloaded editor and database matched the
+original fixture, the temporary grant was cleaned up and logout returned 204.
+This automated check adds zero human participants.
+
+### V1 package checks and launch status
+
+The [offline packaging steps](quickstart.md#preparing-a-single-v1-package-for-private-verification)
+produced the following local review package. It has no deployment or approval status.
+
+| Input | SHA-256 |
+| --- | --- |
+| ZIP | `52fe561652a46a6c91da8c7faabe22133d9e05738fea1d581b3b4de6302f5772` |
+| API manifest | `85d915db4204400a50f1ed3a49ddb5eaf36dedfdac2d3942a59dd21e1d5cc3e6` |
+| Web manifest | `482d7f6e5cf72c09006d9d41fce758e5af71edb006eb534a503cd41799d2bce2` |
+| Asset manifest | `e38c35e7e5580d8d33615fb739f012a09d2b4a207af69f64b7a147fba9a79ec2` |
+
+- T065 and T074. Before implementation, `pnpm exec vitest run scripts/tests/release-config.test.ts apps/api/tests/providers.test.ts -t "private qualification|private candidate cannot"`
+  selected source files instead of pinned modules and accepted a mock provider send
+  on the private candidate. The isolation case also accepted reserved resources.
+  The same checks now use verified artifacts, reject the reserved targets and suppress
+  live delivery outside the explicitly enabled trial when a trial target is present.
+- `pnpm exec vitest run scripts/tests/package-application.test.ts` initially found
+  the predecessor package missing the V1 entry points, renderer and Portfolio.
+  Subsequent failing cases accepted mismatched browser origins and returned 503 on
+  the mode check. The final package passed both modes, Portfolio and owner sharing
+  probes in an isolated Wrangler harness. All six no-bundle dry runs for the dormant
+  trial, candidate-on and candidate-off matched the pinned Worker modules with the
+  same 71 assets. A separate rebuild after integrating the public homepage changes
+  reproduced the full ZIP and all three manifests. Deployed T074 observations must follow T075.
+- The API, web and asset manifests all differ from T071's closed trial. Qualify the
+  final immutable package in a fresh protected run before promotion. The previous
+  receipt evidence remains attached to its original candidate.
+- T069. The bounded 001 fixture passed 39 selected packaged recovery tests, 45
+  legacy-write cases, four legacy-questionnaire cases and the Chromium portrait
+  withdrawal test. Worker isolation and the opt-in diagnostic trial also passed.
+  The dependency gate reported zero production advisories and one low-severity
+  development finding.
+- `RI_GET_PROFILE=release pnpm check` passed formatting, lint, types, 1,160 tests
+  in 96 files and all production builds. The skipped opt-in diagnostic passed
+  separately with `RI_VERIFY_DIAGNOSTIC=1`. The first browser run hit Firefox
+  `NS_BINDING_ABORTED` twice when reloading the session fallback before the route
+  mounted. The test now waits for the session heading on both loads and still
+  checks all response headers and absence of a canonical link. Two runs per
+  configured project passed all ten attempts without retries.
+- Across the two release-profile browser runs, the two completed Chromium projects
+  contributed 240 passes and eight skips. The full Firefox desktop, WebKit desktop
+  and WebKit mobile rerun contributed 351 passes and 21 skips, with no retries needed.
+  The combined 620 cases include 591 passes and 29 configured skips. Performance
+  cases run once in Chromium desktop, and the diagnostic runs separately. Artifact
+  privacy checks blocked zero files in both runs. Physical devices, previous browser
+  versions, screen-reader checks and deployed performance measurements remain open.
+- Both V1 promotion modes and the bounded predecessor gate stopped at open 001
+  T001. The public app and API hostnames still point to the private tester.
+  The inventories show 57 of 67 completed 001 tasks and 70 of 80 completed 002
+  tasks. T065a/b/g–k, T067–T070, T072–T076 and the ten inherited gates remain.
+
 ## Setup baseline
 
 On 2026-11-26 a clean checkout of `bfed491b7ad99422e07d10e144a664737dfddd3a` ran the [local quickstart](./quickstart.md#start-the-local-suite). The planning changes in `0b88bc2` have the same application, scripts and dependency lockfile. Local verification used separate web and API origins on loopback, synthetic provider adapters, and disposable D1 and R2 state.

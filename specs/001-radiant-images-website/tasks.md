@@ -1,5 +1,10 @@
 # Tasks: Radiant Images Photography Website
 
+**2026-12-15 · Hosted update.** The [public refresh and scheduled health check](acceptance.md#december-15-public-refresh-and-scheduled-health)
+passed. The owner reports that Google review is pending. The normal post-rotation run
+is verified. T066 and T067 remain open for the review outcome, limits and credential
+lifecycle confirmation. The task count remains 57 of 67.
+
 **2026-11-17 moodboard update (FR-007).** T015 and T022 share the brand styles and
 homepage introduction with T065's standalone pages. T029 and T030 carry the serif
 treatment into print and PDF pricing. The updated theme passed local build and
@@ -52,7 +57,7 @@ the normal November 18 03:00 UTC scheduled health. **57/67 complete**. See accep
 
 - [X] Obtain both scopes with fresh consent while Audience is In production (T067 partial).
 - [X] Install replacement secret, verify deployed manual Gmail health, and remove transient token (T067 partial).
-- [ ] Verify normal post-rotation daily scheduled Gmail health at/after November 18 03:00 UTC (T067 remaining).
+- [X] Verify normal post-rotation daily scheduled Gmail health at/after November 18 03:00 UTC (verified December 15 at 03:00 UTC).
 
 **2026-11-17 Google production continuation:** The owner resumed T066 then T067;
 earlier Google deferrals below are historical. Manual checks stay deferred. Browser

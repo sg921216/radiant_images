@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { workerFirstPaths } from '../apps/web/app/lib/marketingPaths';
 import { boundedReleaseGate, releaseGate, checkProductionStart } from './release-gate';
 import {
+  archivedModules,
   qualifiedArchive,
   qualifyCandidate,
   releaseManifests,
@@ -103,17 +104,13 @@ export function prepareRelease(
     compatibility_date: '2026-11-13',
     workers_dev: false,
     preview_urls: false,
-    no_bundle: true,
-    base_dir: resolve(archive, kind),
-    find_additional_modules: true,
-    rules: [{ type: 'ESModule', globs: ['**/*.js', '**/*.mjs'], fallthrough: false }],
+    ...archivedModules(archive, kind),
     observability: { enabled: false },
   };
   const config =
     kind === 'api'
       ? {
           ...base,
-          main: resolve(archive, 'api/index.js'),
           version_metadata: { binding: 'RELEASE_VERSION' },
           compatibility_flags: ['nodejs_compat'],
           images: { binding: 'IMAGES' },
@@ -157,7 +154,6 @@ export function prepareRelease(
         }
       : {
           ...base,
-          main: resolve(archive, 'web/worker.js'),
           services: [{ binding: 'API', service: required('API_WORKER_NAME') }],
           vars: {
             API_ORIGIN: required('API_ORIGIN'),

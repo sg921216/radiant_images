@@ -3,6 +3,8 @@ import { resolve, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { unstable_readConfig } from 'wrangler';
 import { workerFirstPaths } from '../apps/web/app/lib/marketingPaths';
+import { privateArtifacts, type PinnedPair } from './release-artifacts';
+import { checkPrivateDatabase } from './private-browser/prepare-rehearsal';
 
 type Inventory = {
   accountId: string;
@@ -30,7 +32,7 @@ type Inventory = {
     audience: string;
   };
 };
-export function trialConfigs(i: Inventory) {
+export function trialConfigs(i: Inventory, pinned?: PinnedPair) {
   const workers = [i.webWorker, i.apiWorker, i.controlWorker, i.operatorWorker];
   const tester = i.tester;
   if (tester) workers.push(tester.worker);
@@ -68,6 +70,13 @@ export function trialConfigs(i: Inventory) {
   )
     throw Error('Two exact private HTTPS origins are required');
   const base = unstable_readConfig({ config: resolve('apps/api/wrangler.toml') });
+  if (pinned) {
+    checkPrivateDatabase(i.databaseId);
+    const resources = [...workers, i.databaseName, i.mediaBucket, i.recoveryBucket];
+    if (resources.some((name) => /^(radiant-images|ri-private-candidate)(-|$)/i.test(name)))
+      throw Error('The mail trial requires isolated Workers and storage');
+  }
+  const files = pinned && privateArtifacts(pinned, i.webOrigin, i.apiOrigin);
   const closed = {
     account_id: i.accountId,
     workers_dev: false,
@@ -119,7 +128,7 @@ export function trialConfigs(i: Inventory) {
     api: {
       ...closed,
       name: i.apiWorker,
-      main: resolve('apps/api/src/index.ts'),
+      ...(files?.api ?? { main: resolve('apps/api/src/index.ts') }),
       vars: {
         ...target,
         ...origins,
@@ -143,14 +152,13 @@ export function trialConfigs(i: Inventory) {
     web: {
       ...closed,
       name: i.webWorker,
-      main: resolve('apps/web/worker.ts'),
-      minify: true,
+      ...(files?.web ?? { main: resolve('apps/web/worker.ts'), minify: true }),
       vars: origins,
       version_metadata,
       services: [api],
       assets: {
         binding: 'ASSETS',
-        directory: resolve('apps/web/build/client'),
+        directory: files?.assets ?? resolve('apps/web/build/client'),
         html_handling: 'drop-trailing-slash',
         run_worker_first: workerFirstPaths,
       },

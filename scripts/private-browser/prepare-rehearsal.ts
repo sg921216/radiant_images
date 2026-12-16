@@ -4,22 +4,12 @@ import { pathToFileURL } from 'node:url';
 import { unstable_readConfig } from 'wrangler';
 import { scopeKey, fixtureAddress, type Scope } from './rehearsal-state';
 import { workerFirstPaths } from '../../apps/web/app/lib/marketingPaths';
+import { privateArtifacts, type PinnedPair } from '../release-artifacts';
 
-export function rehearsalConfigs(
-  scope: Scope,
-  databaseId: string,
-  recipients: string[],
-  webOrigin: string,
-  apiOrigin: string,
-) {
+function bindings(scope: Scope, databaseId: string, webOrigin: string, apiOrigin: string) {
   scopeKey(scope);
   const prefix = 'ri-' + scope.target + '-' + scope.run;
-  if (
-    prefix.length > 48 ||
-    !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(databaseId) ||
-    !recipients.length ||
-    !recipients.every(fixtureAddress)
-  )
+  if (prefix.length > 48 || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(databaseId))
     throw new Error('Invalid rehearsal configuration.');
   for (const origin of [webOrigin, apiOrigin])
     if (new URL(origin).origin !== origin) throw new Error('Invalid rehearsal origin.');
@@ -33,21 +23,9 @@ export function rehearsalConfigs(
     observability: { enabled: false },
     send_metrics: false,
   };
-  const vars = { REHEARSAL_TARGET: scope.target, REHEARSAL_RUN: scope.run };
-  const mailbox = {
-    ...closed,
-    name: prefix + '-mailbox',
-    main: resolve('scripts/private-browser/mailbox.ts'),
-    vars: { ...vars, REHEARSAL_RECIPIENTS: recipients.join(',') },
-    durable_objects: { bindings: [{ name: 'INBOX', class_name: 'Inbox' }] },
-    migrations: [{ tag: 'inbox-v1', new_sqlite_classes: ['Inbox'] }],
-    r2_buckets: [{ binding: 'REHEARSAL_CLOCK', bucket_name: prefix + '-clock' }],
-  };
-  const api = {
+  const apiBindings = {
     ...closed,
     name: prefix + '-api',
-    main: resolve('scripts/private-browser/rehearsal-api.ts'),
-    vars: { ...vars, WEB_ORIGIN: webOrigin, API_ORIGIN: apiOrigin },
     images: base.images,
     durable_objects: base.durable_objects,
     migrations: base.migrations,
@@ -63,7 +41,86 @@ export function rehearsalConfigs(
       { binding: 'MEDIA', bucket_name: prefix + '-media' },
       { binding: 'RECOVERY', bucket_name: prefix + '-recovery' },
     ],
-    services: [{ binding: 'REHEARSAL_MAILBOX', service: mailbox.name }],
+  };
+  const webBindings = {
+    ...closed,
+    name: prefix + '-web',
+    vars: { WEB_ORIGIN: webOrigin, API_ORIGIN: apiOrigin },
+    assets: {
+      directory: resolve('apps/web/build/client'),
+      binding: 'ASSETS',
+      html_handling: 'drop-trailing-slash',
+      run_worker_first: workerFirstPaths,
+    },
+    services: [{ binding: 'API', service: apiBindings.name }],
+  };
+  return { closed, prefix, apiBindings, webBindings };
+}
+
+export function checkPrivateDatabase(databaseId: string) {
+  const production = unstable_readConfig({ config: resolve('apps/api/wrangler.acceptance.toml') });
+  const db = production.d1_databases.find((row: { binding: string }) => row.binding === 'DB');
+  if (!db?.database_id || db.database_id.toLowerCase() === databaseId.toLowerCase())
+    throw Error('Private release checks require an isolated database');
+}
+
+export function privateCandidateConfigs(
+  scope: Scope,
+  databaseId: string,
+  webOrigin: string,
+  apiOrigin: string,
+  pinned: PinnedPair & { mode: 'off' | 'on' },
+) {
+  const { apiBindings, webBindings } = bindings(scope, databaseId, webOrigin, apiOrigin);
+  if (scope.target !== 'private-candidate' || !['off', 'on'].includes(pinned.mode))
+    throw Error('Invalid private qualification target.');
+  checkPrivateDatabase(databaseId);
+  const files = privateArtifacts(pinned, webOrigin, apiOrigin);
+  return {
+    api: {
+      ...apiBindings,
+      ...files.api,
+      vars: {
+        ...webBindings.vars,
+        TRIAL_TARGET: 'private-candidate',
+        RELEASE_TARGET: apiBindings.name,
+        SESSION_SHARING_ENABLED: String(pinned.mode === 'on'),
+      },
+      version_metadata: { binding: 'RELEASE_VERSION' },
+    },
+    web: {
+      ...webBindings,
+      ...files.web,
+      name: 'radiant-images-web-rehearsal',
+      assets: { ...webBindings.assets, directory: files.assets },
+    },
+  };
+}
+
+export function rehearsalConfigs(
+  scope: Scope,
+  databaseId: string,
+  recipients: string[],
+  webOrigin: string,
+  apiOrigin: string,
+) {
+  const { closed, prefix, apiBindings, webBindings } = bindings(
+    scope,
+    databaseId,
+    webOrigin,
+    apiOrigin,
+  );
+  if (!recipients.length || !recipients.every(fixtureAddress))
+    throw Error('Invalid rehearsal configuration.');
+  const vars = { REHEARSAL_TARGET: scope.target, REHEARSAL_RUN: scope.run };
+  const mailbox = {
+    ...closed,
+    name: prefix + '-mailbox',
+    main: resolve('scripts/private-browser/mailbox.ts'),
+    vars: { ...vars, REHEARSAL_RECIPIENTS: recipients.join(',') },
+    durable_objects: { bindings: [{ name: 'INBOX', class_name: 'Inbox' }] },
+    migrations: [{ tag: 'inbox-v1', new_sqlite_classes: ['Inbox'] }],
+    r2_buckets: [{ binding: 'REHEARSAL_CLOCK', bucket_name: prefix + '-clock' }],
   };
   const tester = {
     ...closed,
@@ -74,21 +131,17 @@ export function rehearsalConfigs(
       { binding: 'REHEARSAL_FIXTURES', service: mailbox.name, entrypoint: 'FixtureRunner' },
     ],
   };
-  const web = {
-    ...closed,
-    name: prefix + '-web',
-    main: resolve('apps/web/worker.ts'),
-    minify: true,
-    vars: { WEB_ORIGIN: webOrigin, API_ORIGIN: apiOrigin },
-    assets: {
-      directory: resolve('apps/web/build/client'),
-      binding: 'ASSETS',
-      html_handling: 'drop-trailing-slash',
-      run_worker_first: workerFirstPaths,
+  return {
+    api: {
+      ...apiBindings,
+      main: resolve('scripts/private-browser/rehearsal-api.ts'),
+      vars: { ...vars, ...webBindings.vars },
+      services: [{ binding: 'REHEARSAL_MAILBOX', service: mailbox.name }],
     },
-    services: [{ binding: 'API', service: api.name }],
+    mailbox,
+    tester,
+    web: { ...webBindings, main: resolve('apps/web/worker.ts'), minify: true },
   };
-  return { api, mailbox, tester, web };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const [target, run, id, addresses, web, api] = process.argv.slice(2);

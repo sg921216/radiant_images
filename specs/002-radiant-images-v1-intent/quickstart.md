@@ -243,7 +243,33 @@ The named `ReleaseOperations` service requires the target's private `RELEASE_CRE
 
 Both production configurations generate a separate `.wrangler/release-control.jsonc` for the runner. Dry runs generate `.wrangler/check-control.jsonc`. Only this separate config binds `CONTROL` to the API's named entry point. Use `withReleaseControl` with the generated path, approved API service, release ID and matching environment credential. It checks the config before connecting, sends the credential through the private binding, checks each POST against that release ID and disposes of the proxy on exit. Keep the credential in the protected runner environment. The read-only verification jobs do not open that connection.
 
-For local release preparation, place the exact packaged inputs under `api/index.js`, `web/worker.js` and `assets/` in the candidate archive. Keep additional ES modules under the corresponding Worker directory. Run `pnpm exec tsx scripts/release-artifacts.ts <archive>` to list the entry points, module digests and sorted static-asset manifest. The preparation command reads `RELEASE_ARCHIVE`, `RELEASE_QUALIFICATION` (the private JSON file containing the T074 observation and immutable T071 result under `t074` and `t071`), `RELEASE_SENDER_PROFILE` and `RELEASE_DESTINATION_PROFILE`. Both profiles use the normalized digests from the verified delivery settings. Keep receipt records in protected storage.
+### Preparing a single V1 package for private verification
+
+Use a fresh ignored directory and the approved public values for `WEB_ORIGIN`,
+`API_ORIGIN`, `TURNSTILE_SITE_KEY` and `PUBLIC_CONTACT_EMAIL`. The two origins must
+match the browser build. Keep the original ZIP and the JSON output together. An existing
+ZIP will be rejected. The following PowerShell example only prepares local files.
+
+```powershell
+$dir = Join-Path '.wrangler' ('v1-' + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $dir | Out-Null
+$pins = pnpm exec tsx scripts/package-application.ts "$dir/application.zip"
+if ($LASTEXITCODE) { throw 'V1 packaging failed' }
+$pins | Set-Content "$dir/pins.json" -Encoding utf8NoBOM
+pnpm exec tsx scripts/prepare-private-release.ts "$dir/application.zip" "$dir/pins.json" live-mail-trial .wrangler/t071-approved/inventory.json
+```
+
+Use the approved private trial inventory for T071. The prepared trial starts with sending
+disabled. A new package requires a new approved run. Preserve the working T075 synthetic
+rehearsal until matching participant evidence is complete. For T074 use the same ZIP and
+pins with `candidate-on` and `candidate-off` and a separate ignored inventory containing
+`run`, `databaseId`, `webOrigin` and `apiOrigin`. Check the isolated D1 and bucket bindings
+against the host inventory. Each command verifies the ZIP and the API, web and asset
+manifests. It prints a fresh directory with the unpacked archive and two configurations.
+Test each using `pnpm exec wrangler versions upload --config <directory>/api.jsonc --no-bundle --dry-run`
+and the equivalent command for `web.jsonc`. This step leaves all hosted versions unchanged.
+
+For local release preparation, the archive contains `api/index.js`, `web/worker.js` and `assets/`. Keep additional ES modules under the corresponding Worker directory. Run `pnpm exec tsx scripts/release-artifacts.ts <archive>` to list the entry points, module digests and sorted static-asset manifest. The production preparation command reads `RELEASE_ARCHIVE`, `RELEASE_QUALIFICATION` (the private JSON file containing the T074 observation and immutable T071 result under `t074` and `t071`), `RELEASE_SENDER_PROFILE` and `RELEASE_DESTINATION_PROFILE`. Both profiles use the normalized digests from the verified delivery settings. Keep receipt records in protected storage.
 
 Record reviewed serving history in a fenced JSON block in the acceptance record's **Build exposure inventory** section, alongside its per-build table. The block contains `history` and `closures`. The history identifies the public web origin, source records, UTC coverage boundaries and the separation and clearance of the legacy portrait feed. Each consecutive interval names every serving build. An empty build list requires a source establishing `noPublicTraffic: true` throughout that interval. For an identified build that needs an exception, record the original serving dates, bounded successor, sole-service soak, portrait and guardian permission review, withdrawals, residual risk and Rebekah's dated approval. The verifier checks the recorded fields and reports approved exceptions separately from measured deadlines. The current inventory still has an unresolved serving interval. [Accepted fields](../../scripts/release-exposure.ts) · [Closure requirements](./plan.md#marketing-tabs-opened-before-cutover)
 

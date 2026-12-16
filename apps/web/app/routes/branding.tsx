@@ -165,30 +165,30 @@ function BrandingHome({ contactEmail }: { contactEmail: string }) {
           Let’s plan your session
         </a>
       </HomeIntro>
-      <section>
+      <section className="sessions">
         <div className="section-heading">
           <p className="eyebrow">Your next chapter</p>
           <h2>A little of life, kept forever.</h2>
         </div>
         <div className="collections">
-          <article>
-            <h3>Maternity</h3>
-            <p>Celebrate the anticipation of a new beginning.</p>
-          </article>
-          <article>
-            <h3>Newborn</h3>
-            <p>Remember the small details of your earliest days together.</p>
-          </article>
-          <article>
-            <h3>Family</h3>
-            <p>Hold on to the connections that make your family yours.</p>
-          </article>
+          {[
+            ['Maternity', 'Celebrate the anticipation of a new beginning.'],
+            ['Newborn', 'Remember the small details of your earliest days together.'],
+            ['Family', 'Hold on to the connections that make your family yours.'],
+          ].map(([session, description]) => (
+            <article key={session}>
+              <h3>
+                <a href={`mailto:${contactEmail}?subject=${session}`}>{session}</a>
+              </h3>
+              <p>{description}</p>
+            </article>
+          ))}
         </div>
         <p>
           To ask about a session, email <a href={`mailto:${contactEmail}`}>{contactEmail}</a>.
         </p>
       </section>
-      <section>
+      <section className="application">
         <h2>About the Radiant Images application</h2>
         <p>
           Radiant Images also uses a private business application to manage photography inquiries,
@@ -233,7 +233,7 @@ export function renderBrandingPage(path: string, config: BrandingConfig): string
           <link rel="canonical" href={new URL(path, config.origin).href} />
           <link rel="stylesheet" href="/styles.css" />
         </head>
-        <body>
+        <body className={path === '/' ? 'photography' : undefined}>
           <a className="skip-link" href="#main">
             Skip to content
           </a>

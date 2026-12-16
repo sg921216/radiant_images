@@ -15,6 +15,8 @@ test('direct and reloaded session documents retain the private fallback policy',
     expect(headers['cache-control']).toBe('no-store');
     expect(headers['x-robots-tag']).toBe('noindex, nofollow');
     expect(headers['referrer-policy']).toBe('no-referrer');
+    // Wait for the client route to mount before reloading the fallback document.
+    await expect(page.getByRole('heading', { name: 'Session details' })).toBeVisible();
     expect(await page.locator('link[rel=canonical]').count()).toBe(0);
   }
 });
