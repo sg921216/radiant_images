@@ -423,6 +423,24 @@ test.each(['true', 'false'])(
     }),
 );
 
+test.each(['true', 'false'])('rejects future trial results with sharing %s', (flag) =>
+  withRelease(({ qualification, evidencePath, evidence }) => {
+    const settings = { ...qualification, SESSION_SHARING_ENABLED: flag };
+    for (const trial of ['t071', 't073'] as const) {
+      writeFileSync(
+        evidencePath,
+        JSON.stringify({
+          ...evidence,
+          [trial]: { ...evidence[trial], finishedAt: '2999-11-28T12:05:00.000Z' },
+        }),
+      );
+      const check = () => qualifyCandidate(settings);
+      if (trial === 't073' && flag === 'false') expect(check).not.toThrow();
+      else expect.soft(check).toThrow(/trial/i);
+    }
+  }),
+);
+
 test('an enabled pair requires matching T073 delivery and sender even with all approvals checked', () =>
   withRelease(({ archive, qualification, evidencePath, evidence, hash }) => {
     const settings = { ...qualification, SESSION_SHARING_ENABLED: 'true' };

@@ -61,9 +61,13 @@ test('the production API honors the private pause before an ordinary request can
   expect.soft(application).toHaveProperty('ReleaseOperations');
 });
 
-test.each(['backup', 'bookmark'])(
-  'private pause capture and rollback use only this release point (%s)',
-  async (strategy) => {
+test.each(
+  ['backup', 'bookmark'].flatMap((strategy) =>
+    ['current', 'empty', 'missing'].map((permissions) => ({ strategy, permissions })),
+  ),
+)(
+  'private pause capture and rollback use only this release point ($strategy, $permissions permissions)',
+  async ({ strategy, permissions }) => {
     const legacy = await seedPublication(await recoverySnapshot(1));
     const { approved, withdrawn } = publication.photos;
     const { stub, call, status, writeOwner, reader } = await controlFixture({
@@ -186,28 +190,41 @@ test.each(['backup', 'bookmark'])(
     expect((await call(rollback, { ...command, key: 'different' })).status).toBe(400);
     expect((await call(rollback, command, reader)).status).toBe(403);
     expect((await call(rollback, { ...command, pauseId: 'previous' })).status).toBe(409);
-    await deleteImage(
-      env,
-      { now: () => new Date(), fetch },
-      withdrawn.id,
-      'owner@example.invalid',
-      'withdrawal-fixture',
-    );
+    const category = legacy
+      ? { tag: publication.service }
+      : {
+          category_id: (await env.DB.prepare('SELECT category_id FROM gallery_images WHERE id=?')
+            .bind(approved.id)
+            .first<string>('category_id'))!,
+        };
+    const removals = permissions === 'empty' ? [withdrawn, approved] : [withdrawn];
+    for (const photo of removals)
+      await deleteImage(
+        env,
+        { now: () => new Date(), fetch },
+        photo.id,
+        'owner@example.invalid',
+        'withdrawal-fixture',
+      );
     const old = await env.DB.prepare('SELECT timezone FROM site_config').first('timezone');
     if (strategy === 'backup') await env.DB.prepare("UPDATE site_config SET timezone='UTC'").run();
     expect((await call(rollback, command)).status).toBe(200);
     await evictDurableObject(stub());
     if (strategy === 'bookmark') {
       // Model the provider rewind. R2 retains the independent withdrawal proof.
-      const category = legacy
-        ? { tag: publication.service }
-        : {
-            category_id: (await env.DB.prepare('SELECT category_id FROM gallery_images WHERE id=?')
-              .bind(approved.id)
-              .first<string>('category_id'))!,
-          };
-      await insertFixtureRow('gallery_images', capturedPhoto(withdrawn, category)).run();
+      for (const photo of removals)
+        await insertFixtureRow('gallery_images', capturedPhoto(photo, category)).run();
       expect((await call(rollback, { ...closure, action: 'reconcile-bookmark' })).status).toBe(200);
+    }
+    if (permissions === 'missing') {
+      // Lose only the pinned approval after restoring the rows and before
+      // reopening. The original backup and all media remain available.
+      const sources = await env.RECOVERY.list({ prefix: 'restore-sources/' });
+      const proofs = sources.objects.filter(({ key }) => key.endsWith('/permissions'));
+      expect(proofs).toHaveLength(1);
+      expect(await env.DB.prepare('SELECT id FROM gallery_images').first('id')).toBe(approved.id);
+      await env.RECOVERY.delete(proofs[0]!.key);
+      if (strategy === 'bookmark') await evictDurableObject(stub());
     }
     const done = { ...closure, action: 'finish' };
     expect((await call(rollback, done)).status).toBe(200);
@@ -220,20 +237,24 @@ test.each(['backup', 'bookmark'])(
         { ...env, RELEASE_TARGET: 'studio' },
         createExecutionContext(),
       );
-    for (const path of ['/public/bootstrap', '/public/001/bootstrap']) {
+    const visible = permissions === 'current';
+    const feeds = ['/public/bootstrap', '/public/001/bootstrap'];
+    if (!legacy) feeds.push('/public/v1/bootstrap');
+    for (const path of feeds) {
       const reply = await get(path);
       expect(reply.status, path).toBe(200);
       const data = await reply.json<{ gallery: { id: string }[] }>();
       expect(
         data.gallery.map((item) => item.id),
         path,
-      ).toEqual(path === '/public/bootstrap' ? [] : [approved.id]);
+      ).toEqual(visible && path !== '/public/bootstrap' ? [approved.id] : []);
     }
     for (const variant of variants) {
       expect((await get('/images/' + withdrawn.id + '/' + variant)).status).toBe(404);
       const image = await get('/images/' + approved.id + '/' + variant);
-      expect(image.status).toBe(200);
-      expect(new Uint8Array(await image.arrayBuffer())).toEqual(bytes(approved.webp[variant]));
+      expect(image.status).toBe(visible ? 200 : 404);
+      if (visible)
+        expect(new Uint8Array(await image.arrayBuffer())).toEqual(bytes(approved.webp[variant]));
     }
     expect(await status()).toMatchObject({ pauseId, state: 'paused', writes: { state: 'closed' } });
     expect((await env.RECOVERY.list({ prefix: 'backups/' })).objects).toHaveLength(1);
@@ -694,7 +715,9 @@ test.each(['original', 'qualified'] as const)(
     let blocked = firstInstall;
     const effects: string[] = [];
     let unsafe = true,
-      wrongHome = true;
+      wrongHome = true,
+      interruptBeforeOpen = true,
+      uncertainBlock = false;
     const read = (stage: string) => async (req: Request) => {
       const url = new URL(req.url);
       expect(req.redirect).toBe('manual');
@@ -732,12 +755,17 @@ test.each(['original', 'qualified'] as const)(
           effects.push('block');
         },
         verifyBlock: async () => {
+          if (uncertainBlock) throw Error('second denial unconfirmed');
           if (!blocked) throw Error('hosts open');
         },
         verifyOpen: async () => {
           if (blocked) throw Error('hosts blocked');
         },
         open: async () => {
+          if (interruptBeforeOpen) {
+            interruptBeforeOpen = false;
+            throw Error('opening never reached provider');
+          }
           blocked = false;
           effects.push('open');
           if (effects.filter((x) => x === 'open').length === 1) throw Error('lost open');
@@ -762,7 +790,37 @@ test.each(['original', 'qualified'] as const)(
     expect(blocked).toBe(true);
     expect(effects).not.toContain('open');
     unsafe = false;
+    // The intent survived, but neither host opened. A restart needs both
+    // denials and the original token before it can pause and capture again.
+    await expect(runWeb()).rejects.toThrow('opening never reached provider');
+    await evictDurableObject(ops.stub());
+    const command = (action: string, fields: object = {}) =>
+      ops.call('release/predecessor', { releaseId: site.releaseId, plan: site, action, ...fields });
+    const progress = async () =>
+      (await command('status')).json<{ pauseId: string; pending: { token: string } }>();
+    const pending = await progress();
+    expect(pending).toMatchObject({ phase: 'resume', pending: { action: 'open' } });
+    const proof = { token: pending.pending.token, apiBlocked: true, webBlocked: true };
+    expect((await command('reclosed', { ...proof, webBlocked: false })).status).toBe(400);
+    expect
+      .soft((await command('reclosed', { ...proof, token: crypto.randomUUID() })).status)
+      .toBe(409);
+    uncertainBlock = true;
+    await expect.soft(runWeb()).rejects.toThrow('second denial unconfirmed');
+    expect(await progress()).toEqual(pending);
+    expect((await ops.status()).state).toBe('running');
+    uncertainBlock = false;
+    await expect(runWeb()).rejects.toThrow('hosts blocked');
+    expect(await progress()).toMatchObject({ phase: 'block', pending: null });
+    const paused = await ops.status();
+    expect(paused.state).toBe('paused');
+    expect(paused.pauseId).not.toBe(pending.pauseId);
+    expect((await command('reclosed', proof)).status).toBe(409);
+    expect(effects).not.toContain('open');
+    await evictDurableObject(ops.stub());
     await expect(runWeb()).rejects.toThrow('lost open');
+    expect((await progress()).pauseId).toBe(paused.pauseId);
+    expect((await command('reclosed', proof)).status).toBe(409);
     expect(blocked).toBe(false);
     await evictDurableObject(ops.stub());
     await expect(runWeb()).rejects.toThrow();

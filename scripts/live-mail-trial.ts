@@ -174,6 +174,8 @@ function qualified(
   p: Pick<TrialPlan, 'candidateId' | 'trial'>,
   c: Pick<TrialCase, 'id'>,
   row: RunCase | undefined,
+  startedAt: string,
+  finishedAt: string,
 ) {
   const d = row?.dispatch,
     r = row?.receipt;
@@ -187,6 +189,8 @@ function qualified(
     !utc(row.startedAt) ||
     !utc(d.startedAt) ||
     !utc(r.receivedAt) ||
+    row.startedAt < startedAt ||
+    r.receivedAt > finishedAt ||
     Date.parse(d.startedAt) < Date.parse(row.startedAt) ||
     d.source !== (p.trial === 'T071' ? 'contact-form' : 'code-request') ||
     r.caseId !== c.id ||
@@ -226,9 +230,13 @@ function hasReceipts(
       !opaque(row.id) ||
       !row.dispatch ||
       !row.receipt ||
-      !qualified(result, row, { ...row, startedAt: row.admittedAt }) ||
-      row.admittedAt < result.startedAt ||
-      row.receipt.receivedAt > result.finishedAt ||
+      !qualified(
+        result,
+        row,
+        { ...row, startedAt: row.admittedAt },
+        result.startedAt,
+        result.finishedAt,
+      ) ||
       ids.has(row.id) ||
       requests.has(row.dispatch.requestId)
     )
@@ -516,7 +524,10 @@ export class TrialRunner {
     const off = await this.env.port.inspect(p);
     if (off.on !== false || !sameBuild(p, off)) throw Error('Off cleanup unverified');
     const { claim } = await this.owner(p);
-    const matched = p.cases.filter((c) => qualified(p, c, claim.cases[c.id])).length;
+    const finishedAt = this.env.now().toISOString();
+    const matched = p.cases.filter((c) =>
+      qualified(p, c, claim.cases[c.id], claim.startedAt, finishedAt),
+    ).length;
     const started = Object.values(claim.cases).filter((c) => c.dispatch).length;
     const requests = new Set(Object.values(claim.cases).map((c) => c.dispatch?.requestId));
     const status: Outcome =
@@ -546,7 +557,7 @@ export class TrialRunner {
       started,
       receivedWithinFiveMinutes: matched,
       startedAt: claim.startedAt,
-      finishedAt: this.env.now().toISOString(),
+      finishedAt,
       startMode: 'off',
       endMode: 'off',
       cases: p.cases.map(({ id }) => ({

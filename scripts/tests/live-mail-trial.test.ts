@@ -56,6 +56,7 @@ test('a case ID must fit the synthetic first name before the cohort starts', asy
 function fixture() {
   const objects = new Map<string, { version: string; value: string }>();
   let generation = 0;
+  let now = origin;
   let interruptExport = false;
   const store: TrialStore = {
     async read(key) {
@@ -104,6 +105,9 @@ function fixture() {
     },
     async setMode(key, on) {
       if (!on) {
+        // Allow all valid observations through the five-minute boundary
+        // to arrive before the operator seals this synthetic cohort.
+        now += 300_000;
         offAttempts++;
         if (blockedOff) throw Error('Off cleanup unavailable');
         state.candidateId = key.candidateId;
@@ -153,7 +157,7 @@ function fixture() {
       return dispatches.get(c.id) ?? null;
     },
   };
-  const env = { store, port, now: () => new Date(origin) };
+  const env = { store, port, now: () => new Date(now) };
   async function open(p: TrialPlan) {
     return new TrialRunner(env).start(p);
   }
@@ -240,6 +244,20 @@ async function cohort(f: Fixture, p: TrialPlan, count = p.cases.length) {
   }
 }
 for (const key of [codes, inquiry]) {
+  test(key.trial + ' cannot export a passing receipt dated after cleanup', async () => {
+    const f = fixture();
+    const p = plan(key);
+    await f.open(p);
+    await cohort(f, p);
+    // Each arrival is +1200 ms and within the deadline, but still in the future.
+    f.env.now = () => new Date(origin + 1199);
+    expect(await runner(f).finish(p)).toBe('failed');
+    expect(f.exports()).toBe(0);
+    expect(f.state.on).toBe(false);
+    expect(f.state.hold).toBeNull();
+    expect(await runner(f).recover(p)).toBe('failed');
+    expect(f.counts().sends).toBe(10);
+  });
   test.each([
     [-1, 'failed'],
     [0, 'passed'],

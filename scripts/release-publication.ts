@@ -387,7 +387,22 @@ export async function publishPredecessor(
       await begin('open', { clearedAt });
       await ports.open();
     }
-    await ports.verifyOpen();
+    try {
+      await ports.verifyOpen();
+    } catch (error) {
+      // Never repeat an uncertain opening. Keep the original intent unless
+      // the edge rule and external requests confirm denial on both hosts.
+      await ports.verifyBlock();
+      point = await command('reclosed', {
+        token: point.pending?.token,
+        apiBlocked: true,
+        webBlocked: true,
+      });
+      if (point.phase !== 'block' || point.pending)
+        throw Error('Unconfirmed predecessor closure', { cause: error });
+      await pause();
+      throw error;
+    }
     await complete('open');
   }
   if (point.phase === 'open') {

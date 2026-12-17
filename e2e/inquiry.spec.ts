@@ -10,6 +10,19 @@ import { createHash } from 'node:crypto';
 import { trialExample, matchesTrialForm } from '../scripts/private-browser/inquiry-cases';
 import { compareOriginal } from '../scripts/private-browser/receipt-review';
 test.use({ screenshot: 'off' });
+async function completeTrialVerification(page: Page, example: ReturnType<typeof trialExample>) {
+  // The challenge can render while the private browser is still filling the
+  // form. A second pointer action can then interrupt the checkbox or selects.
+  for (const [key, value] of Object.entries(example.fields)) {
+    if (key === 'childrenParticipating')
+      await expect(page.getByLabel('Children are participating')).toBeChecked({
+        checked: Boolean(value),
+      });
+    else await expect(page.locator('#' + key)).toHaveValue(String(value));
+  }
+  await page.getByRole('button', { name: 'Complete test verification' }).click();
+}
+
 for (const suffix of ['02', '04', '07', '08', '09', '10']) {
   test(
     'the private trial fills only its opened case and leaves verification and sending to the tester · ' +
@@ -128,12 +141,8 @@ for (const suffix of ['02', '04', '07', '08', '09', '10']) {
       const participating = contact.getByLabel('Children are participating');
       if (session === 'Family') await expect(participating).toHaveCount(0);
       else await expect(participating).toBeChecked({ checked: children });
-      for (const [key, value] of Object.entries(example.fields)) {
-        if (key !== 'childrenParticipating')
-          await expect(contact.locator('#' + key)).toHaveValue(String(value));
-      }
       // The synthetic challenge and the mailbox exist only in the isolated test stack.
-      await contact.getByRole('button', { name: 'Complete test verification' }).click();
+      await completeTrialVerification(contact, example);
       const [post] = await Promise.all([
         contact.waitForRequest(
           (r) => r.method() === 'POST' && r.url() === stack.api + '/inquiries',
@@ -208,7 +217,7 @@ for (const extended of [false, true]) {
       };
       const [observed] = await Promise.all([
         submitTrialContact(page, target, 'controlled-candidate', caseId),
-        page.getByRole('button', { name: 'Complete test verification' }).click(),
+        completeTrialVerification(page, trialExample(caseId)),
       ]);
       expect(versions).toEqual(['controlled-web']);
       expect(submits).toEqual([observed.requestId]);

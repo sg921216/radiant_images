@@ -1,5 +1,96 @@
 # Radiant Images V1 acceptance evidence
 
+## December 16 recovery and account checks
+
+The working tree started at `415920300f640987cb9d53fd0f90d1a503787113`. All local application checks used synthetic data. The [Quality run on the pushed commit](https://github.com/sg921216/radiant_images/actions/runs/49915666855) covers that revision only. The working tree changes below still need hosted verification. No deployment, participant data change, live message, Google notification or billing change occurred.
+
+### Release control regressions
+
+| Task and command | Reproduction before the fix | Result after the fix |
+| --- | --- | --- |
+| T065b · `pnpm exec vitest run apps/api/tests/scheduled-dispatch.test.ts -t "installation runner recovers"` | On both an original and an already qualified 001 installation the open intent persisted when the operation never reached the provider. Restart left the claim in resume with an open pending, even after both hosts were confirmed blocked. A stale reconciliation was an unknown request. | Both cases passed. An inconclusive check preserves the original claim and token. Verified denial on both hosts with the matching token clears obsolete cache proof, retains the write-resume marker and starts a fresh pause. Restart captures again without another deployment. Stale acknowledgements return 409. A lost response after a successful opening still reconciles without another open. |
+| T065a, T079 and T080 · `pnpm exec vitest run scripts/tests/live-mail-trial.test.ts scripts/tests/release-config.test.ts -t "after cleanup\|future trial results"` | Both trials exported a passing result with a receipt one millisecond after cleanup. Both release modes accepted required evidence with a future completion time. | All four cases passed. Sealing and replay use the same timing bounds. Invalid cohorts end with sharing off, no qualifying export and no repeat sends. Both modes reject a future T071 completion. Sharing on also rejects future T073 evidence. Sharing off remains independent of T073. |
+
+The live-mail, receipt-review, release-config, release-gate and release-routing suites passed 132 tests. The controlled cases used no external provider. The T071 entry below remains specific to its historical archive. A new production API digest requires matching delivery evidence.
+
+### Offline packages and rollback
+
+`pnpm exec tsx scripts/package-application.ts` and `pnpm exec tsx scripts/package-predecessor.ts` produced the following local fixtures with public test configuration. The latter uses 001 revision `bfed491b7ad99422e07d10e144a664737dfddd3a`. The archives were independently unpacked with SHA-256 verification. These identities do not qualify a protected upload.
+
+| SHA-256 | V1 | Bounded 001 |
+| --- | --- | --- |
+| ZIP | `1fba6bab7d0e0912b5b153c1eae1e7d098689d198c648421855a44391f92e04f` | `90b69cdeb6c33cc1f76d0c2859c92641e8c14f57b02b2f4fb3cfdb5dbcdf1dca` |
+| API | `5a095180969c0b70753d13ead54531e57b81c00d8fd516323a28594dd3c7ba42` | `c21e8ecefd68111974d4d1ac82f874cf5af68efab2426558a0798909af9e0c6a` |
+| Web | `17b30f0200df82a5276390bbeba2e3d8ba231f0225eccb70962df9aa834d9816` | `3e8c180997b0a71266380f479acf96e6d9b1553233edd94664282ba7914cd3ae` |
+| Assets | `4730c181440daa992fb2d207454c530560aff0114f830715fc41f41d89fd76ed` | `fa3a66603b566d2cce8819f9ad039c026682a5df809c2d1aae6956e7f5f4a448` |
+
+The V1 archive test passed in both sharing modes. The T019 restore tool retained SHA-256 `8bd86115d9b7e4d57087afb4294deb9d0d8f0e0a66289cf07a256eee7ed7a6d6`. Under `scripts/cloudflare-recovery-rehearsal/`, the Vitest configurations `legacy-questionnaire.config.ts`, `legacy-write.config.ts` and `packaged-001.config.ts` passed 4, 49 and 43 cases respectively. The packaged Chromium predecessor test passed Home and the three service routes through delayed refresh, expiry and recovery. The privacy scan cleared both files.
+
+The six `private pause capture and rollback` cases cover backup and simulated bookmark restore with a current approval, complete withdrawal or loss of the pinned permission proof between restoration and finish. Only a currently approved photo appeared on eligible feeds. The archived feed remained empty. Withdrawn photos and those without permission proof returned 404 on every derivative. These regressions passed with the existing restore logic. T065k and T076 still need the exact protected 001 pair, tooling and rehearsal results.
+
+### Browser and local quality checks
+
+On Windows 11 Pro build 26300.10251, installed Chrome 158.0.8127.109 and Edge 159.0.4402.55 each passed 94 cases with three workers and no retries. The Playwright runs used the named installed channels at 1280 × 900 and the viewport sizes selected by the tests. They covered `accessibility`, `accessibility-reflow`, `security`, `portfolio`, `inquiry`, `gallery`, `pricing`, `clients`, `client-session` and `settings`. This includes the three delayed 001 inquiry outcomes. Both artifact scans passed.
+
+Installed Firefox 162.0.1 used WebDriver BiDi, a fresh headless profile and the local 60-image fixture. The first inactive window reported `document.hasFocus() === false`, so that attempt could not establish visible focus. In a focused window at 320, 768 and 1280 px, Tab reached Family with a solid 3 px outline. Enter selected the current category and reduced the list from 60 to 20. All initially visible images loaded, as did all 20 filtered images during scrolling. Reduced motion was active and neither state overflowed horizontally. This resolves the earlier lazy-image uncertainty for those views. T067 still needs the remaining browser versions, device journeys and representative screen-reader checks.
+
+Visual review of five three-page pricing files per installed Chromium browser, with PyMuPDF bounds checks and pypdf text extraction, found no clipping, overlap or missing service sections. The baseline print and PDF agreed at $250.00. Both showed Family at $350.50 after the update and the other two services unchanged. Revision footers matched across all pages and each print/download pair. The ID-free publication download showed $264.50 for each service.
+
+With `CI=true` and `RI_GET_PROFILE=release`, `pnpm check` passed formatting, lint, types, 1,211 tests and production builds. The opt-in diagnostic trial passed separately with `RI_VERIFY_DIAGNOSTIC=1`, including the controlled failure, retry, trace, masked screenshot and privacy checks. The separate `pnpm e2e:isolation` run passed. Dependency checks reported one low-severity development advisory and zero production advisories.
+
+The installed Firefox follow-up used the local fixture, a synthetic owner grant, a synthetic private code and axe-core 4.14.0 via the browser’s BiDi script interface. Each width covered eight public pages, filtered Portfolio, a pending questionnaire, 13 admin pages, a private verification error and a verified session. All 75 scans reported zero horizontal overflow and zero violations for the WCAG 2.0 and 2.1 A/AA and 2.2 AA tags. On every public route Tab reached Skip to content and Enter moved focus to main. On the private form Tab reached Request email code followed by the code field. The incorrect entry produced an error before successful verification. This was automated keyboard testing.
+
+The local release suite ran the performance file alone with one worker and the remaining files with four. All 605 remaining cases were accounted for, with 120 passes per project and five opt-in diagnostic skips. Chromium 159.0.8154.6 desktop and mobile, Firefox 159.0 desktop and WebKit 27.2 desktop and mobile all passed the Settings sender-evidence case. The final scan cleared 14 files. Across both runs, 606 passed and 29 were skipped with zero failures or retries. The mobile projects emulate devices.
+
+The separate `pnpm e2e:smoke` run passed all 24 cases including the sender-evidence check on both Chromium projects. The privacy scan cleared 16 files. An isolated fixture imported the release Playwright configuration with CI active. A focused test was refused with exit 1. A separate intentional first-attempt failure passed its only retry and still exited 1 as a flake. The hosted workflow runs the privacy scan even after failure and permits failure artifacts only after that scan passes, with seven-day retention.
+
+### Hosted Quality and the full Contact form
+
+[Run 49915666855](https://github.com/sg921216/radiant_images/actions/runs/49915666855/job/153840545461) on `4159203` passed formatting, lint, types, builds, dependency and secret scans, 1,203 tests, 45 legacy cases, 39 packaged cases, the packaged browser journey and its privacy scan, the controlled diagnostic and two-stack isolation. The release matrix recorded 604 passes, 29 skips and two flakes. Both retries passed. The workflow correctly failed on flakes and the final scan cleared 14 files. The full local suite above preceded the subsequent test-only correction.
+
+In `e2e/inquiry.spec.ts` the full private Contact relay failed to check Children are participating in Firefox and obtained no accepted form response in WebKit. A temporary click listener recorded whether Message and Referral source were filled when synthetic verification was clicked. With `pnpm exec playwright test e2e/inquiry.spec.ts -g "private target browser.*full" --project=firefox-desktop --project=webkit-desktop --workers=4 --repeat-each=6 --retries=0`, four of six Firefox attempts clicked too soon. The six WebKit cases passed, so the original WebKit response failure was not independently reproduced.
+
+The test now waits for the declared field values, including the checkbox, before completing synthetic verification. It retains the real candidate form, single POST, exact request ID and single synthetic send assertions. All 12 repeated cases passed with the listener. After removing the listener, `pnpm exec playwright test e2e/inquiry.spec.ts -g "private target browser|private trial fills" --workers=5 --repeat-each=3 --retries=0` passed 120 of 120 across all five projects. The privacy scan cleared 29 files. The live browser, mail target and retry policy were unchanged. A clean hosted result on the final revision is still required.
+
+### Local release profile
+
+The [22:22 UTC performance results](./evidence/t068-release-20261216-2222.json) include the exact 24 GET operations, three session operations, all 20 inquiry timings, 50 cold mobile timings and a separate code-request sample. `pnpm exec playwright test e2e/performance.spec.ts --workers=1 --retries=0` passed six cases and the artifact check cleared seven files. The remaining four projects each skipped the six single-run benchmarks by design. The lab used release mode, Chromium 159.0.8154.6, 60 synthetic photos and 200 clients.
+
+| Check | Result |
+| --- | --- |
+| Five fresh visits per route, 375 × 812, 4× CPU slowdown, 150 ms latency, 1,600/750 kbps | Median usable time was 2.236 s on Portfolio and 2.211 s on a verified session. All ten route medians were under 3 s. |
+| Maximums over 50 visits | 219,162 JavaScript bytes, 65,404 above-fold image bytes, LCP 1,944 ms and CLS 0.0105. |
+| Each operation at concurrency five with 10 warm-ups and 100 measured requests | Rank 95 recomputed from each series gave a maximum GET p95 of 247.53 ms on `/admin/config`. Session view, verify and forget p95s were 62.73, 61.14 and 44.44 ms. |
+| Independent Contact form submissions | All 20 reached visible synthetic acceptance in 888.56–911.01 ms. Zero failures or samples at or above 5 s. |
+| Separate `/client-session/request-code` probe through response body | Used `performanceSessionCode` on distinct clients, groups of five with fresh quota windows and a 200 ms synthetic provider delay. All 110 returned 202 and supplied a code. Excluding 10 warm-ups, p95 was 531.44 ms and maximum was 623.52 ms against the separate 4 s deadline. |
+
+### Account usage and recovery decision
+
+**Decision for Rebekah before promotion.** Adding the modeled 34,669 daily writes to the observed 95,275-write recovery day gives **129,944 writes**, exceeding the [D1 Free daily limit](https://developers.cloudflare.com/d1/platform/pricing/) by **29,944** in either scenario. Confirm the actual account plan and choose a verified schedule within the allowance or approve a cost change before relying on that overlap. No upgrade is assumed.
+
+The [account measurements](./evidence/t068-account-20261216.json) cover November 15 through December 15 UTC inclusive. The calculation adds account peaks to the [traffic model](./evidence/t068-traffic-20261216.json). It uses the higher daily peak from short and 31-day Analytics queries and sums R2 operations over the whole window. The peaks for different metrics can occur on different days. Overlap may count shared activity twice. These are stress estimates against published Free allowances. The billing period and the account entitlement remain unverified.
+
+| Measure | Account baseline | Normal combined | Remaining | Busy combined | Remaining |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Workers requests/day](https://developers.cloudflare.com/workers/platform/pricing/) | 9,940 | 36,771 | 63,229 | 72,175 | 27,825 |
+| [D1 rows read/day](https://developers.cloudflare.com/d1/platform/pricing/) | 200,303 | 788,512 | 4,211,488 | 1,468,536 | 3,531,464 |
+| [D1 rows written/day](https://developers.cloudflare.com/d1/platform/pricing/) | 95,275 | 129,944 | −29,944 | 129,944 | −29,944 |
+| [Durable Object requests/day](https://developers.cloudflare.com/durable-objects/platform/pricing/) | 671 | 12,973 | 87,027 | 19,319 | 80,681 |
+| [R2 Class A, 31 days](https://developers.cloudflare.com/r2/pricing/) | 96,859 | 231,461 | 768,539 | 231,461 | 768,539 |
+| [R2 Class B, 31 days](https://developers.cloudflare.com/r2/pricing/) | 76,722 | 589,958 | 9,410,042 | 1,490,756 | 8,509,244 |
+
+Single-day D1 queries grouped by database at a reported sample interval of one confirmed 68,439 recovery writes on November 26 and 94,776 recovery writes plus 499 other writes on November 27. Excluding those two dates, the observed peak of 2,910 plus the model leaves 62,421 writes per day. An even split of 163,215 recovery writes over three days would leave 8,016 per day if the work can be separated safely. This arithmetic does not establish operational feasibility. Keep atomic restores intact and preserve release ownership throughout.
+
+The daily peak sum across R2 buckets was 36,721,962 bytes. Adding the T066 two-day cleanup delay scenario of 197,219,126 bytes leaves 9,766,058,912 bytes if sustained against the [10 GB-month Standard allowance](https://developers.cloudflare.com/r2/pricing/). Peak observed Durable Object duration was 166.623566 GB-s. November 15 had no Durable Object observation. Sampled storage activity does not establish stored volume. The account-wide series includes errors and cannot establish individual application reliability. T068 still needs the plan, storage and deployed CPU evidence, including ten matched 60-photo renderer requests. Production field p75s remain unavailable.
+
+### Protected release status
+
+Using the actual task lists, `prepareRelease('preflight', …)` blocked promotion with sharing off and on and blocked activation. The bounded predecessor gate refused publication too. All four reported 001 T001 as the first open task.
+
+At 22:02 UTC, the read-only inventory still showed `ri-t071-tester` on both application hosts, branding on the apex, the separate trial operator and zero zone routes. `pnpm exec tsx scripts/release-ingress.ts verify` refused the application host mapping. The private candidate still served web `24c755cd-bd77-4a16-9d63-4933bb4edc0e` and API `1a831f1e-14d1-4184-b8ce-25f9aaa363ca` at 100% each. No explicit renderer CPU setting was visible. The account audit and subscription reads returned 403. The available GitHub environments covered branding and live mail. Production and separate cutover targets were unverified. T065a, T065b and T076 remain open for the serving history, protected workflow, identities, routing and rehearsals.
+
+The inherited 001 gates still open are T001, T023, T025, T057, T058, T060, T061, T063, T066 and T067. T070 still requires Rebekah’s approvals and verification of Pixieset passwords, download controls, favorites, expiry and search exclusion. At 22:16 UTC the [live privacy policy](https://radiantimagesct.com/privacy) returned 200 with the approved Gmail wording and December 2 date. Google review notification evidence is outstanding for T072. T073 awaits the authorized live cohort. Preserve the private participant build for T075 until Rebekah and the five desktop and five mobile starters complete the required walkthroughs. T074 follows T075.
+
 ## December 16 release follow-up
 
 The working tree started from `f150e8f0caa701d0b8cefbe35d7c81fc8d678ee0`. Local checks used synthetic records. The hosted run tested that commit without the changes below. No application deployment, production routing change, live email or participant test occurred.

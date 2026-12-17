@@ -907,6 +907,23 @@ export class ReleaseOwner {
     await this.complete(effect, token);
   }
 
+  async reclosePredecessor(token: string) {
+    const { store, state, version } = await this.owned();
+    if (
+      store !== this.coordinator ||
+      this.plan.operation !== 'publish-bounded-001' ||
+      this.plan.schema !== '0003' ||
+      state.phase !== 'resume' ||
+      state.pending?.action !== 'open' ||
+      state.pending.token !== token
+    )
+      throw new ReleaseConflict('Stale predecessor opening');
+    // Internal writes may already have resumed. Preserve writeResume so
+    // the next capture must use a new pause, even after a lost reply.
+    delete state.clearedAt;
+    await this.save(store, version, { ...state, phase: 'block', pending: null });
+  }
+
   private async owned() {
     const row = await this.read();
     if (!row || row.state.phase === 'finished' || !same(row.state.intent, this.plan))

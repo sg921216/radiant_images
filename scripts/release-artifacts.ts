@@ -186,6 +186,7 @@ export function qualifyCandidate(values: Settings) {
     t071.started < 10 ||
     t071.receivedWithinFiveMinutes !== t071.started ||
     !hasInquiryReceipts(t071) ||
+    Date.parse(t071.finishedAt) > Date.now() ||
     !sender ||
     !destination ||
     !/^[a-f0-9]{64}$/.test(sender) ||
@@ -221,7 +222,8 @@ export function qualifyCandidate(values: Settings) {
       !Number.isSafeInteger(t073.started) ||
       t073.summaryCount !== t073.started ||
       t073.receivedWithinFiveMinutes !== t073.started ||
-      !hasVerificationReceipts(t073)
+      !hasVerificationReceipts(t073) ||
+      Date.parse(t073.finishedAt) > Date.now()
     )
       throw Error('Missing matching verification trial and delivery settings.');
     verificationRunId = t073.runId;

@@ -40,6 +40,12 @@ const publication = z.discriminatedUnion('action', [
   }),
   request.extend({ action: z.literal('complete'), effect, token: id }),
   request.extend({
+    action: z.literal('reclosed'),
+    token: z.uuid(),
+    apiBlocked: z.literal(true),
+    webBlocked: z.literal(true),
+  }),
+  request.extend({
     action: z.literal('finish'),
     result: z.strictObject({
       api: z.literal(true),
@@ -217,7 +223,9 @@ export async function ownershipRequest(
       }
       const point = await owner.predecessorStatus();
       if (command.action === 'status') return { status: 200, body: { releaseId, ...point } };
-      if (command.action === 'begin' || command.action === 'complete') {
+      if (command.action === 'reclosed') {
+        await owner.reclosePredecessor(command.token);
+      } else if (command.action === 'begin' || command.action === 'complete') {
         if (
           command.effect === 'deploy-web' ||
           (command.effect === 'resume' && command.action === 'begin')
