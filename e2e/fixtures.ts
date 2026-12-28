@@ -29,7 +29,11 @@ export const test = base.extend<
       });
       expect(reset.ok()).toBe(true);
       await use();
-      if (info.status !== info.expectedStatus && !page.isClosed()) {
+      if (
+        info.status !== info.expectedStatus &&
+        !page.isClosed() &&
+        process.env.RI_STUDIO_BENCHMARK !== '1'
+      ) {
         // Private screens can also display owner-entered text outside a form.
         const path = new URL(page.url()).pathname;
         const mask = page.locator(

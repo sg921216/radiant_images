@@ -20,6 +20,7 @@ import {
   galleryUploadSchema,
   idSchema,
   imageHeader,
+  IMAGE_VARIANTS,
   SERVICE_CATEGORY_IDS,
 } from '../packages/shared/src';
 type Mode = 'accepted' | 'rejected' | 'lost' | 'captcha_failed' | 'captcha_outage';
@@ -275,11 +276,16 @@ export function createSyntheticHarness(
           const metadata = galleryUploadSchema.parse(JSON.parse(String(form.get('metadata'))));
           for (const variant of ['full', 'card', 'thumb'] as const) {
             const part = form.get(variant);
-            if (!(part instanceof File) || part.size > 200 * 1024)
+            if (!(part instanceof File) || part.size > IMAGE_VARIANTS[variant].bytes)
               return new Response('', { status: 400 });
             const bytes = new Uint8Array(await part.arrayBuffer()),
               info = imageHeader(bytes);
-            if (info.mime !== 'image/webp' || info.hasMetadata || info.animated)
+            if (
+              info.mime !== 'image/webp' ||
+              info.hasMetadata ||
+              info.animated ||
+              Math.max(info.width, info.height) > IMAGE_VARIANTS[variant].edge
+            )
               return new Response('', { status: 400 });
             await env.MEDIA.put(`images/${id}/${variant}.webp`, bytes, {
               httpMetadata: { contentType: 'image/webp' },

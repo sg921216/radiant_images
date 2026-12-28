@@ -172,12 +172,24 @@ const delivery = deployment.strip().extend({
   apiBlocked: z.literal(true),
   webBlocked: z.literal(true),
 });
-const clearance = z.strictObject({
+const clearanceScope = z.strictObject({
   releaseId: id,
   pauseId: id,
-  method: z.enum(['purged', 'expired']),
   keys: z.array(z.string().min(1)),
 });
+const clearanceTime = z.iso.datetime({ precision: 3 });
+const verifiedScope = clearanceScope.extend({
+  allVariants: z.literal(true),
+  verifiedAt: clearanceTime,
+});
+const clearance = z.discriminatedUnion('method', [
+  verifiedScope.extend({ method: z.literal('purged') }),
+  verifiedScope.extend({
+    method: z.literal('expired'),
+    lastPossibleFillAt: clearanceTime,
+    maximumLifetimeMs: z.int().nonnegative(),
+  }),
+]);
 const promotionRequest = rotationRequest.extend({ schema: z.enum(['0003', '0004']) });
 export type Promotion = z.infer<typeof promotionRequest>;
 const promotionEffect = z.enum([
@@ -246,6 +258,7 @@ const record = z.strictObject({
     })
     .optional(),
   clearedAt: z.iso.datetime({ precision: 3 }).optional(),
+  blockedAt: clearanceTime.optional(),
   signing: signing.optional(),
   previous: deployment.optional(),
   previousGeneration: digest.optional(),
@@ -280,7 +293,10 @@ const record = z.strictObject({
   opening: opening.optional(),
   delivery: delivery.optional(),
   recovery: recovery.optional(),
-  clearance: clearance.optional(),
+  // Read historical records without accepting their untimed proof for a new opening.
+  clearance: z
+    .union([clearance, clearanceScope.extend({ method: z.enum(['purged', 'expired']) })])
+    .optional(),
   pending: z.strictObject({ action, token: id }).nullable(),
   openedAt: z.iso.datetime().optional(),
   finished: z.strictObject({ at: z.iso.datetime(), result }).optional(),
@@ -697,7 +713,12 @@ export class ReleaseOwner {
           state.opening.openingId !== command.openingId
         )
           return reject();
-        await this.save(row.store, row.version, { ...state, phase: 'block', pending: null });
+        await this.save(row.store, row.version, {
+          ...state,
+          phase: 'block',
+          blockedAt: now(),
+          pending: null,
+        });
       }
       if (action === 'opening') await bound.beginOpening();
       if (action === 'confirm') await bound.confirmOpening(command.openingId, command.external);
@@ -921,7 +942,7 @@ export class ReleaseOwner {
     // Internal writes may already have resumed. Preserve writeResume so
     // the next capture must use a new pause, even after a lost reply.
     delete state.clearedAt;
-    await this.save(store, version, { ...state, phase: 'block', pending: null });
+    await this.save(store, version, { ...state, phase: 'block', blockedAt: now(), pending: null });
   }
 
   private async owned() {
@@ -1357,6 +1378,7 @@ export class ReleaseOwner {
       state.writeResume = { releaseId: this.plan.releaseId, pauseId };
       state.resumeAt = now();
       delete state.clearedAt;
+      delete state.clearance;
       delete state.probe;
       delete state.opening;
       delete state.delivery;
@@ -1405,9 +1427,17 @@ export class ReleaseOwner {
         this.plan.schema === '0004' ? z.object({ clearance }).parse(evidence).clearance : evidence,
       );
       const keys = new Set(verified.keys);
+      // A runner upgraded mid-closure can verify again under the existing resume hold.
+      const blockedAt = state.blockedAt ?? state.resumeAt;
       if (
         verified.releaseId !== this.plan.releaseId ||
         verified.pauseId !== state.writeResume?.pauseId ||
+        !blockedAt ||
+        verified.verifiedAt < blockedAt ||
+        verified.verifiedAt > now() ||
+        (verified.method === 'expired' &&
+          Date.parse(verified.verifiedAt) - Date.parse(verified.lastPossibleFillAt) <
+            verified.maximumLifetimeMs) ||
         state.recovery.excludedKeys.some((key) => !keys.has(key))
       )
         throw Error('Incomplete derivative cache clearance');
@@ -1444,6 +1474,7 @@ export class ReleaseOwner {
       ...state,
       pending: null,
       phase: action,
+      ...(action === 'block' && { blockedAt: now() }),
       ...(action === 'triggers' && { disabledAt: now() }),
       ...(action === 'open' && { openedAt: now() }),
     });

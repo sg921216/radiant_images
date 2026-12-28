@@ -1,19 +1,12 @@
-import { readFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { expect } from '@playwright/test';
 import type { OwnerSessionShare } from '../packages/shared/src';
 import { control, apiOrigin, syntheticSessionCode } from './providers';
-type Image = {
-  id: string;
-  tag: string;
-  altText: string;
-  variants: Record<
-    'full' | 'card' | 'thumb',
-    { file: string; width: number; height: number; bytes: number; sha256: string }
-  >;
-};
+import { assertLocalTarget } from '../scripts/local-target';
+import { benchmarkPhotos, benchmarkTotal, loadGallery } from './performance-gallery';
+
 export async function preparePerformance(request: APIRequestContext) {
+  assertLocalTarget(apiOrigin());
   const headers = { 'X-Synthetic-Test': 'local-only' };
   const reset = await request.post(apiOrigin() + '/__test/reset', { headers });
   if (!reset.ok()) throw new Error('Performance reset failed');
@@ -27,44 +20,34 @@ export async function preparePerformance(request: APIRequestContext) {
     clientId: string;
     clientIds: string[];
   };
-  const manifest = JSON.parse(
-    await readFile('e2e/fixtures/performance/manifest.json', 'utf-8'),
-  ) as { images: Image[]; approvedPhotos: boolean; kind: string };
-  if (manifest.images.length !== 60) throw new Error('Performance requires 60 full-size fixtures');
-  for (const image of manifest.images) {
+  const gallery = await loadGallery();
+  for (const image of gallery) {
     const multipart: Record<string, string | { name: string; mimeType: string; buffer: Buffer }> = {
       id: image.id,
       metadata: JSON.stringify({
         tag: image.tag,
         altText: image.altText,
-        width: image.variants.full.width,
-        height: image.variants.full.height,
+        width: image.width,
+        height: image.height,
         originalMime: 'image/webp',
-        originalBytes: image.variants.full.bytes,
+        originalBytes: image.variants.full.length,
       }),
     };
-    for (const name of ['full', 'card', 'thumb'] as const) {
-      const variant = image.variants[name],
-        buffer = await readFile(`e2e/fixtures/performance/${variant.file}`);
-      if (
-        buffer.length !== variant.bytes ||
-        createHash('sha256').update(buffer).digest('hex') !== variant.sha256
-      )
-        throw new Error('Performance fixture integrity failed');
-      multipart[name] = { name: variant.file, mimeType: 'image/webp', buffer };
+    for (const [name, buffer] of Object.entries(image.variants)) {
+      multipart[name] = { name: name + '.webp', mimeType: 'image/webp', buffer };
     }
     const result = await request.post(apiOrigin() + '/__test/fixture-image', {
       headers,
       multipart,
+      maxRedirects: 0,
     });
     if (!result.ok())
-      throw new Error(`Performance gallery setup failed at ${image.id}: ${result.status()}`);
+      throw new Error('Performance gallery setup failed with HTTP ' + result.status());
   }
   await control(request, { providerDelay: 200 });
   return {
     ...credentials,
-    approvedPhotos: manifest.approvedPhotos,
-    kind: manifest.kind,
+    galleryIds: gallery.map((image) => image.id),
     fixtureAt,
   };
 }
@@ -72,6 +55,7 @@ export async function performanceSessionCode(
   request: APIRequestContext,
   ownerToken: string,
   clientId: string,
+  recordLatency?: (milliseconds: number) => void,
 ) {
   const endpoint = apiOrigin() + '/admin/clients/' + clientId + '/session-share';
   const headers = { Authorization: 'Bearer ' + ownerToken };
@@ -92,9 +76,15 @@ export async function performanceSessionCode(
   const { shareUrl } = (await share.json()) as OwnerSessionShare;
   if (!shareUrl) throw Error('The performance client has no active share.');
   const token = new URL(shareUrl).pathname.slice(3);
+  // Time the client POST through the response body, excluding setup and mailbox lookup.
+  const started = performance.now();
   const response = await request.post(apiOrigin() + '/client-session/request-code', {
     data: { token },
   });
+  if (recordLatency) {
+    await response.body();
+    recordLatency(performance.now() - started);
+  }
   expect(response.status()).toBe(202);
   return { token, code: await syntheticSessionCode(request, row.verificationAddress) };
 }
@@ -179,11 +169,12 @@ export async function publicUsable(page: Page, path: string) {
       await expect(
         page.getByRole('button', { name: 'Print all pricing', exact: true }),
       ).toBeEnabled();
-    if (path === '/' || ['/maternity', '/newborn', '/family'].includes(path))
-      await expect(page.locator('.gallery img')).toHaveCount(path === '/' ? 60 : 20);
+    if (path === '/' || path === '/portfolio')
+      await expect(page.locator('.gallery img')).toHaveCount(benchmarkTotal);
+    for (const [service, count] of Object.entries(benchmarkPhotos))
+      if (path === '/' + service) await expect(page.locator('.gallery img')).toHaveCount(count);
     if (path === '/faq') await expect(page.locator('.faq-list summary')).toHaveCount(4);
     if (path === '/portfolio') {
-      await expect(page.locator('.gallery img')).toHaveCount(60);
       await expect(
         page
           .getByRole('navigation', { name: 'Portfolio categories' })

@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { boundedReleaseGate, releaseGate } from '../release-gate';
 import { verifyBoundedOpening } from '../release-ingress';
 import { ReleaseOwner, type ReleaseIntent, type ReleaseStore } from '../release-owner';
@@ -1145,18 +1145,57 @@ test.each(['purged', 'expired'])(
     });
     await owner().perform('resume', change, { pauseId: 'new' });
     const effects: string[] = [];
-    const open = (keys: string[], outcome: string) =>
+    const keys = ['full', 'card', 'thumb'];
+    const open = (proof: object) =>
       owner().perform(
         'open',
         async () => {
           effects.push('open');
         },
-        { releaseId: 'one', pauseId: 'new', method: outcome, keys },
+        { releaseId: 'one', pauseId: 'new', method, keys, ...proof },
       );
-    await expect.soft(open(['full', 'card', 'thumb'], 'unknown')).rejects.toThrow();
-    await expect.soft(open(['full', 'card'], method)).rejects.toThrow();
-    expect(effects).toEqual([]);
-    await open(['full', 'card', 'thumb'], method);
+    const lastPossibleFillAt = new Date().toISOString();
+    const lifetime = 25_000; // Includes a five-second stale-serving window.
+    const verifiedAt = new Date(Date.parse(lastPossibleFillAt) + lifetime).toISOString();
+    const proof = {
+      allVariants: true,
+      verifiedAt,
+      ...(method === 'expired' && { lastPossibleFillAt, maximumLifetimeMs: lifetime }),
+    };
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(verifiedAt) });
+    try {
+      for (const invalid of [
+        {},
+        { ...proof, method: 'unknown' },
+        { ...proof, keys: keys.slice(1) },
+        { ...proof, allVariants: false },
+        { ...proof, pauseId: 'first' },
+        { ...proof, verifiedAt: '2000-01-01T00:00:00.000Z' },
+        { ...proof, verifiedAt: new Date(Date.now() + 1).toISOString() },
+        ...(method === 'expired'
+          ? [
+              { ...proof, maximumLifetimeMs: undefined },
+              { ...proof, lastPossibleFillAt: undefined },
+              { ...proof, verifiedAt: new Date(Date.now() - 1).toISOString() },
+            ]
+          : []),
+      ]) {
+        await expect(open(invalid)).rejects.toThrow();
+        expect(effects).toEqual([]);
+      }
+      await open(proof);
+      expect(effects).toEqual(['open']);
+      const stored = JSON.parse((await permanent.read('release/studio/owner'))!.value);
+      expect(stored.clearance).toEqual({
+        releaseId: 'one',
+        pauseId: 'new',
+        method,
+        keys,
+        ...proof,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
     await expect(owner().finish(external)).rejects.toThrow();
     await owner().finish({
       ...external,

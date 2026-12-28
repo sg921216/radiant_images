@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router';
 import {
@@ -114,6 +114,49 @@ test('interactive Portfolio upgrades mobile previews to the responsive photograp
   expect(container.querySelector('.gallery picture img')?.getAttribute('srcset')).toContain(
     photos[1]!.urls.full,
   );
+});
+
+test('mobile Portfolio prioritizes visible cards then resumes native lazy loading on scroll', () => {
+  vi.spyOn(content, 'usePublicContent').mockReturnValue(published());
+  const observed = new Map<Element, () => void>();
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(private callback: IntersectionObserverCallback) {}
+      targets = new Set<Element>();
+      observe(target: Element) {
+        this.targets.add(target);
+        observed.set(target, () =>
+          this.callback(
+            [{ target, isIntersecting: true } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          ),
+        );
+      }
+      disconnect() {
+        for (const el of this.targets) observed.delete(el);
+      }
+    },
+  );
+  try {
+    const { container, unmount } = renderPortfolio();
+    const figures = container.querySelectorAll('.gallery figure');
+    expect(figures[0]!.querySelector('source')).toBeNull();
+    expect(figures[1]!.querySelector('source')).toHaveAttribute('srcset', photos[1]!.urls.thumb);
+    act(() => observed.get(figures[1]!)!());
+    expect(figures[1]!.querySelector('source')).toBeNull();
+    expect(figures[2]!.querySelector('source')).toHaveAttribute('srcset', photos[2]!.urls.thumb);
+    expect(observed.has(figures[1]!)).toBe(false);
+    fireEvent.scroll(window);
+    expect(container.querySelectorAll('.gallery source')).toHaveLength(0);
+    expect(figures[2]!.querySelector('img')).toHaveAttribute('loading', 'lazy');
+    expect(observed.size).toBe(0);
+    unmount();
+    expect(observed.size).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test('Home shows its artwork, published introduction, area and both actions on first load and after clearing a hero', () => {

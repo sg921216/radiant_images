@@ -1,0 +1,167 @@
+{
+  "scope": "Private T075 Checkpoint B on December 17, 2026. Read-only service binding sample. T068 still needs the qualified release pair and verified plan.",
+  "sourceBase": "78d70ce76c61a112df64cf3c4c72345a8832d093",
+  "sourceNote": "December 15 participant refresh including the mail guard",
+  "web": {
+    "script": "radiant-images-web-rehearsal",
+    "version": "24c755cd-bd77-4a16-9d63-4933bb4edc0e",
+    "sha256": "1291275e05338e32a5fbb0c17ee2eef35e6db4a1b3cabd88ddb66ae5d706e6ee",
+    "assetsSha256": "b79ee0de4750f971ee31cfa755b8de5deb62ec5bdc4789f85433336584840dbf"
+  },
+  "api": {
+    "script": "ri-private-candidate-qa1127-api",
+    "version": "1a831f1e-14d1-4184-b8ce-25f9aaa363ca",
+    "sha256": "b1bb5746668b94a0a758830b40c809b91d7eaaf922edd8590cb202950cad1c88"
+  },
+  "gallery": {
+    "family": 18,
+    "maternity": 11,
+    "newborn": 9,
+    "total": 38
+  },
+  "deployedPlan": null,
+  "configuredCpuMs": null,
+  "freeReferenceMs": 10,
+  "method": "GET /portfolio after waiting 21.5 s for the 20 s bootstrap TTL, then immediately again. Each pair ends with a separate API cache readback. Labels describe bootstrap expiry, not isolate startup. Match API invocations by version, path, order and overlapping start times.",
+  "samples": [
+    {
+      "case": "t068-cold-01",
+      "webStartedUtc": "2026-12-17T05:19:46.173Z",
+      "status": 200,
+      "outcome": "ok",
+      "renderedPhotos": 38,
+      "htmlSha256": "c6b7cc53f2aac95c0ab377cf249502e563d59683f7fb8abf6b5ea82cbbaf8b77",
+      "webCpuMs": 2,
+      "webWallMs": 122,
+      "apiOffsetMs": 7,
+      "apiCpuMs": 3,
+      "gatewayMs": 225
+    },
+    {
+      "case": "t068-warm-01",
+      "webStartedUtc": "2026-12-17T05:19:46.334Z",
+      "status": 200,
+      "outcome": "ok",
+      "renderedPhotos": 38,
+      "htmlSha256": "c6b7cc53f2aac95c0ab377cf249502e563d59683f7fb8abf6b5ea82cbbaf8b77",
+      "webCpuMs": 1,
+      "webWallMs": 51,
+      "apiOffsetMs": 3,
+      "apiCpuMs": 1,
+      "gatewayMs": 81,
+      "pairCacheHitAgeSeconds": 1
+    },
+    {
+      "case": "t068-cold-02",
+      "webStartedUtc": "2026-12-17T05:20:08.070Z",
+      "status": 200,
+      "outcome": "ok",
+      "renderedPhotos": 38,
+      "htmlSha256": "c6b7cc53f2aac95c0ab377cf249502e563d59683f7fb8abf6b5ea82cbbaf8b77",
+      "webCpuMs": 15,
+      "webWallMs": 207,
+      "apiOffsetMs": 58,
+      "apiCpuMs": 6,
+      "gatewayMs": 366
+    },
+    {
+      "case": "t068-warm-02",
+      "webStartedUtc": "2026-12-17T05:20:08.366Z",
+      "status": 200,
+      "outcome": "ok",
+      "renderedPhotos": 38,
+      "htmlSha256": "c6b7cc53f2aac95c0ab377cf249502e563d59683f7fb8abf6b5ea82cbbaf8b77",
+      "webCpuMs": 3,
+      "webWallMs": 69,
+      "apiOffsetMs": 6,
+      "apiCpuMs": 3,
+      "gatewayMs": 103,
+      "pairCacheHitAgeSeconds": 1
+    },
+    {
+      "case": "t068-cold-03",
+      "webStartedUtc": "2026-12-17T05:20:30.119Z",
+      "status": 200,
+      "outcome": "ok",
+      "renderedPhotos": 38,
+      "htmlSha256": "c6b7cc53f2aac95c0ab377cf249502e563d59683f7fb8abf6b5ea82cbbaf8b77",
+      "webCpuMs": 1,
+      "webWallMs": 75,
+      "apiOffsetMs": 4,
+      "apiCpuMs": 2,
+      "gatewayMs": 168
+    },
+    {
+      "case": "t068-warm-03",
+      "webStartedUtc": "2026-12-17T05:20:30.226Z",
+      "status": 200,
+      "outcome": "ok",
+      "renderedPhotos": 38,
+      "htmlSha256": "c6b7cc53f2aac95c0ab377cf249502e563d59683f7fb8abf6b5ea82cbbaf8b77",
+      "webCpuMs": 3,
+      "webWallMs": 92,
+      "apiOffsetMs": 2,
+      "apiCpuMs": 0,
+      "gatewayMs": 122,
+      "pairCacheHitAgeSeconds": 1
+    },
+    {
+      "case": "t068-cold-04",
+      "webStartedUtc": "2026-12-17T05:20:52.007Z",
+      "status": 200,
+      "outcome": "ok",
+      "renderedPhotos": 38,
+      "htmlSha256": "c6b7cc53f2aac95c0ab377cf249502e563d59683f7fb8abf6b5ea82cbbaf8b77",
+      "webCpuMs": 2,
+      "webWallMs": 81,
+      "apiOffsetMs": 4,
+      "apiCpuMs": 2,
+      "gatewayMs": 189
+    },
+    {
+      "case": "t068-warm-04",
+      "webStartedUtc": "2026-12-17T05:20:52.123Z",
+      "status": 200,
+      "outcome": "ok",
+      "renderedPhotos": 38,
+      "htmlSha256": "c6b7cc53f2aac95c0ab377cf249502e563d59683f7fb8abf6b5ea82cbbaf8b77",
+      "webCpuMs": 2,
+      "webWallMs": 58,
+      "apiOffsetMs": 3,
+      "apiCpuMs": 2,
+      "gatewayMs": 88,
+      "pairCacheHitAgeSeconds": 1
+    },
+    {
+      "case": "t068-cold-05",
+      "webStartedUtc": "2026-12-17T05:21:13.860Z",
+      "status": 200,
+      "outcome": "ok",
+      "renderedPhotos": 38,
+      "htmlSha256": "c6b7cc53f2aac95c0ab377cf249502e563d59683f7fb8abf6b5ea82cbbaf8b77",
+      "webCpuMs": 9,
+      "webWallMs": 87,
+      "apiOffsetMs": 46,
+      "apiCpuMs": 2,
+      "gatewayMs": 215
+    },
+    {
+      "case": "t068-warm-05",
+      "webStartedUtc": "2026-12-17T05:21:14.023Z",
+      "status": 200,
+      "outcome": "ok",
+      "renderedPhotos": 38,
+      "htmlSha256": "c6b7cc53f2aac95c0ab377cf249502e563d59683f7fb8abf6b5ea82cbbaf8b77",
+      "webCpuMs": 2,
+      "webWallMs": 61,
+      "apiOffsetMs": 3,
+      "apiCpuMs": 2,
+      "gatewayMs": 93,
+      "pairCacheHitAgeSeconds": 1
+    }
+  ],
+  "maximumWebCpuMs": 15,
+  "overFreeReference": [
+    "t068-cold-02"
+  ]
+}

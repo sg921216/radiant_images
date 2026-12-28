@@ -1,0 +1,580 @@
+{
+  "scope": "T068 local traffic model with the private and synthetic galleries on 2026-12-17. Free allowances are comparison values only.",
+  "base": "04b6fa9fde42ed2ebe696a8d16d95e23ea37d893",
+  "method": "See December 17 benchmark and release checks in acceptance.md. Chromium with browser cache enabled, 200 synthetic clients. Use the larger observed mobile journey network count. D1 and R2 operation counts from the synthetic gallery.",
+  "gallery": {
+    "family": 18,
+    "maternity": 11,
+    "newborn": 9,
+    "total": 38
+  },
+  "standalonePortfolio": [
+    {
+      "width": 375,
+      "stage": "cold",
+      "counts": {
+        "card network": 38,
+        "thumb network": 10,
+        "/public/v1/bootstrap network": 1
+      }
+    },
+    {
+      "width": 375,
+      "stage": "warm",
+      "counts": {
+        "card cached": 38,
+        "thumb cached": 10,
+        "thumb network": 20,
+        "/public/v1/bootstrap network": 1
+      }
+    },
+    {
+      "width": 375,
+      "stage": "periodic",
+      "counts": {
+        "/public/v1/bootstrap network": 1
+      }
+    },
+    {
+      "width": 375,
+      "stage": "return",
+      "counts": {
+        "/public/v1/bootstrap network": 1
+      }
+    },
+    {
+      "width": 1280,
+      "stage": "cold",
+      "counts": {
+        "card network": 38,
+        "/public/v1/bootstrap network": 1
+      }
+    },
+    {
+      "width": 1280,
+      "stage": "warm",
+      "counts": {
+        "card cached": 38,
+        "/public/v1/bootstrap network": 1
+      }
+    },
+    {
+      "width": 1280,
+      "stage": "periodic",
+      "counts": {
+        "/public/v1/bootstrap network": 1
+      }
+    },
+    {
+      "width": 1280,
+      "stage": "return",
+      "counts": {
+        "/public/v1/bootstrap network": 1
+      }
+    }
+  ],
+  "journey": {
+    "browser": "159.0.8154.6",
+    "results": [
+      {
+        "width": 375,
+        "stage": "/",
+        "counts": {
+          "card network": 38,
+          "/public/v1/bootstrap network": 1
+        }
+      },
+      {
+        "width": 375,
+        "stage": "/portfolio",
+        "counts": {
+          "card cached": 38,
+          "thumb network": 21,
+          "/public/v1/bootstrap network": 1
+        }
+      },
+      {
+        "width": 375,
+        "stage": "/family",
+        "counts": {
+          "card cached": 18,
+          "thumb cached": 17,
+          "/public/v1/bootstrap network": 1
+        }
+      },
+      {
+        "width": 375,
+        "stage": "periodic",
+        "counts": {
+          "/public/v1/bootstrap network": 1
+        }
+      },
+      {
+        "width": 375,
+        "stage": "return",
+        "counts": {
+          "/public/v1/bootstrap network": 1
+        }
+      },
+      {
+        "width": 1280,
+        "stage": "/",
+        "counts": {
+          "card network": 38,
+          "/public/v1/bootstrap network": 1
+        }
+      },
+      {
+        "width": 1280,
+        "stage": "/portfolio",
+        "counts": {
+          "card cached": 38,
+          "/public/v1/bootstrap network": 1
+        }
+      },
+      {
+        "width": 1280,
+        "stage": "/family",
+        "counts": {
+          "card cached": 18,
+          "/public/v1/bootstrap network": 1
+        }
+      },
+      {
+        "width": 1280,
+        "stage": "periodic",
+        "counts": {
+          "/public/v1/bootstrap network": 1
+        }
+      },
+      {
+        "width": 1280,
+        "stage": "return",
+        "counts": {
+          "/public/v1/bootstrap network": 1
+        }
+      }
+    ]
+  },
+  "publicationD1": {
+    "counts": [
+      [
+        1,
+        0
+      ],
+      [
+        4,
+        0
+      ],
+      [
+        4,
+        0
+      ],
+      [
+        2,
+        0
+      ],
+      [
+        20,
+        0
+      ],
+      [
+        38,
+        0
+      ],
+      [
+        3,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        1,
+        0
+      ]
+    ],
+    "restore": 1,
+    "permission": 1
+  },
+  "operationsColumns": [
+    "D1 rows read",
+    "D1 rows written",
+    "R2 class A",
+    "R2 class B"
+  ],
+  "unitCounts": {
+    "ownerRead": [
+      204,
+      1,
+      0,
+      0
+    ],
+    "ownerShare": [
+      610,
+      12,
+      0,
+      0
+    ],
+    "unverifiedView": [
+      7,
+      3,
+      0,
+      0
+    ],
+    "requestCode": [
+      13,
+      17,
+      0,
+      0
+    ],
+    "verify": [
+      25,
+      8,
+      0,
+      0
+    ],
+    "rememberedView": [
+      12,
+      1,
+      0,
+      0
+    ],
+    "inquiry": [
+      7,
+      9,
+      0,
+      0
+    ],
+    "maintenance": [
+      58,
+      10,
+      15,
+      7
+    ],
+    "daily": [
+      753,
+      9,
+      22,
+      11
+    ],
+    "maintenanceAfterBackup": [
+      57,
+      6,
+      13,
+      5
+    ]
+  },
+  "assumedDailyFrequency": {
+    "ownerRead": 200,
+    "ownerShare": 200,
+    "unverifiedView": 1000,
+    "requestCode": 1000,
+    "verify": 1000,
+    "rememberedView": 1000,
+    "inquiry": 20,
+    "maintenance": 288,
+    "daily": 1,
+    "maintenanceAfterBackup": 0
+  },
+  "fixedDaily": {
+    "httpBeforePreflight": 4420,
+    "preflight": 4420,
+    "scheduled": 289,
+    "d1ReadWithPreflight": 241817,
+    "d1Write": 34669,
+    "r2ClassA": 4342,
+    "r2ClassB": 2027
+  },
+  "referenceAllowancesPerDayUnlessMarked": {
+    "workers": 100000,
+    "d1Read": 5000000,
+    "d1Write": 100000,
+    "durableObjectRequests": 100000,
+    "r2ClassA31Days": 1000000,
+    "r2ClassB31Days": 10000000
+  },
+  "additionalJourneyObservation": {
+    "networkImagesByRoute": {
+      "/": 38,
+      "/portfolio": 22,
+      "/family": 0
+    },
+    "note": "First run on the same final gallery implementation. Count only these three document loads. Subsequent isolated periodic and focus checks used the final document in the repeat."
+  },
+  "modeledGallery": "studio",
+  "otherGallery": {
+    "standalonePortfolio": [
+      {
+        "width": 375,
+        "stage": "cold",
+        "counts": {
+          "card network": 38,
+          "thumb network": 9,
+          "/public/v1/bootstrap network": 1
+        }
+      },
+      {
+        "width": 375,
+        "stage": "warm",
+        "counts": {
+          "card cached": 38,
+          "thumb cached": 9,
+          "thumb network": 18,
+          "/public/v1/bootstrap network": 1
+        }
+      },
+      {
+        "width": 375,
+        "stage": "periodic",
+        "counts": {
+          "/public/v1/bootstrap network": 1
+        }
+      },
+      {
+        "width": 375,
+        "stage": "return",
+        "counts": {
+          "/public/v1/bootstrap network": 1
+        }
+      },
+      {
+        "width": 1280,
+        "stage": "cold",
+        "counts": {
+          "card network": 38,
+          "/public/v1/bootstrap network": 1
+        }
+      },
+      {
+        "width": 1280,
+        "stage": "warm",
+        "counts": {
+          "card cached": 38,
+          "/public/v1/bootstrap network": 1
+        }
+      },
+      {
+        "width": 1280,
+        "stage": "periodic",
+        "counts": {
+          "/public/v1/bootstrap network": 1
+        }
+      },
+      {
+        "width": 1280,
+        "stage": "return",
+        "counts": {
+          "/public/v1/bootstrap network": 1
+        }
+      }
+    ],
+    "journey": {
+      "browser": "159.0.8154.6",
+      "results": [
+        {
+          "width": 375,
+          "stage": "/",
+          "counts": {
+            "card network": 38,
+            "/public/v1/bootstrap network": 1
+          }
+        },
+        {
+          "width": 375,
+          "stage": "/portfolio",
+          "counts": {
+            "card cached": 38,
+            "thumb network": 21,
+            "/public/v1/bootstrap network": 1
+          }
+        },
+        {
+          "width": 375,
+          "stage": "/family",
+          "counts": {
+            "card cached": 18,
+            "thumb cached": 17,
+            "/public/v1/bootstrap network": 1
+          }
+        },
+        {
+          "width": 375,
+          "stage": "periodic",
+          "counts": {
+            "/public/v1/bootstrap network": 1
+          }
+        },
+        {
+          "width": 375,
+          "stage": "return",
+          "counts": {
+            "/public/v1/bootstrap network": 1
+          }
+        },
+        {
+          "width": 1280,
+          "stage": "/",
+          "counts": {
+            "card network": 38,
+            "/public/v1/bootstrap network": 1
+          }
+        },
+        {
+          "width": 1280,
+          "stage": "/portfolio",
+          "counts": {
+            "card cached": 38,
+            "/public/v1/bootstrap network": 1
+          }
+        },
+        {
+          "width": 1280,
+          "stage": "/family",
+          "counts": {
+            "card cached": 18,
+            "/public/v1/bootstrap network": 1
+          }
+        },
+        {
+          "width": 1280,
+          "stage": "periodic",
+          "counts": {
+            "/public/v1/bootstrap network": 1
+          }
+        },
+        {
+          "width": 1280,
+          "stage": "return",
+          "counts": {
+            "/public/v1/bootstrap network": 1
+          }
+        }
+      ]
+    }
+  },
+  "accountComparison": {
+    "source": "t068-account-20261216.json",
+    "base": {
+      "workers": 9940,
+      "d1Read": 200303,
+      "d1Write": 95275,
+      "durableObjectRequests": 671,
+      "r2ClassA31Days": 96859,
+      "r2ClassB31Days": 76722
+    },
+    "storageStress": {
+      "observedR2PeakBytes": 36721962,
+      "fixtureIncludingTwoDayDelayBytes": 197219126,
+      "combinedBytes": 233941088,
+      "remainingBytesIfSustained": 9766058912
+    },
+    "normal": {
+      "workers": {
+        "combined": 32262,
+        "remaining": 67738
+      },
+      "d1Read": {
+        "combined": 703308,
+        "remaining": 4296692
+      },
+      "d1Write": {
+        "combined": 129944,
+        "remaining": -29944
+      },
+      "durableObjectRequests": {
+        "combined": 12973,
+        "remaining": 87027
+      },
+      "r2ClassA31Days": {
+        "combined": 231461,
+        "remaining": 768539
+      },
+      "r2ClassB31Days": {
+        "combined": 450179,
+        "remaining": 9549821
+      }
+    },
+    "busy": {
+      "workers": {
+        "combined": 58648,
+        "remaining": 41352
+      },
+      "d1Read": {
+        "combined": 1225684,
+        "remaining": 3774316
+      },
+      "d1Write": {
+        "combined": 129944,
+        "remaining": -29944
+      },
+      "durableObjectRequests": {
+        "combined": 19319,
+        "remaining": 80681
+      },
+      "r2ClassA31Days": {
+        "combined": 231461,
+        "remaining": 768539
+      },
+      "r2ClassB31Days": {
+        "combined": 1071419,
+        "remaining": 8928581
+      }
+    }
+  },
+  "normal": {
+    "visits": 167,
+    "documentLoads": 501,
+    "visibleTabMinutes": 835,
+    "periodicReads": 2004,
+    "returnReads": 167,
+    "bootstrapIncludingRenderer": 3173,
+    "imageRequests": 10020,
+    "r2ClassAPerDay": 4342,
+    "r2ClassBPerDay": 12047,
+    "totals": {
+      "workers": 22322,
+      "d1Read": 503005,
+      "d1Write": 34669,
+      "durableObjectRequests": 12302,
+      "r2ClassA31Days": 134602,
+      "r2ClassB31Days": 373457
+    },
+    "remaining": {
+      "workers": 77678,
+      "d1Read": 4496995,
+      "d1Write": 65331,
+      "durableObjectRequests": 87698,
+      "r2ClassA31Days": 865398,
+      "r2ClassB31Days": 9626543
+    }
+  },
+  "busy": {
+    "visits": 501,
+    "documentLoads": 1503,
+    "visibleTabMinutes": 2505,
+    "periodicReads": 6012,
+    "returnReads": 501,
+    "bootstrapIncludingRenderer": 9519,
+    "imageRequests": 30060,
+    "r2ClassAPerDay": 4342,
+    "r2ClassBPerDay": 32087,
+    "totals": {
+      "workers": 48708,
+      "d1Read": 1025381,
+      "d1Write": 34669,
+      "durableObjectRequests": 18648,
+      "r2ClassA31Days": 134602,
+      "r2ClassB31Days": 994697
+    },
+    "remaining": {
+      "workers": 51292,
+      "d1Read": 3974619,
+      "d1Write": 65331,
+      "durableObjectRequests": 81352,
+      "r2ClassA31Days": 865398,
+      "r2ClassB31Days": 9005303
+    }
+  }
+}

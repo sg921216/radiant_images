@@ -227,6 +227,9 @@ importers:
       fflate:
         specifier: 0.8.3
         version: 0.8.3
+      miniflare:
+        specifier: 5.20261113.0-beta
+        version: 5.20261113.0-beta(@types/node@24.19.2)
       parse5:
         specifier: 8.1.1
         version: 8.1.1

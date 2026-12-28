@@ -170,6 +170,10 @@ export function qualifyCandidate(values: Settings) {
     t074.finalMode !== 'off' ||
     !checkedAt.safeParse(t074.checkedAt).success ||
     Date.parse(t074.checkedAt) > Date.now() ||
+    // Even an off-only release must end its recorded rehearsals with sharing off.
+    (t074.enabledProbe !== undefined &&
+      (!checkedAt.safeParse(t074.enabledProbe?.checkedAt).success ||
+        t074.enabledProbe.checkedAt >= t074.checkedAt)) ||
     t074.candidateId !== t071.candidateId
   )
     throw Error('Missing candidate-matched final sharing-off observation.');
@@ -197,11 +201,10 @@ export function qualifyCandidate(values: Settings) {
     throw Error('Missing matching inquiry trial and delivery settings.');
   let verificationRunId: string | undefined;
   if (values.SESSION_SHARING_ENABLED === 'true') {
-    const on = candidateProbe.and(z.object({ checkedAt })).safeParse(t074.enabledProbe);
+    const on = candidateProbe.safeParse(t074.enabledProbe);
     if (
       !on.success ||
       on.data.sharingMode !== 'on' ||
-      on.data.checkedAt >= t074.checkedAt ||
       on.data.apiVersion === t074.apiVersion ||
       on.data.webVersion !== t074.webVersion
     )

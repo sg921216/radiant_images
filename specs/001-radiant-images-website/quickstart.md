@@ -491,7 +491,7 @@ do not prove mailbox delivery, human usability, full accessibility, or productio
   and questionnaires; confirm focus, error announcements, contrast, text resizing, and
   reduced motion. Automated scans supplement these checks.
 - Inspect print/PDF pricing for pagination/clipping and exact revision/content parity.
-- Use plan.md's Mobile Acceptance Profile, fixed 60-photo fixture manifest and image/script
+- Use plan.md's Mobile Acceptance Profile, fixed 38-photo fixture selection and image/script
   budgets. Record all five cold-cache measurements per public route (including the valid
   questionnaire fixture, with its token redacted), their individual
   medians, and evidence that the SC-004 `public-usable` conditions were actually visible

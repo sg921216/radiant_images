@@ -411,15 +411,17 @@ test.each(['true', 'false'])(
           { issued: 1 },
           { sent: 1 },
         ].map((patch) => ({ offProbe: { ...off, ...patch } })),
+        // A later or undated mode change invalidates the final off observation in either mode.
+        { checkedAt: evidence.t074.enabledProbe.checkedAt },
+        { checkedAt: '2026-11-28T11:54:59.999Z' },
+        { enabledProbe: { ...evidence.t074.enabledProbe, checkedAt: undefined } },
         ...(flag === 'true'
-          ? [
-              { checkedAt: evidence.t074.enabledProbe.checkedAt },
-              { enabledProbe: { ...evidence.t074.enabledProbe, issued: 1 } },
-            ]
+          ? [{ enabledProbe: { ...evidence.t074.enabledProbe, issued: 1 } }]
           : []),
       ])
         expect.soft(() => check(change)).toThrow(/candidate/i);
       expect(() => check({})).not.toThrow();
+      if (flag === 'false') expect(() => check({ enabledProbe: undefined })).not.toThrow();
     }),
 );
 
@@ -1763,7 +1765,7 @@ test.each([
     });
     verifyDeployedDelivery(settings, await observe());
     const recovery = privateRecovery();
-    const open = async () => {
+    const open = async (clearance?: unknown) => {
       const probe = {
         ...pair,
         releaseId,
@@ -1785,18 +1787,25 @@ test.each([
             }
           : { owner: 'session_sharing_off', clients: Array(4).fill('not_available') }),
       };
-      return openV1(owner(), settings, probe, {
-        recovery: recovery.store,
-        control,
-        observe,
-        verifyBlock: async () => {
-          expect(blocked).toBe(true);
+      return openV1(
+        owner(),
+        settings,
+        probe,
+        {
+          recovery: recovery.store,
+          control,
+          observe,
+          verifyBlock: async () => {
+            expect(blocked).toBe(true);
+          },
+          open: async () => {
+            blocked = false;
+          },
         },
-        open: async () => {
-          blocked = false;
-        },
-      });
+        clearance,
+      );
     };
+    const withdrawn = scenario === 'failed probe' ? ['full', 'card', 'thumb'] : [];
     if (scenario === 'late recipient') destinationProfileId = hash('acknowledged recipient');
     if (scenario === 'late sender') senderProfileId = hash('acknowledged sender');
     if (
@@ -1818,7 +1827,7 @@ test.each([
       await owner().perform('rollback', noop, {
         pair: previous,
         signingGeneration,
-        excludedKeys: [],
+        excludedKeys: withdrawn,
         strategy: 'code',
         sourcePauseId: pauseId,
       });
@@ -1853,7 +1862,20 @@ test.each([
       }
       saveProof();
     }
-    const successful = await open();
+    const clearance = {
+      releaseId,
+      pauseId,
+      method: 'purged',
+      keys: withdrawn,
+      allVariants: true,
+      verifiedAt: new Date().toISOString(),
+    };
+    if (withdrawn.length) {
+      await expect(open()).rejects.toThrow();
+      await expect(open({ ...clearance, pauseId: 'initial' })).rejects.toThrow(/clearance/);
+      expect(blocked).toBe(true);
+    }
+    const successful = await open(withdrawn.length ? clearance : undefined);
     expect(blocked).toBe(false);
     const result = {
       web: true,
@@ -1864,6 +1886,7 @@ test.each([
     await releaseSettings(owner(), successful, control, result);
     await owner().finish(result);
     const final = JSON.parse(record.value);
+    if (withdrawn.length) expect(final.clearance).toEqual(clearance);
     expect(final.probe).toMatchObject({ ...pair, sent: 0, issued: 0 });
     expect(final.delivery).toMatchObject({
       inquiryRunId: evidence.t071.runId,

@@ -37,13 +37,13 @@ for (const width of [320, 768, 1280]) {
     const fixture = await preparePerformance(request);
     await control(request, { sharingEnabled: true, providerDelay: 0 });
     await page.goto('/portfolio');
-    const photos = page.getByRole('img', { name: /^Synthetic (portrait|landscape) texture / });
-    await expect(photos).toHaveCount(60);
+    const photos = page.locator('.gallery').getByRole('img', { name: /\S/ });
+    await expect(photos).toHaveCount(38);
     const filters = page.getByRole('navigation', { name: 'Portfolio categories' });
     const family = filters.getByRole('link', { name: 'Family' });
     await family.press('Enter');
     await expect(family).toHaveAttribute('aria-current', 'page');
-    await expect(photos).toHaveCount(20);
+    await expect(photos).toHaveCount(18);
     await checkPage(page, 'Filtered Portfolio');
 
     await page.evaluate(

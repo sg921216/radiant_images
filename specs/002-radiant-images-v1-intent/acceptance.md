@@ -1,5 +1,169 @@
 # Radiant Images V1 acceptance evidence
 
+## December 17 benchmark and release checks
+
+The owner selected the existing 38 photographs for T068 on December 17, 2026. They are the same 18 Family, 11 Maternity and 9 Newborn photographs used at [T050](#t050--predeclared-portfolio-cpu-measurements-december-2), in that order. The earlier [60-photo timings](./evidence/t068-release-20261217.json) and [traffic measurements](./evidence/t068-traffic-20261216.json) remain historical comparisons. QR-004 still permits 60 published images. The new runs used the working tree based on `04b6fa9fde42ed2ebe696a8d16d95e23ea37d893`.
+
+### T068 · Gallery and local measurements
+
+The first `pnpm exec playwright test e2e/accessibility-reflow.spec.ts --project=chromium-desktop -g "at 320px" --workers=1 --retries=0` found 60 photos where the new test expected 38. With the [shared selection](../../e2e/performance-gallery.ts), the same test passed with 38 total and 18 after keyboard selection of Family. The fixture test rejects missing entries and duplicate IDs. The 60-file library stays available.
+
+A private loopback check initially matched 0 of 38 T050 IDs in order. With the private loader it then got HTTP 400 because the test adapter capped every WebP at 200 KiB. After applying the shared variant limits, the same check matched all IDs and verified every served card byte against T050. The private run checks the ordered metadata and [152-object digest](./evidence/t050-portfolio-cpu-20261203.json) before seeding. The 114 WebPs represent 24 landscape and 14 portrait photographs. The full files measured 135,602–678,058 bytes, cards 32,908–134,024 and thumbnails 9,684–26,054. None carried EXIF, XMP or IPTC metadata. Publication permissions and final descriptive alternatives remain separate owner checks.
+
+With `RI_GET_PROFILE=release` and `CI=true`, run `pnpm exec playwright test e2e/performance.spec.ts --project=chromium-desktop --workers=1 --retries=0`. Set `RI_STUDIO_BENCHMARK=1` for the [private local run](../../e2e/fixtures/performance/README.md#private-local-run). Both runs used the [mobile profile](./quickstart.md#search-accessibility-and-performance-checks), 200 synthetic clients, a 200 ms test CAPTCHA and simulated delivery. The [synthetic run](./evidence/t068-release-38-20261217.json) passed all seven cases. Each p95 uses rank 95 of 100 measurements after 10 warm-ups at concurrency five.
+
+The first [studio run](./evidence/t068-studio-38-20261217.json) passed six cases and missed the cold Portfolio target. The median was 3,623.78 ms. Two LCP samples measured 2,532 and 2,504 ms. At 375 × 812 the first landscape photograph left a second image visible. In a separate trace the second card finished at 3,533 ms. Three offscreen cards had started at the same time.
+
+The initial `pnpm exec vitest run apps/web/tests/portfolio.test.tsx -t "mobile Portfolio upgrades only"` found that the offscreen preview was already gone. The test now has the longer name in the traffic section. [Gallery](../../apps/web/app/components/Gallery.tsx) now upgrades previews within 200 px of the viewport. The first photo, layout, responsive sources and script-free output are unchanged. The test now passes and checks observer cleanup. The second card completed at 2,707 ms in the next trace.
+
+Both repeats using `-g "five cold mobile"` passed all ten route medians with the same photographs and five fresh contexts per route. The studio record retains all 150 visits, including the initial failures, the first fix and the final scroll behavior. The table uses the final run. API, session, code and inquiry timings come from the first run.
+
+| Check | Studio benchmark result |
+| --- | --- |
+| Portfolio median | 2,798.10 ms, down 825.68 ms. All five visits transferred 195,474 bytes of visible images. |
+| Verified session median | 2,298.42 ms |
+| Largest values across the repeat | 209,277 bytes of JS, 195,474 bytes of visible images, 2,440 ms LCP, 0.0105 CLS |
+| 24 GET operations | Highest p95 of 123.40 ms on `/admin/checklist` |
+| Session view, verify and forget | p95 of 54.76, 52.48 and 37.33 ms respectively |
+| 20 independent inquiries | All reached visible acceptance in 894.41–1,404.79 ms |
+| Code requests | 537.59 ms p95, maximum of 645.60 ms including all ten warm-ups |
+
+Mobile and desktop field data remain insufficient for p75 LCP, INP and CLS. The earlier synthetic Portfolio and verified session medians were 2,228.03 and 2,213.49 ms. Use the studio figures for private release planning.
+
+### T068 · Traffic and recovery at 38 photos
+
+The [request counts and projections](./evidence/t068-traffic-38-20261217.json) use Chromium at DPR 1, cache enabled and a fresh context per width and journey. Each image scrolled into view and decoded at card resolution. Deferring every upgrade until approach alone fetched 37 extra thumbnails on mobile. In `pnpm exec vitest run apps/web/tests/portfolio.test.tsx -t "mobile Portfolio prioritizes visible"`, six preview sources incorrectly remained after scrolling. The passing implementation resumes native lazy loading on the first scroll and disconnects its observers.
+
+Cold studio Portfolio at 375 × 812 fetched 38 cards and ten thumbnails. A repeat reused those 48 images and fetched 20 more thumbnails. The Home → Portfolio → Family journey fetched 38 cards and 22 thumbnails on the first run and 38 plus 21 on repeat. At 1,280 × 900 it fetched just 38 cards. On the last page, one 25-second interval and one focus return each generated one bootstrap read. Use the larger three-page observation of 60 network image requests per visit. Counts depend on viewport and scrolling.
+
+The [traffic assumptions](./plan.md#renderer-cpu-and-included-usage) give 501 and 1,503 document loads, 835 and 2,505 visible minutes, 2,004 and 6,012 periodic reads and 167 and 501 focus returns. Each document also has a renderer read and a browser read. An uncached read used 74 batch rows plus two lifecycle reads. Each network image adds two rows and one R2 Class B operation. The [fixed studio workload](#traffic-and-recovery-storage) now uses 241,817 D1 reads and 34,669 writes per day. The model assumes no edge savings.
+
+| Resource | Normal day | Busy day | Busy plus account usage | Remaining with account usage |
+| --- | ---: | ---: | ---: | ---: |
+| [Workers requests](https://developers.cloudflare.com/workers/platform/pricing/) | 22,322 | 48,708 | 58,648 | 41,352 |
+| [D1 reads](https://developers.cloudflare.com/d1/platform/pricing/) | 503,005 | 1,025,381 | 1,225,684 | 3,774,316 |
+| [D1 writes](https://developers.cloudflare.com/d1/platform/pricing/) | 34,669 | 34,669 | 129,944 | -29,944 |
+| [Durable Object requests](https://developers.cloudflare.com/durable-objects/platform/pricing/) | 12,302 | 18,648 | 19,319 | 80,681 |
+| [R2 Class A over 31 days](https://developers.cloudflare.com/r2/pricing/) | 134,602 | 134,602 | 231,461 | 768,539 |
+| [R2 Class B over 31 days](https://developers.cloudflare.com/r2/pricing/) | 373,457 | 994,697 | 1,071,419 | 8,928,581 |
+
+These comparisons use the [December 16 account observations](./evidence/t068-account-20261216.json) and Free references. Adding the observed recovery peak exceeds daily D1 writes by 29,944. Without the two rehearsal days, the measured peak plus modeled demand is 37,579 writes. A [lower-load recovery window or capacity decision](#t068--d1-restore-scheduling) is still necessary. T066 measured 6,206,841 bytes, with another 6,162,705 bytes per delayed daily copy. Thirty copies plus two delayed cleanup days and held objects total 197,219,126 bytes. Combined with observed peak usage that leaves 9,766,058,912 bytes against the [10 GB-month reference](https://developers.cloudflare.com/r2/pricing/) if sustained. This stress case uses the recovery fixture. Final full-size media, account usage, plan and Durable Object duration still need confirmation.
+
+### T068 · Hosted CPU on the participant build
+
+At 05:13 UTC [Wrangler deployment status](https://developers.cloudflare.com/workers/wrangler/commands/workers/#deployments-status) showed both [December 15 versions](#t075-private-deployment) at 100%. Their local module digests matched the recorded deployed digests. A read-only D1 count confirmed the gallery mix. The [ten observations](./evidence/t068-cpu-38-20261217.json) cover this participant build. No deployment or mode changed.
+
+Each predeclared pair started after 21.5 seconds for bootstrap expiry. The second GET followed the first immediately. All ten returned HTTP 200 with identical HTML, 38 ordered figures, matching card links and alternatives, and the same ordered embedded gallery. All five cache readbacks were hits. [Provider logs](https://developers.cloudflare.com/workers/observability/logs/real-time-logs/) matched all ten web requests by label and version. The record keeps the corresponding API CPU and local gateway time separate.
+
+| Web CPU in ms | Pair 1 | Pair 2 | Pair 3 | Pair 4 | Pair 5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| After bootstrap expiry | 2 | 15 | 1 | 2 | 9 |
+| Warm | 1 | 3 | 3 | 2 | 2 |
+
+The maximum of **15 ms** exceeded the [Free reference of 10 ms](https://developers.cloudflare.com/workers/platform/pricing/). The earlier T050 result applies to its own build. The current account plan and effective CPU limit remain unverified. T068 requires the exact qualified release pair, the applicable budget and a fresh cohort. Follow the [optimization and cost procedure](./plan.md#renderer-cpu-and-included-usage) if the candidate exceeds that budget. A paid plan would require Rebekah’s approval and starts at [USD 5 per account per month](https://developers.cloudflare.com/workers/platform/pricing/).
+
+### T065a and T065k · Local release safeguards
+
+- `pnpm exec vitest run scripts/tests/release-config.test.ts -t "T074 requires the final off probe"` originally accepted an off release with an enabled observation that was undated, simultaneous or one millisecond later. Both modes now reject all three cases. Off-only qualification can omit the enabled observation.
+- `pnpm exec playwright test --config playwright.predecessor.config.ts --workers=1 --retries=0` initially received no 202 because the local browser gateway stopped the POST. The [isolated package harness](../../scripts/cloudflare-recovery-rehearsal/predecessor-browser.ts) now runs both archived Workers and their assets with local D1, R2 and simulated CAPTCHA and mail. The [December 17 ZIP](#t065a-t065b-and-t065k--candidate-checks) beginning `ff509a9b` passed all four cases in Chromium and again with `RI_SYSTEM_CHROME=1`. Home and all three services withdrew portraits during a delayed read. Contact retained the draft, studio address and accepted, rejected or uncertain outcome across a failed refresh. Only explicit retry after rejection sent a second request. Receipt confirmation sent none.
+- `pnpm exec vitest run --config scripts/cloudflare-recovery-rehearsal/packaged-001.config.ts` passed 43 selected cases with 17 skipped. The fixture checks do not establish protected production package identity, continuous serving history, live mail or cutover readiness.
+
+### T067 and T069 · Local verification
+
+The final `pnpm check` passed formatting, lint, types, 1,213 tests with one skip and the production build. The repository privacy scan and a new offline application build passed. Chromium, Firefox and WebKit passed the combined 25 gallery and reflow cases. After the image-loading change, the 15 reflow cases and ten script-enabled and script-free category cases passed without retries across the five configured projects. The artifact checks covered both failures and successes. The dependency gate passed with a low-severity development finding for `minimatch@11.0.8`.
+
+The new offline V1 fixture passed the packaged sharing-on and sharing-off test. Its API digest is unchanged from the [previous fixture](#t065a-t065b-and-t065k--candidate-checks). The web and static digests changed.
+
+| Local fixture | SHA-256 |
+| --- | --- |
+| ZIP | `11676a027a076aba2225fa74b8a2f5015d9323fe49bb62f4dcf416a478e90e4a` |
+| API | `59704e286395dce4d76469ac536ec896cf581a4bc3f113957c2d3996d3aca4b8` |
+| Web | `bfd0f107c4ac085943e739b2bd6a6fe9a05de82a88721239983a8c6fcdeb3285` |
+| Assets | `f1a436b46410f7f5a8714cde2bbfe146711e5411d61877fa41249e0d485b9116` |
+
+The production candidate still needs matching T071 and T074 records and hosted Quality. Physical devices, representative screen reader review, participant observations, owner decisions and protected cutover remain open. No private deployment, production change or live mail was performed.
+
+## December 17 UTC recovery verification
+
+The working tree started at `04b6fa9fde42ed2ebe696a8d16d95e23ea37d893`. The measurements below use synthetic data. The read-only checks of the private participant pair did not change its deployment or data.
+
+### T065b · Cache evidence before reopening
+
+The [recovery procedure](./quickstart.md#external-derivative-checks) requires evidence for every excluded derivative during the current closure. In `pnpm exec vitest run scripts/tests/release-gate.test.ts -t "restored target keeps"`, the two cases should have refused reopening with just a method and key list. Both resolved successfully before the fix, accepting an unverified purge or expiry.
+
+Both cases passed after the change. The owner now records the confirmed block, validates scope and timing before invoking the opening callback, and retains the evidence across restart. Neither a missing variant, a stale pause, a pre-block timestamp nor a future result opened either host. With a synthetic 25-second effective lifetime that includes five seconds of stale serving, expiry at 24,999 ms failed and 25,000 ms passed. Operators must still establish the actual purge or effective lifetime. The test does not observe a provider cache.
+
+All five cases in `pnpm exec vitest run scripts/tests/release-config.test.ts -t "V1 production transition and recovery"` passed. After a failed private probe, the recovered pair stayed blocked with missing clearance and with evidence from the previous pause. The correct proof survived Settings release and final verification. The combined release gate, configuration, routing, scheduled dispatch, recovery and promotion suites passed 194 tests. The external six-URL checks under T076l remain outstanding.
+
+### T068 · Local performance
+
+With `CI=true` and `RI_GET_PROFILE=release`, `pnpm exec playwright test e2e/performance.spec.ts --workers=1 --retries=0` passed the six existing benchmarks in Chromium desktop. The other projects skipped the single-run checks. The [release measurements](./evidence/t068-release-20261217.json) include the exact GET inventory, five cold visits per route, all 20 inquiry times and the additional code-request case below. Every API p95 was independently recalculated at rank 95 of 100 after 10 warm-ups with concurrency five.
+
+| Synthetic workload | Local result |
+| --- | --- |
+| 60 photos, 200 clients, [mobile profile](./quickstart.md#search-accessibility-and-performance-checks) | Portfolio median 2,275 ms, verified session 2,251 ms. All ten routes under 3 seconds. |
+| Highest measurements in 50 visits | 219,158 bytes of JS, 65,404 bytes of above-fold images, LCP 1,936 ms and CLS 0.0105. Insufficient mobile and desktop field data for p75 LCP, INP and CLS. |
+| 24 GETs, session view, verify and forget | Highest GET p95 was 82.09 ms for `/admin/pages/newborn`. The three session p95s were 60.32, 64.34 and 47.18 ms respectively. |
+| 20 independent mobile inquiries | All reached visible acceptance in 892.24–1,417.23 ms. None failed or took five seconds. |
+| Code request, 200 ms synthetic provider delay | 110 accepted requests with matching synthetic codes. After 10 warm-ups, p95 was 519.38 ms. Maximum including warm-ups was 578.59 ms. |
+
+The additional release test ran with `pnpm exec playwright test e2e/performance.spec.ts -g "code requests meet" --project=chromium-desktop --workers=1 --retries=0` and separate report directories. Before instrumentation the first group produced zero timings instead of five. The helper now measures each request through its response body. The same test passed and attached numeric timings separately from the 500 ms operations. The artifact scans cleared the performance report, failed control and successful rerun. No live verification mail was sent.
+
+### T068 · D1 restore scheduling
+
+**The three-day average in the earlier estimate cannot be used as a schedule.** Run `pnpm exec vitest run apps/api/tests/recovery-rehearsal.test.ts -t "capacity rehearsal loads" --silent=false --reporter=verbose`. The seed wrote 66,200 rows locally and its retry wrote zero. With 200 clients and 16,600 verification messages the [restore](../../apps/api/src/services/backup.ts) reported 1 write in the first batch and 88,468 in the single import and revision-renewal batch. These are D1 batch counts. Separate statements, other databases and follow-up work also consume quota.
+
+| Work on one UTC day | Writes for this work | Plus the [34,669-write daily model](./evidence/t068-traffic-20261216.json) | Remaining against [100,000 Free writes](https://developers.cloudflare.com/d1/platform/pricing/) |
+| --- | ---: | ---: | ---: |
+| Local seed | 66,200 | 100,869 | −869 |
+| Local restore batches | 88,469 | 123,138 | −23,138 |
+| [Observed November 27 account day](./evidence/t068-account-20261216.json) | 95,275 | 129,944 | −29,944 |
+
+The import alone exceeds the modeled 65,331 writes available for other work. Even scheduling the seed and import on separate days leaves both over budget at that load. The local restore batches leave at most 11,531 writes for everything else. The observed account day leaves 4,725. Before promotion, Rebekah needs either a demonstrated lower-load window with allowance for the entire recovery or an approved capacity change. Keep the restore atomic.
+
+The account billing token reported expiry on November 24 and the subscription read returned HTTP 401. The account plan and any paid budget remain unverified. Wrangler reported 100% of private traffic on each [December 15 participant version](#t075-private-deployment). A read-only count returned 38 gallery rows. This pair remains reserved for T075. The release CPU cohort, physical devices, participant results and protected cutover are still open. See the [revised 38-photo benchmark](#december-17-benchmark-and-release-checks).
+
+### T065a, T065b and T065k · Candidate checks
+
+The [offline package procedure](./quickstart.md#protected-release-preparation) used the public CI fixture settings and a fresh ZIP for each build. Each ZIP was independently hashed and its digest supplied to the archive tests.
+
+| SHA-256 | V1 | Bounded 001 |
+| --- | --- | --- |
+| ZIP | `554a944ef106901bda0e6a728a269b8d11e92dcb6e6205467ff752dd06e8afb3` | `ff509a9b46cce76308930e9fa433176524dc588fd1a7beb26242869f2a32de20` |
+| API | `59704e286395dce4d76469ac536ec896cf581a4bc3f113957c2d3996d3aca4b8` | `f44a16c161e1576bd6abddb5b45bbad5a49ac8df58b658f2f03335fe6615abf4` |
+| Web | `17b30f0200df82a5276390bbeba2e3d8ba231f0225eccb70962df9aa834d9816` | `3e8c180997b0a71266380f479acf96e6d9b1553233edd94664282ba7914cd3ae` |
+| Assets | `4730c181440daa992fb2d207454c530560aff0114f830715fc41f41d89fd76ed` | `fa3a66603b566d2cce8819f9ad039c026682a5df809c2d1aae6956e7f5f4a448` |
+
+The V1 package passed both modes. The packaged 001, legacy questionnaire and legacy write suites passed 43, 4 and 49 selected cases. Chromium verified withdrawal, expiry and recovery against the 001 ZIP on Home and the three service pages without retries. The privacy scan cleared both files. Both web and asset manifests match the prior local fixtures. Both API manifests changed. The previous T071 result cannot qualify the changed V1 delivery digest.
+
+At 03:42 UTC, both app and API custom domains were still bound to `ri-t071-tester`, the apex served branding, and the production zone had zero Worker routes. The two rehearsal Workers had no public domains, workers.dev or preview URLs. Both reported `standard` usage with no explicit CPU setting visible. The routing check `pnpm exec tsx scripts/release-ingress.ts verify` refused the unexpected binding. The GitHub environment inventory contained only branding and live mail.
+
+Using the real task lists, both V1 promotion modes, activation and bounded publication refused the open 001 T001. The exposure check independently rejected the missing reviewed serving history. The ten open 001 items are T001, T023, T025, T057, T058, T060, T061, T063, T066 and T067. T070 still lacks the individual permission records and all five Pixieset checks.
+
+At 03:41 UTC the [live privacy policy](https://radiantimagesct.com/privacy) returned HTTP 200. The complete Gmail sentence and December 2 date matched `apps/web/tests/branding.test.tsx`. T072 still needs the review notification evidence. No email, reviewer contact, deployment, billing change or traffic switch occurred.
+
+### T067 and T069 · Browser and release checks
+
+The local release profile used Playwright 1.65.1 with Chromium 159.0.8154.6 desktop and mobile, Firefox 159.0 desktop and WebKit 27.2 desktop and mobile. Both mobile projects use emulation. Actual current and previous major versions, physical devices and representative screen-reader journeys remain open under T067.
+
+With `CI=true` and `RI_GET_PROFILE=release`, the final `pnpm check` passed formatting, lint, type checks, 1,211 tests across 97 files and production builds. The only skip was the opt-in diagnostic below. `pnpm security:secrets` cleared 732 files. The dependency gate reported no production advisories and one low-severity development advisory. Playwright discovered 640 cases in 19 files, including the new single-run code benchmark.
+
+The two-stack isolation test passed separately. All 24 Chromium smoke cases passed with two workers and no retries, including the Settings sender check at both sizes. The opt-in diagnostic trial passed with `RI_VERIFY_DIAGNOSTIC=1`, including the expected inner failure, retry, readable trace, masked screenshot and privacy check.
+
+With performance measured separately, `pnpm exec playwright test --grep-invert 'performance\.spec\.ts' --workers=4 --retries=0` produced 599 passes, five opt-in diagnostic skips and one failure. The privacy scan cleared nine files. All 35 cases in the two accessibility suites and `security.spec.ts` passed. Each project passed the Settings sender case, same-database 001 upgrade, archived feed withdrawal, both open-editor scenarios, previous Contact draft and three delayed inquiry outcomes.
+
+The four-worker run reached Client details on mobile Chromium but still showed “Loading client…” at the five-second heading assertion in `e2e/clients.spec.ts`. The consecutive form value checks had passed. Five isolated repetitions of the owner workflow passed with one worker and no retries. Passive measurements from browser request to response headers recorded 15 creation responses (201, 23–1,045 ms) and 65 detail responses (200, 18–29 ms). These timings cover the repetitions only. The original timeout remains unexplained. No timeouts or assertions changed.
+
+Repeating the full command with `--workers=3 --retries=0` passed all 600 active cases with five diagnostic skips, including the original mobile workflow in 6.2 seconds. The privacy scan cleared seven files. Together with the seven separately run performance checks, 607 active cases passed locally.
+
+Visual inspection of 18 Chromium desktop pages from six synthetic print and download files found the three services in order without clipping or overlap. The baseline print and download both showed $250.00, and both updated versions showed the long Family package name at $350.50 with the other services unchanged. The ID-free publication showed $264.50 for each service and the stale-price recovery file showed Family at $345.50. Revision footers agreed within each document and across each print/download pair. Poppler warned about missing Symbol and ArialUnicode display fonts. The displayed text and bullets were intact. `scripts/check-pricing-pdf.py` verified all six documents with PyMuPDF and pypdf.
+
+### T069 · Hosted Quality on the pushed revision
+
+[Quality run 49968144967](https://github.com/sg921216/radiant_images/actions/runs/49968144967/job/154019606638) passed on `04b6fa9` at 04:11 UTC. It verified the [Contact correction](#hosted-quality-and-the-full-contact-form) after the earlier Firefox and WebKit failures. Formatting, lint, type checks, dependencies, secrets, production builds, 1,211 tests, 49 legacy tests, 43 packaged tests, the packaged Chromium journey, controlled diagnostic and stack isolation passed. The release suite recorded 606 passes, 29 skips and no flakes. The final privacy scan cleared ten files. The separate PR smoke and failure-only artifact upload did not apply to this successful dispatch.
+
+That commit predates the recovery evidence checks and the new code-request benchmark. T069 still requires hosted verification of the final revision.
+
 ## December 16 recovery and account checks
 
 The working tree started at `415920300f640987cb9d53fd0f90d1a503787113`. All local application checks used synthetic data. The [Quality run on the pushed commit](https://github.com/sg921216/radiant_images/actions/runs/49915666855) covers that revision only. The working tree changes below still need hosted verification. No deployment, participant data change, live message, Google notification or billing change occurred.
@@ -81,7 +245,7 @@ The [account measurements](./evidence/t068-account-20261216.json) cover November
 
 Single-day D1 queries grouped by database at a reported sample interval of one confirmed 68,439 recovery writes on November 26 and 94,776 recovery writes plus 499 other writes on November 27. Excluding those two dates, the observed peak of 2,910 plus the model leaves 62,421 writes per day. An even split of 163,215 recovery writes over three days would leave 8,016 per day if the work can be separated safely. This arithmetic does not establish operational feasibility. Keep atomic restores intact and preserve release ownership throughout.
 
-The daily peak sum across R2 buckets was 36,721,962 bytes. Adding the T066 two-day cleanup delay scenario of 197,219,126 bytes leaves 9,766,058,912 bytes if sustained against the [10 GB-month Standard allowance](https://developers.cloudflare.com/r2/pricing/). Peak observed Durable Object duration was 166.623566 GB-s. November 15 had no Durable Object observation. Sampled storage activity does not establish stored volume. The account-wide series includes errors and cannot establish individual application reliability. T068 still needs the plan, storage and deployed CPU evidence, including ten matched 60-photo renderer requests. Production field p75s remain unavailable.
+The daily peak sum across R2 buckets was 36,721,962 bytes. Adding the T066 two-day cleanup delay scenario of 197,219,126 bytes leaves 9,766,058,912 bytes if sustained against the [10 GB-month Standard allowance](https://developers.cloudflare.com/r2/pricing/). Peak observed Durable Object duration was 166.623566 GB-s. November 15 had no Durable Object observation. Sampled storage activity does not establish stored volume. The account-wide series includes errors and cannot establish individual application reliability. T068 still needs the plan, storage and deployed CPU evidence, including ten matched renderer requests on the release benchmark. Production field p75s remain unavailable.
 
 ### Protected release status
 
@@ -1056,7 +1220,7 @@ Run the five pairs below in order through the private web service binding using 
 | 4 | `t050-cold-04` | `t050-warm-04` |
 | 5 | `t050-cold-05` | `t050-warm-05` |
 
-The owner accepted **38 photographs** as sufficient for T050. The local fixture inventory contains 18 family PNGs in `fixtures/family`, 11 maternity PNGs in `fixtures/maternity`, and 9 newborn PNGs in `fixtures/newborn`. All 38 have distinct SHA-256 digests. All five cohorts used this set. T068 retains its 60-photo release fixture.
+The owner accepted **38 photographs** as sufficient for T050. The local fixture inventory contains 18 family PNGs in `fixtures/family`, 11 maternity PNGs in `fixtures/maternity`, and 9 newborn PNGs in `fixtures/newborn`. All 38 have distinct SHA-256 digests. All five cohorts used this set. On December 17 the owner extended this benchmark to [T068](#december-17-benchmark-and-release-checks).
 
 #### T050 · Private Portfolio CPU results, December 3 UTC
 

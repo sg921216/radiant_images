@@ -437,11 +437,13 @@ dashboard through completion of all specified actions, without documentation or 
   caches. Reset API/cache fixtures for each run, serve local images without a warmed CDN,
   and apply the network profile to all page requests. Do not discard slow valid runs or
   average different routes together; retain all five results and gate each route's median.
-- Version a fixed fixture manifest in `e2e/fixtures/performance/`: 60 distinct approved,
-  non-sensitive photos (20 per shoot type, mixing portrait/landscape), full/card/thumb variants
-  with 2000/800/320 px maximum long edges, descriptive alt text, and stable display order.
-  Fixture WebP transfer sizes are 150–160 KiB full, 56–64 KiB card, and 12–16 KiB thumb;
-  record exact dimensions, byte sizes and hashes in the manifest. Include all metadata,
+- Use the [38-photo benchmark](../../e2e/fixtures/performance/README.md) in studio order
+  (18 Family, 11 Maternity and 9 Newborn). The private run uses the fixed T050 WebPs
+  with 2000/800/320 px maximum long edges for full/card/thumb. Verify the original hashes.
+  Keep the private photos out of CI. Its matching synthetic selection uses 150–160 KiB full,
+  56–64 KiB card and 12–16 KiB thumb variants with dimensions, sizes and hashes in the
+  manifest. Record the fixture used. Review final descriptive alt text and publication
+  permissions separately. Include all metadata,
   three packages per shoot type, four required FAQs, service copy, populated contact options,
   one active banner, and one synthetic client with a pending ten-question invitation (four
   short-text, three long-text, three single-choice questions with four choices each). Do not

@@ -12,6 +12,7 @@ import {
 } from './performance-helpers';
 import { syntheticCaptcha, apiOrigin, webOrigin, control } from './providers';
 import { selectPerformanceReads } from './performance-inventory';
+import { benchmarkPhotos, benchmarkTotal, studioBenchmark } from './performance-gallery';
 import { assertContract, type ContractDocument } from '../apps/api/tests/helpers/contracts';
 test.use({ screenshot: 'off', trace: 'off' });
 const runner = {
@@ -20,11 +21,14 @@ const runner = {
   logicalCpus: cpus().length,
   memoryGiB: Math.round(totalmem() / 1024 ** 3),
   playwright: '1.65.1',
-  fixture: 'synthetic-load-only; approved-photo gate OPEN',
+  fixture: studioBenchmark
+    ? 'Private T050 photographs for local benchmarking'
+    : 'Synthetic CI gallery matching the T050 service mix',
+  gallery: { ...benchmarkPhotos, total: benchmarkTotal },
   captcha: 'deterministic adapter; 200 ms readiness; not live Turnstile',
   fixtureClock: 'API date fixed to runner time at each reset; native browser clocks',
 };
-test('all JSON GETs meet nearest-rank p95 with full synthetic content and 200 clients', async ({
+test('all JSON GETs meet nearest-rank p95 with 38 photos and 200 synthetic clients', async ({
   request,
   browserName,
 }, info) => {
@@ -229,6 +233,18 @@ test('five cold mobile runs per public route record visible usable, LCP, CLS and
       const { interactionMs, confirmedAt } = await publicUsable(page, route);
       const usable = confirmedAt - started;
       samples.push(usable);
+      if (route === '/portfolio') {
+        const ordered = await page
+          .locator('.gallery img')
+          .evaluateAll(
+            (images, ids) =>
+              images.every((image, index) =>
+                image.getAttribute('src')?.includes('/images/' + ids[index] + '/'),
+              ),
+            fixture.galleryIds,
+          );
+        expect(ordered, 'Portfolio must preserve the benchmark photo order').toBe(true);
+      }
       const metrics = await page.evaluate(() => {
         const resources = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
         const above = Array.from(document.images)
@@ -346,4 +362,37 @@ test('twenty independent mobile inquiries each reach acceptance within five seco
     body: Buffer.from(JSON.stringify({ runner, browser: browser.version(), samples }, null, 2)),
     contentType: 'application/json',
   });
+});
+
+test('code requests meet the separate four-second deadline with synthetic delivery', async ({
+  request,
+}, info) => {
+  test.skip(info.project.name !== 'chromium-desktop', 'Runner-independent API profile runs once.');
+  test.setTimeout(180000);
+  const fixture = await preparePerformance(request);
+  const timings: number[] = [];
+  for (let start = 0; start < 110; start += 5) {
+    // Give each group a fresh network quota window.
+    await control(request, {
+      now: new Date(Date.parse(fixture.fixtureAt) + (start / 5) * 600001).toISOString(),
+      sharingEnabled: true,
+      providerDelay: 200,
+    });
+    await Promise.all(
+      fixture.clientIds
+        .slice(start, start + 5)
+        .map((client) =>
+          performanceSessionCode(request, fixture.ownerToken, client, (ms) => timings.push(ms)),
+        ),
+    );
+    expect(timings).toHaveLength(start + 5);
+  }
+  const warmups = timings.slice(0, 10);
+  const samples = timings.slice(10);
+  const p95 = [...samples].sort((a, b) => a - b)[94]!;
+  await info.attach('code-latency.json', {
+    body: Buffer.from(JSON.stringify({ runner, providerDelayMs: 200, warmups, samples, p95 })),
+    contentType: 'application/json',
+  });
+  expect(Math.max(...timings)).toBeLessThan(4000);
 });

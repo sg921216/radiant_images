@@ -29,7 +29,7 @@ runs:
         digest="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).package)' "$metadata")"
         [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
         echo "digest=$digest" >> "$GITHUB_OUTPUT"
-    - name: Verify the archived Workers, recovery controls and Chromium withdrawal
+    - name: Verify archived Workers, recovery, photo withdrawal and Contact in Chromium
       shell: bash
       env:
         RELEASE_PACKAGE_SHA256: ${{ steps.build.outputs.digest || inputs.digest }}
@@ -43,7 +43,7 @@ runs:
         pnpm exec vitest run --config scripts/cloudflare-recovery-rehearsal/packaged-001.config.ts
         pnpm exec playwright install --with-deps chromium
         pnpm exec playwright test --config playwright.predecessor.config.ts
-        echo "Passed 001 recovery and Chromium publication checks for $RELEASE_PACKAGE_SHA256." >> "$GITHUB_STEP_SUMMARY"
+        echo "Passed 001 recovery, publication and Contact checks for $RELEASE_PACKAGE_SHA256." >> "$GITHUB_STEP_SUMMARY"
     - name: Check browser diagnostic privacy on success or failure
       if: always()
       shell: bash

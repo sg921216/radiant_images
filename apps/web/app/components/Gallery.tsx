@@ -1,5 +1,5 @@
 import type { V1GalleryImage as GalleryImage } from '@radiant/shared';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   emptyGallery,
   gallerySizes,
@@ -9,10 +9,38 @@ import {
 } from '../lib/galleryImage';
 import { useHydrated } from '../lib/useHydrated';
 
-// Nearby lazy images can compete with the first portrait on a phone. Once
-// interactive, let the browser choose from the normal responsive sources.
+// Upgrading every lazy preview at hydration competes with visible photos.
+// Once scrolling starts, native lazy loading can choose the remaining responsive
+// sources directly, without also downloading a thumbnail for every photograph.
 function MobilePreview({ url }: { url: string }) {
-  return useHydrated() ? null : <source media={mobilePreviewMedia} srcSet={url} />;
+  const source = useRef<HTMLSourceElement>(null);
+  const [upgraded, setUpgraded] = useState(false);
+  const hydrated = useHydrated();
+  const defer =
+    hydrated &&
+    !upgraded &&
+    typeof IntersectionObserver !== 'undefined' &&
+    window.matchMedia(mobilePreviewMedia).matches;
+  useEffect(() => {
+    const figure = source.current?.closest('figure');
+    if (!defer || !figure) return;
+    const upgrade = () => setUpgraded(true);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) upgrade();
+      },
+      { rootMargin: '200px 0px' },
+    );
+    observer.observe(figure);
+    window.addEventListener('scroll', upgrade, { once: true, passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', upgrade);
+    };
+  }, [defer]);
+  return hydrated && !defer ? null : (
+    <source ref={source} media={mobilePreviewMedia} srcSet={url} />
+  );
 }
 
 function Picture({

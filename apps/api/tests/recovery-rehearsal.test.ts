@@ -1152,13 +1152,17 @@ test('the capacity rehearsal loads the two-year history and peak week exactly on
   for (let retry = 0; retry < 2; retry++) {
     const res = await seed();
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
+    const countsBeforeRestore = await res.json<{ rowsWritten: number }>();
+    expect(countsBeforeRestore).toMatchObject({
       clients: 200,
       historical: 9600,
       peak: 7000,
       ordinary: 400,
       audits: 4800,
     });
+    if (retry === 0) expect(countsBeforeRestore.rowsWritten).toBeGreaterThan(0);
+    else expect(countsBeforeRestore.rowsWritten).toBe(0);
+    console.info('Capacity seed writes', countsBeforeRestore.rowsWritten);
     const counts = await env.DB.prepare(
       "SELECT client_id,COUNT(*) AS n FROM client_emails WHERE subject='Session verification' GROUP BY client_id",
     ).all<{ n: number }>();
@@ -1168,14 +1172,14 @@ test('the capacity rehearsal loads the two-year history and peak week exactly on
   const now = new Date();
   const copy = await createBackup(env, now);
   expect((await env.RECOVERY.head(copy))!.size).toBeLessThanOrEqual(12 * 1024 * 1024);
-  // Measure the actual import batch before scheduling the same workload on shared D1.
-  let writes = 0;
+  // Each batch must fit in one day's allowance, even if other work can be rescheduled.
+  const writes: number[] = [];
   const db = new Proxy(env.DB, {
     get(target, prop) {
       if (prop === 'batch')
         return async (statements: D1PreparedStatement[]) => {
           const results = await target.batch(statements);
-          writes += results.reduce((sum, r) => sum + r.meta.rows_written, 0);
+          writes.push(results.reduce((sum, r) => sum + r.meta.rows_written, 0));
           return results;
         };
       const value = Reflect.get(target, prop);
@@ -1190,7 +1194,7 @@ test('the capacity rehearsal loads the two-year history and peak week exactly on
     ).first<number>('n'),
   ).toBe(16600);
   expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM clients').first<number>('n')).toBe(200);
-  console.info('Capacity rehearsal local restore batch writes', writes);
+  console.info('Capacity rehearsal local restore batch writes', JSON.stringify(writes));
 }, 120000);
 
 test('the disposable copy runner reads back a verified envelope, enforces day 28 and restores on retry', async () => {
