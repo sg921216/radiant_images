@@ -1,5 +1,71 @@
 # Radiant Images V1 acceptance evidence
 
+## December 28 release checks
+
+Local working tree based on `c1725c35cc367cb9913caca3b9629c31372f30d2`, Node 24.14.0 and pnpm 12.18.0. All cases used isolated data and synthetic providers. No live mail, public traffic change or deployment took place.
+
+### T065a · Public builds and open tabs
+
+Run `pnpm exec vitest run scripts/tests/release-config.test.ts -t "prepared configs"`. In each sharing mode the preflight should refuse a claim of no public portraits or an empty permission review for an unknown build when a legacy portrait response was possible. The first run missed all eight refusals. The fixture covers a response at first public service and one twelve hours after the web build changed, before legacy cache clearance.
+
+The same test passed after [the inventory check](../../scripts/release-exposure.ts) began comparing the last legacy portrait response with every public interval’s start. A complete review passed in both modes. A response preceding the build’s first service did not disqualify it. The tests compare the supplied record with independently supplied history. They cannot reconstruct the missing production interval.
+
+### T065b · Interrupted recovery
+
+Run `pnpm exec vitest run scripts/tests/release-gate.test.ts -t "restarted recovery"`. With an already-open restored pair and matching external versions, the old runner unexpectedly accepted final success without stored clearance. The [release owner](../../scripts/release-owner.ts) now checks the proof at opening and again at completion, using the recorded opening time as the final cutoff. The repeat refused missing and undated proof, a different pause, a missing derivative, proof dated after opening and an unelapsed expiry. Each refusal preserved the original claim and blocked a competitor. The original owner could re-block, capture and reopen with fresh evidence, then hand off successfully.
+
+The combined filter `-t "restarted recovery|restored target keeps|V1 production transition and recovery"` on the release gate and release config files passed eight cases. T076l still needs the six warmed external URLs after each real rehearsal restore.
+
+### T065k · Offline packages
+
+Built fresh ZIPs through `scripts/package-predecessor.ts` and `scripts/package-application.ts` with the [CI fixture settings](../../.github/actions/qualify-predecessor/action.yml). Each ZIP matched an independent SHA-256 read before verification. The V1 delivery digest equalled the API digest.
+
+| Offline fixture | V1 SHA-256 | Bounded 001 SHA-256 |
+| --- | --- | --- |
+| ZIP | `34ba30a745d18c3e30e334505d9cb40ef0dcb1808483d23db5862911e8b4766b` | `f8170d9e3a101304f4b154fc98507d4a7549cdb343374bdb65b50aae092015fd` |
+| API | `f8e2ab32694c1f931c4e2c2b3d7747c50e04efd3887a7c093dd381e91f11d7d1` | `075b929cf1e6856b995702725a134a69370697d0555f0a3087184151279720af` |
+| Web | `bfd0f107c4ac085943e739b2bd6a6fe9a05de82a88721239983a8c6fcdeb3285` | `3e8c180997b0a71266380f479acf96e6d9b1553233edd94664282ba7914cd3ae` |
+| Assets | `f1a436b46410f7f5a8714cde2bbfe146711e5411d61877fa41249e0d485b9116` | `fa3a66603b566d2cce8819f9ad039c026682a5df809c2d1aae6956e7f5f4a448` |
+
+The [offline checks](./quickstart.md#protected-release-preparation) passed both V1 modes, 49 selected legacy write cases, 43 selected packaged 001 cases and all four packaged browser cases in installed Chrome. The latter covered portrait withdrawal on Home and the service pages and Contact recovery after accepted, rejected and uncertain delivery.
+
+### T067 and T069 · Local quality checks
+
+`pnpm lint`, `pnpm typecheck` and `pnpm build` passed. The first `pnpm test` passed 1,212 tests and hit two esbuild path errors. After mapping the workspace to a short drive path and using equivalent paths for esbuild in the local harness, 1,214 tests passed across 97 files. The Worker pool still warned that it could not statically resolve the API entry point. The one opt-in diagnostic skipped by the suite passed separately.
+
+With `CI=true` and `RI_GET_PROFILE=release`, the [browser checks](./quickstart.md#search-accessibility-and-performance-checks) used installed Chrome 159.0.8154.112, one worker and no retries except the deliberate diagnostic retry. The browser cache was inaccessible and downloads were blocked. Temporary configuration selected the installed browser. The harness stopped only its own child processes during teardown where Windows denied `taskkill`.
+
+| Local browser checks | Result |
+| --- | --- |
+| Desktop and emulated mobile smoke, including sender evidence | 24 passed |
+| Accessibility, security and reduced-motion reflow at 320, 768 and 1,280 px across both profiles | 14 passed |
+| Desktop 001 upgrades, open editors, gallery expiry, Contact drafts and pending delivery | 8 passed |
+| Standalone two-stack isolation | 1 passed |
+| Diagnostic with `RI_VERIFY_DIAGNOSTIC=1` and local Chrome overrides | The inner test failed twice as intended. The failed step was readable in the trace, the screenshot was masked and the artifact scan passed. |
+
+The local report scans found no blocked artifacts. `pnpm security:secrets` checked 739 files and blocked none. `pnpm format:check` could not enumerate an ignored recovery directory. Prettier checked the 913 existing tracked paths in batches with the repository exclusions and found no formatting errors. The npm advisory endpoint was unreachable, so `pnpm security:dependencies` is unresolved. T067 and T069 still require the device and screen-reader review, print and PDF inspection, hosted diagnostic and full browser matrix.
+
+A separate `pnpm exec vitest run scripts/tests/release-gate.test.ts scripts/tests/release-config.test.ts` passed 64 of 65 cases. The sharing-off delivery check for a lost edge reply exceeded its five-second timeout. The unchanged repeat passed all 65, and the isolated case passed in 57 ms. The cause of the timeout remains unknown.
+
+### T068 · Synthetic release profile
+
+All seven cases in `e2e/performance.spec.ts` passed under the [release profile](./quickstart.md#search-accessibility-and-performance-checks) in the desktop Chrome project. The run crossed midnight UTC on December 28–29. Other local browser suites ran on the same machine during part of the benchmark. The [operation list and samples](./evidence/t068-release-38-20261228.json) use 38 synthetic photographs, 200 synthetic clients, a 200 ms CAPTCHA adapter and simulated delivery. The report scan found no blocked artifacts. Recomputing the medians and nearest-rank p95 values from the report confirmed the following results.
+
+| Measurement | Result |
+| --- | --- |
+| Five cold mobile visits per route | All ten medians met the 3,000 ms budget. Portfolio reached usability in 2,404.15 ms and the verified session in 2,296.22 ms. |
+| Maximum across 50 visits | 209,478 bytes of JavaScript, 65,404 bytes of visible images, 2,016 ms LCP and 0.0105 CLS |
+| 24 GETs, 10 warm-ups then 100 measurements each at concurrency five | The highest p95 was 380.54 ms for `/admin/checklist`. |
+| Independent session operations with the same sampling | View p95 was 130.09 ms, verify 131.80 ms and forget 76.82 ms. |
+| 20 independent inquiries from Submit to visible acceptance | 900.55–929.83 ms |
+| Code requests with 200 ms provider delay | 843.17 ms p95 and 2,064.78 ms maximum including all ten warm-ups |
+
+Mobile and desktop field data are insufficient for p75 LCP, INP or CLS. The current candidate still needs the private 38-photo renderer measurements, a verified account plan and usage comparison for both traffic scenarios, including recovery storage and delayed cleanup. The [earlier studio measurements](#december-17-benchmark-and-release-checks) apply to their recorded build.
+
+### Release status
+
+Using the actual task lists, the two promotion modes, activation and bounded publication all stopped at 001 T001. The exposure check independently refused the missing reviewed serving history. The [ten inherited items](#inherited-launch-gates) and ten V1 release tasks remain open. The offline API changes require candidate-specific delivery and package evidence, including a new T071 trial for the intended build. T075 still precedes the private candidate switch for T074.
+
 ## December 17 benchmark and release checks
 
 The owner selected the existing 38 photographs for T068 on December 17, 2026. They are the same 18 Family, 11 Maternity and 9 Newborn photographs used at [T050](#t050--predeclared-portfolio-cpu-measurements-december-2), in that order. The earlier [60-photo timings](./evidence/t068-release-20261217.json) and [traffic measurements](./evidence/t068-traffic-20261216.json) remain historical comparisons. QR-004 still permits 60 published images. The new runs used the working tree based on `04b6fa9fde42ed2ebe696a8d16d95e23ea37d893`.

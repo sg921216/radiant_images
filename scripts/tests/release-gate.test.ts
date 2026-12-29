@@ -1114,6 +1114,71 @@ test('lost resume acknowledgement retains the original closure and forces fresh 
   await expect(owner().perform('rollback', change)).rejects.toThrow();
 });
 
+test('restarted recovery retains ownership if the opening lacks current cache evidence', async () => {
+  const initial = releaseStore();
+  const permanent = releaseStore();
+  const key = 'release/studio/owner';
+  const owner = () => new ReleaseOwner(initial, permanent, intent);
+  const next = new ReleaseOwner(initial, permanent, {
+    ...alternate,
+    starting: { apiVersion: external.apiVersion, webVersion: external.webVersion },
+  });
+  const pause = { releaseId: intent.releaseId, pauseId: 'restore' };
+  const keys = ['full', 'card', 'thumb'];
+  const legacyProof = { ...pause, method: 'purged', keys };
+  const proof = { ...legacyProof, allVariants: true, verifiedAt: '2026-12-01T11:59:59.000Z' };
+  await initial.write(
+    key,
+    null,
+    JSON.stringify({ coordinator: true, target: 'studio', releaseId: 'one' }),
+  );
+  const opening = {
+    intent,
+    phase: 'open',
+    pending: null,
+    recovery: { pair: intent.intended, excludedKeys: keys },
+    writeResume: pause,
+    blockedAt: '2026-12-01T11:59:00.000Z',
+    openedAt: '2026-12-01T12:00:00.000Z',
+  };
+  for (const clearance of [
+    undefined,
+    legacyProof,
+    { ...proof, pauseId: 'older' },
+    { ...proof, keys: keys.slice(1) },
+    { ...proof, verifiedAt: '2026-12-01T12:00:00.001Z' },
+    {
+      ...proof,
+      method: 'expired',
+      lastPossibleFillAt: proof.verifiedAt,
+      maximumLifetimeMs: 20_000,
+    },
+  ]) {
+    const previous = await permanent.read(key);
+    await permanent.write(
+      key,
+      previous?.version ?? null,
+      JSON.stringify({ ...opening, clearance }),
+    );
+    const before = await permanent.read(key);
+    await expect(owner().finish(external)).rejects.toThrow(/clearance/);
+    await expect(next.claim(false)).rejects.toThrow();
+    expect(await permanent.read(key)).toEqual(before);
+  }
+  // The original owner can still re-block and repeat recovery under a fresh pause.
+  await owner().perform('block', change);
+  await owner().perform('capture', change, { pauseId: 'fresh' });
+  await owner().perform('rollback', change, opening.recovery);
+  await owner().perform('resume', change, { pauseId: 'fresh' });
+  await owner().perform('open', change, {
+    ...proof,
+    pauseId: 'fresh',
+    verifiedAt: new Date().toISOString(),
+  });
+  await owner().finish(external);
+  await next.claim(false);
+});
+
 test.each(['purged', 'expired'])(
   'restored target keeps both hosts blocked until every excluded derivative is %s',
   async (method) => {

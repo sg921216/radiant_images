@@ -178,11 +178,13 @@ export function checkedExposure(acceptance: string, target: string, observed?: u
       through <= Date.now(),
     'unverified legacy feed clearance',
   );
+  const lastPortrait =
+    history.feedLastReturnedPortraitAt === null ? null : utc(history.feedLastReturnedPortraitAt);
   requireEvidence(
-    history.feedLastReturnedPortraitAt === null ||
-      utc(history.feedLastReturnedPortraitAt) <= utc(history.cacheClearedAt),
+    lastPortrait === null || lastPortrait <= utc(history.cacheClearedAt),
     'legacy feed resumed returning portraits',
   );
+  const possibleExposure = new Set<string>();
   for (const interval of history.intervals) {
     requireEvidence(
       utc(interval.from) === from &&
@@ -196,6 +198,9 @@ export function checkedExposure(acceptance: string, target: string, observed?: u
         new Set(interval.builds).size === interval.builds.length,
       'unidentified interval, gap or missing build row',
     );
+    // A tab can keep reading the old feed after its build stops serving new visitors.
+    if (lastPortrait !== null && from <= lastPortrait)
+      for (const id of interval.builds) possibleExposure.add(id);
     from = utc(interval.until);
   }
   requireEvidence(from === through, 'incomplete serving interval');
@@ -203,6 +208,11 @@ export function checkedExposure(acceptance: string, target: string, observed?: u
   requireEvidence(exceptions.size === closures.length, 'duplicate closure');
   const results: string[] = [];
   for (const [id, kind] of rows) {
+    if (possibleExposure.has(id))
+      requireEvidence(
+        kind !== 'no_public_portraits' && (kind !== 'unknown' || !!exceptions.get(id)?.reviewed),
+        'legacy portrait response requires a documented review for ' + id,
+      );
     if (kind === 'unknown' || kind === 'exposed_without_deadline') {
       const closure = exceptions.get(id);
       requireEvidence(closure, 'missing closure for ' + id);

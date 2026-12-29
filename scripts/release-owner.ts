@@ -306,6 +306,27 @@ const marker = z.strictObject({ coordinator: z.literal(true), target: id, releas
 const same = (a: ReleaseIntent, b: ReleaseIntent) => JSON.stringify(a) === JSON.stringify(b);
 const now = () => new Date().toISOString();
 
+function verifiedClearance(state: State, input: unknown, through: string) {
+  const proof = clearance.safeParse(input);
+  // A runner upgraded mid-closure can verify again under the existing resume hold.
+  const blockedAt = state.blockedAt ?? state.resumeAt;
+  if (!proof.success || !blockedAt) throw Error('Missing derivative cache clearance');
+  const verified = proof.data;
+  const keys = new Set(verified.keys);
+  const at = Date.parse(verified.verifiedAt);
+  if (
+    verified.releaseId !== state.intent.releaseId ||
+    verified.pauseId !== state.writeResume?.pauseId ||
+    at < Date.parse(blockedAt) ||
+    at > Date.parse(through) ||
+    (verified.method === 'expired' &&
+      at - Date.parse(verified.lastPossibleFillAt) < verified.maximumLifetimeMs) ||
+    state.recovery?.excludedKeys.some((key) => !keys.has(key))
+  )
+    throw Error('Incomplete derivative cache clearance');
+  return verified;
+}
+
 export class ReleaseOwner {
   private readonly key: string;
   private readonly plan: ReleaseIntent;
@@ -1423,25 +1444,13 @@ export class ReleaseOwner {
       state.delivery = match;
     }
     if (action === 'open' && state.recovery?.excludedKeys.length) {
-      const verified = clearance.parse(
-        this.plan.schema === '0004' ? z.object({ clearance }).parse(evidence).clearance : evidence,
+      state.clearance = verifiedClearance(
+        state,
+        this.plan.schema === '0004'
+          ? z.object({ clearance: z.unknown() }).parse(evidence).clearance
+          : evidence,
+        now(),
       );
-      const keys = new Set(verified.keys);
-      // A runner upgraded mid-closure can verify again under the existing resume hold.
-      const blockedAt = state.blockedAt ?? state.resumeAt;
-      if (
-        verified.releaseId !== this.plan.releaseId ||
-        verified.pauseId !== state.writeResume?.pauseId ||
-        !blockedAt ||
-        verified.verifiedAt < blockedAt ||
-        verified.verifiedAt > now() ||
-        (verified.method === 'expired' &&
-          Date.parse(verified.verifiedAt) - Date.parse(verified.lastPossibleFillAt) <
-            verified.maximumLifetimeMs) ||
-        state.recovery.excludedKeys.some((key) => !keys.has(key))
-      )
-        throw Error('Incomplete derivative cache clearance');
-      state.clearance = verified;
     }
     // A failed summary read-back is safe to retry. It must not leave an
     // indeterminate edge request or run until the entire proof has passed.
@@ -1499,6 +1508,10 @@ export class ReleaseOwner {
       checks.data.webVersion !== expected.webVersion
     )
       throw Error('Both external checks and the deployed pair must be confirmed');
+    // An older runner may have opened traffic with undated evidence before a restart.
+    // Keep its claim until clearance can be proven for the original opening.
+    if (state.recovery?.excludedKeys.length)
+      verifiedClearance(state, state.clearance, state.openedAt);
     await this.save(store, version, {
       ...state,
       phase: 'finished',

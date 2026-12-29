@@ -1083,6 +1083,34 @@ test(
       // A known exposure requires at least one portrait in the permission review.
       // An unknown build may have had no published portraits during its interval.
       const emptyReview = { ...closure, reviewed: 0, withdrawn: 0, verifiedAbsent: 0 };
+      // An archived tab can still read the legacy feed after a web-only replacement.
+      // A portrait response before this build first served is not evidence against it.
+      for (const [last, possible] of [
+        ['2026-10-31T23:59:59.999Z', false],
+        [epoch, true],
+        ['2026-11-10T12:00:00.000Z', true],
+      ] as const) {
+        const observed = { ...resolvedHistory, feedLastReturnedPortraitAt: last };
+        writeFileSync(historyPath, JSON.stringify(observed));
+        const complete = { ...closure, soleFrom: cleared, reviewThrough: cleared };
+        for (const [classification, closures] of [
+          ['no_public_portraits', []],
+          ['unknown', [{ ...complete, reviewed: 0, withdrawn: 0, verifiedAbsent: 0 }]],
+          ['unknown', [complete]],
+        ] as const) {
+          writeFileSync(
+            acceptancePath,
+            acceptance(classification, { history: observed, closures }),
+          );
+          for (const start of [running, enabledStart]) {
+            const preflight = () =>
+              checkStart(production(start), 'promote', String(start.sharingMode === 'on'));
+            if (possible && !closures[0]?.reviewed) expect.soft(preflight).toThrow(/portrait/i);
+            else expect.soft(preflight).not.toThrow();
+          }
+        }
+      }
+      writeFileSync(historyPath, JSON.stringify(history));
       for (const [classification, review, allowed] of [
         ['exposed_without_deadline', emptyReview, false],
         ['exposed_without_deadline', closure, true],

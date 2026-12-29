@@ -1,5 +1,8 @@
 # Radiant Images V1 implementation tasks
 
+**December 28 Eastern · [Release checks for historical tabs and recovery](acceptance.md#december-28-release-checks).**
+T065a now accounts for legacy portrait reads by tabs left open after a web update. T065b rechecks the saved cache evidence before releasing ownership after recovery. Both offline API packages changed. Their local results cannot qualify a protected release or carry forward the earlier T071 cohort. The ten top-level release tasks remain open.
+
 **December 17 UTC · [38-photo benchmark](acceptance.md#december-17-benchmark-and-release-checks).**
 The studio gallery is now the T068 benchmark. After deferring offscreen image upgrades, median mobile usability was 2.798 seconds on Portfolio and 2.298 seconds on the verified session. The gallery still supports 60 published photos. The earlier participant build peaked at 15 ms of web CPU. The changed web package needs its own CPU, T071 and T074 evidence. The ten top-level release tasks remain open.
 
