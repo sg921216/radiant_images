@@ -1,5 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
-import { bootstrapSchema, v1BootstrapSchema } from '../packages/shared/src/schemas/content';
+import {
+  bootstrapSchema,
+  v1BootstrapSchema,
+  type GalleryImage,
+} from '../packages/shared/src/schemas/content';
 import { z } from '../packages/shared/src/validation';
 import type { boundedReleaseGate } from './release-gate';
 import { releaseIntent, releaseSchedules, type ReleaseIntent } from './release-owner';
@@ -43,6 +47,24 @@ const handoff = z.object({
   }),
 });
 
+// The browser displays the URLs in the publication, not the IDs in the approval list.
+function matchesGallery(
+  gallery: Pick<GalleryImage, 'id' | 'urls'>[],
+  approved: string[],
+  apiOrigin: string,
+) {
+  return (
+    gallery.length === approved.length &&
+    gallery.every(
+      ({ id, urls }, index) =>
+        id === approved[index] &&
+        (['full', 'card', 'thumb'] as const).every(
+          (variant) => urls[variant] === `${apiOrigin}/images/${id}/${variant}`,
+        ),
+    )
+  );
+}
+
 // Run against the tester gateway before opening, then against both ordinary
 // public origins. Only the latter observation can start the sole-service clock.
 export function verifyBoundedOpening(
@@ -81,10 +103,7 @@ export function verifyBoundedOpening(
     actual.cache.verifiedAt > actual.checkedAt ||
     actual.archived.gallery.length !== 0 ||
     new Set(actual.approved).size !== actual.approved.length ||
-    !isDeepStrictEqual(
-      actual.bounded.gallery.map((image) => image.id),
-      actual.approved,
-    ) ||
+    !matchesGallery(actual.bounded.gallery, actual.approved, actual.apiOrigin) ||
     !isDeepStrictEqual({ ...actual.bounded, gallery: [] }, actual.archived)
   )
     throw Error('Unsafe predecessor feed or unverified legacy cache clearance.');
@@ -165,15 +184,23 @@ export async function readV1Site(
     new Set(approved).size !== approved.length ||
     !isDeepStrictEqual(archived, { ...bounded, gallery: [] }) ||
     !isDeepStrictEqual(archived.pricing, current.pricing) ||
-    ![bounded, current].every((doc) =>
-      isDeepStrictEqual(
-        doc.gallery.map((photo) => photo.id),
-        approved,
-      ),
-    )
+    (current.home.heroImageId !== null && !approved.includes(current.home.heroImageId)) ||
+    !matchesGallery(bounded.gallery, approved, apiOrigin) ||
+    !matchesGallery(current.gallery, approved, apiOrigin)
   )
     throw Error('Unverified V1 publication');
 }
+// Only isolated recovery rehearsals supply this check. It runs while the
+// release still owns the open pair, inside the normal reclosure path.
+export type RestoredImagesCheck = (opening: {
+  target: string;
+  releaseId: string;
+  apiOrigin: string;
+  pauseId: string;
+  apiVersion: string;
+  webVersion: string;
+}) => Promise<void>;
+
 type Ports = {
   control: (route: string, body?: object) => Promise<Response>;
   inspect: () => Promise<unknown>;
@@ -187,6 +214,7 @@ type Ports = {
   approved: () => Promise<string[]>;
   privateRead: Read;
   externalRead: Read;
+  verifyRestoredImages?: RestoredImagesCheck;
 };
 
 export async function readPredecessorSite(
@@ -305,6 +333,13 @@ export async function publishPredecessor(
       home,
     );
     const approved = await ports.approved();
+    if (!blocked)
+      await ports.verifyRestoredImages?.({
+        ...pair,
+        apiOrigin,
+        target: plan.target,
+        pauseId: identifier.parse(point.pauseId),
+      });
     await inspect(webVersion);
     await edge();
     return verifyBoundedOpening(

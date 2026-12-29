@@ -113,9 +113,8 @@ export function privateArtifacts(
 type Settings = Record<string, string | undefined>;
 const identifier = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const candidateProbe = z
-  .object({ apiVersion: identifier, webVersion: identifier })
-  .and(sharingProof);
+const runtimeVersions = z.object({ apiVersion: identifier, webVersion: identifier });
+const candidateProbe = runtimeVersions.and(sharingProof);
 const checkedAt = z.iso.datetime({ precision: 3 });
 const deployment = z.object({
   api: digest,
@@ -146,9 +145,8 @@ export function qualifyCandidate(values: Settings) {
   for (const record of [t074, t071]) {
     if (
       record?.status !== 'passed' ||
-      ![record.candidateId, record.apiVersion, record.webVersion].every(
-        (value) => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(value),
-      ) ||
+      !identifier.safeParse(record.candidateId).success ||
+      !runtimeVersions.safeParse(record).success ||
       record.api !== manifests.api.sha256 ||
       record.web !== manifests.web.sha256 ||
       record.assets !== manifests.assets.sha256
@@ -217,6 +215,7 @@ export function qualifyCandidate(values: Settings) {
       t073.api !== delivery ||
       t073.target !== 'live-mail-trial' ||
       !identifier.safeParse(t073.runId).success ||
+      !runtimeVersions.safeParse(t073).success ||
       t073.startMode !== 'off' ||
       t073.endMode !== 'off' ||
       t073.deliveryDigest !== delivery ||

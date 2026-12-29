@@ -208,6 +208,7 @@ export async function runPromotion(values: Settings) {
             .parse(await response.json());
         }
         return promoteDeployment({ releaseId, plan, prior, scope, schema }, choice, {
+          apiOrigin,
           ...provider,
           ...ingress,
           control,

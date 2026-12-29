@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { createTestHarness } from 'wrangler';
+import { createTestHarness, unstable_readConfig } from 'wrangler';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,25 @@ import { ownerHeaders } from '../../apps/api/tests/helpers/owner';
 import { SERVICE_CATEGORY_IDS } from '../../packages/shared/src';
 import { rehearsalConfigs } from '../private-browser/prepare-rehearsal';
 import { scopeKey } from '../private-browser/rehearsal-state';
+
+test('synthetic rehearsal targets reject the production database before generating bindings', () => {
+  const production = unstable_readConfig({ config: 'apps/api/wrangler.acceptance.toml' });
+  const id = production.d1_databases.find(
+    (row: { binding: string }) => row.binding === 'DB',
+  )!.database_id!;
+  for (const target of ['private-candidate', 'cutover-rehearsal', 'disposable-recovery'])
+    expect
+      .soft(() =>
+        rehearsalConfigs(
+          { target, run: 'isolated' },
+          id.toUpperCase(),
+          ['fixture@example.invalid'],
+          'https://web.example.invalid',
+          'https://api.example.invalid',
+        ),
+      )
+      .toThrow(/isolated/i);
+});
 
 test('the private candidate web build reads its paired API through a private binding', () => {
   const env = rehearsalConfigs(
@@ -23,10 +42,24 @@ test('the private candidate web build reads its paired API through a private bin
   expect(env).toHaveProperty('web.workers_dev', false);
   expect(env).toHaveProperty('web.preview_urls', false);
   expect(env).toHaveProperty('web.routes', []);
+  expect(env.api.vars).toHaveProperty('SESSION_SHARING_ENABLED', 'false');
+  const participant = rehearsalConfigs(
+    { target: 'private-candidate', run: 'walkthrough' },
+    crypto.randomUUID(),
+    ['fixture@example.invalid'],
+    'https://web.example.invalid',
+    'https://api.example.invalid',
+    'on',
+  );
+  expect(participant.api.vars).toHaveProperty('SESSION_SHARING_ENABLED', 'true');
+  expect(participant.api.services).toEqual([
+    { binding: 'REHEARSAL_MAILBOX', service: participant.mailbox.name },
+  ]);
+  expect(participant.web.vars).not.toHaveProperty('SESSION_SHARING_ENABLED');
 });
 
-test('the rehearsal API delivers once through its private binding and only the runner sets the proof clock', async () => {
-  const scope = { target: 'private-candidate', run: 'binding-test' };
+test('the cutover rehearsal counts a held save and delivers only through its private mailbox', async () => {
+  const scope = { target: 'cutover-rehearsal', run: 'binding-test' };
   const recipient = 'portrait@example.invalid';
   const web = 'https://web.example.invalid';
   const configs = rehearsalConfigs(
@@ -35,6 +68,7 @@ test('the rehearsal API delivers once through its private binding and only the r
     [recipient],
     web,
     'https://api.example.invalid',
+    'on',
   );
   const parent = await realpath(tmpdir());
   const directory = await mkdtemp(join(parent, 'ri-binding-test-'));
@@ -77,6 +111,13 @@ test('the rehearsal API delivers once through its private binding and only the r
     const tester = server.getWorker(configs.tester.name);
     const mailbox = server.getWorker(configs.mailbox.name);
     const env = await api.getEnv();
+    const status = () =>
+      env.SCHEDULED_OPERATIONS.getByName('recovery').control(
+        configs.api.name,
+        'schedules/status',
+        true,
+        null,
+      );
     const scoped = { 'X-Rehearsal-Run': scope.run, 'X-Rehearsal-Target': scope.target };
     const clock = 'https://fixture.invalid/clock';
     expect((await tester.fetch('/clock')).status).toBe(503);
@@ -158,6 +199,7 @@ test('the rehearsal API delivers once through its private binding and only the r
         ).sessionDate,
       ).toBeNull();
       expect(arm.status).toBe(204);
+      expect.soft(await status()).toMatchObject({ status: 200, body: { writes: { active: 1 } } });
       expect(
         (
           await env.REHEARSAL_MAILBOX.fetch('https://fixture.invalid/write-barrier/release', {
@@ -171,6 +213,14 @@ test('the rehearsal API delivers once through its private binding and only the r
       await barrier('release');
     }
     expect((await editing).status).toBe(200);
+    expect(await status()).toMatchObject({ status: 200, body: { writes: { active: 0 } } });
+    expect(env.RELEASE_TARGET).toBe(configs.api.name);
+    expect(configs.api).toHaveProperty('version_metadata.binding', 'RELEASE_VERSION');
+    expect(
+      await (await api.fetch(clientPath + '/session-share', { headers })).json(),
+    ).toMatchObject({
+      sharingEnabled: true,
+    });
     expect((await barrier('release')).status).toBe(409);
     const message = { subject: 'Fixture', body: 'Synthetic delivery' };
     const deliver = () =>

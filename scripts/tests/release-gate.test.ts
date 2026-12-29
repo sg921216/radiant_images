@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { boundedReleaseGate, releaseGate } from '../release-gate';
 import { verifyBoundedOpening } from '../release-ingress';
+import { readV1Site } from '../release-publication';
 import { ReleaseOwner, type ReleaseIntent, type ReleaseStore } from '../release-owner';
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
@@ -300,9 +301,9 @@ function feedFixture() {
     width: 600,
     height: 400,
     urls: {
-      full: 'https://studio.invalid/full',
-      card: 'https://studio.invalid/card',
-      thumb: 'https://studio.invalid/thumb',
+      full: `${settings.API_ORIGIN}/images/${id}/full`,
+      card: `${settings.API_ORIGIN}/images/${id}/card`,
+      thumb: `${settings.API_ORIGIN}/images/${id}/thumb`,
     },
   };
   return {
@@ -347,6 +348,7 @@ test.each([old, staged])(
     };
     const inspect = (change: object = {}) =>
       verifyBoundedOpening(plan, versions, { ...snapshot, ...change });
+    const photo = snapshot.bounded.gallery[0]!;
     for (const change of [
       { api: old.api },
       { assets: old.api },
@@ -360,6 +362,16 @@ test.each([old, staged])(
       { archived: snapshot.bounded },
       { bounded: snapshot.archived },
       { bounded: { ...snapshot.bounded, home: {} } },
+      ...[
+        { full: photo.urls.full.replace(photo.id, '1'.repeat(26)) },
+        { card: photo.urls.thumb },
+        { thumb: photo.urls.thumb.replace(settings.API_ORIGIN, settings.WEB_ORIGIN) },
+      ].map((change) => ({
+        bounded: {
+          ...snapshot.bounded,
+          gallery: [{ ...photo, urls: { ...photo.urls, ...change } }],
+        },
+      })),
       { approved: [] },
       { cache: null },
       { cache: { ...snapshot.cache, allVariants: false } },
@@ -383,6 +395,63 @@ test.each([old, staged])(
     expect.soft(() => inspect({ bounded: snapshot.archived, approved: [] })).not.toThrow();
   },
 );
+
+test('V1 opening checks each portrait URL in both photo feeds and the Home hero ID', async () => {
+  const { apiOrigin, webOrigin, archived, bounded, approved } = feedFixture();
+  const { tag: _tag, ...photo } = bounded.gallery[0]!;
+  const removed = '1'.repeat(26);
+  const check = (broken?: '001' | 'v1' | 'hero') => {
+    const urls = { ...photo.urls, card: photo.urls.card.replace(photo.id, removed) };
+    const current = {
+      ...archived,
+      gallery: [{ ...photo, categoryId: null, urls: broken === 'v1' ? urls : photo.urls }],
+      categories: ['family', 'newborn', 'maternity'].map((serviceKey, sortOrder) => ({
+        id: String(sortOrder + 1).padStart(26, '0'),
+        name: serviceKey,
+        serviceKey,
+        sortOrder,
+        showInPortfolio: true,
+        offerForInquiries: true,
+      })),
+      home: {
+        heroImageId: broken === 'hero' ? removed : photo.id,
+        homeIntroMd: 'Welcome',
+        serviceArea: 'Connecticut',
+      },
+      pageDescriptions: defaultDescriptions,
+      testimonials: [],
+      socialLinks: [],
+    };
+    return readV1Site(
+      async (request) => {
+        const path = new URL(request.url).pathname;
+        if (path === '/')
+          return new Response(
+            `<link rel="canonical" href="${webOrigin}/"/><main></main>` +
+              `<script id="studio-publication" type="application/json">${JSON.stringify(current)}</script>`,
+            { headers: { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' } },
+          );
+        const legacy =
+          broken === '001' ? { ...bounded, gallery: [{ ...bounded.gallery[0], urls }] } : bounded;
+        const data =
+          path === '/public/bootstrap'
+            ? archived
+            : path === '/public/001/bootstrap'
+              ? legacy
+              : current;
+        return Response.json(data, {
+          headers: { 'Cache-Control': 'public, max-age=0, s-maxage=20, must-revalidate' },
+        });
+      },
+      apiOrigin,
+      webOrigin,
+      approved,
+    );
+  };
+  await expect(check()).resolves.toBeUndefined();
+  for (const change of ['001', 'v1', 'hero'] as const)
+    await expect.soft(check(change)).rejects.toThrow(/publication/);
+});
 
 function releaseStore(): ReleaseStore {
   const history = new Map<string, { version: string; value: string }>();

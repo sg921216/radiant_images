@@ -60,6 +60,7 @@ test('protected trial HTTP operations use the registered roster, tester identity
     },
     isolationApproved: true,
     policyPublished: true,
+    reviewerNotified: true,
     cases: Array.from({ length: 10 }, (_, i) => ({
       id: 'case-' + i,
       tester: String(100 + (i % 2)),
@@ -143,6 +144,14 @@ test('protected trial HTTP operations use the registered roster, tester identity
       step,
       ...(index === undefined ? {} : { index }),
     });
+  await env.RECOVERY.put(
+    path + 'plans/gateway-a.json',
+    JSON.stringify({ ...plan, reviewerNotified: false }),
+  );
+  expect((await step('900', 'open')).status).toBe(409);
+  expect(await env.RECOVERY.get(path + 'owner')).toBeNull();
+  expect(state.on).toBe(false);
+  await env.RECOVERY.put(path + 'plans/gateway-a.json', JSON.stringify(plan));
   expect(await (await step('900', 'open')).json()).toEqual({ outcome: 'active', count: 10 });
   expect(await (await step('900', 'open')).json()).toEqual({ outcome: 'active', count: 0 });
   expect((await step('100', 'dispatch', 0)).status).toBe(403);

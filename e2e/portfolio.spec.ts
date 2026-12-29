@@ -224,7 +224,10 @@ test('independent Home, Portfolio and Contact windows expire a withdrawn publica
       photo = portfolio.getByRole('img', { name: 'General featured fixture' });
     await expect(quote).toBeVisible();
     await expect(photo).toBeVisible();
-    await contact.getByLabel('First name', { exact: true }).fill('Studio');
+    await contact.bringToFront();
+    const firstName = contact.getByLabel('First name', { exact: true });
+    await firstName.fill('Studio');
+    await expect(firstName).toHaveValue('Studio');
     const holds = await Promise.all([home, portfolio, contact].map(holdRefresh));
     try {
       await change(request, 'edit');
@@ -235,6 +238,8 @@ test('independent Home, Portfolio and Contact windows expire a withdrawn publica
       await expect(photo).toHaveCount(0);
       await contact.clock.fastForward(40000);
       await expect(contact.getByRole('button', { name: /load the form again/i })).toBeVisible();
+      await expect(firstName).toBeHidden();
+      await expect(firstName).toHaveValue('Studio');
     } finally {
       holds.forEach((hold) => hold.release());
     }
@@ -253,7 +258,8 @@ test('independent Home, Portfolio and Contact windows expire a withdrawn publica
     await expect(portfolio.getByRole('img', { name: 'General control fixture' })).toBeVisible();
     await expect(photo).toHaveCount(0);
     await expect(quote).toHaveCount(0);
-    await expect(contact.getByLabel('First name', { exact: true })).toHaveValue('Studio');
+    await expect(firstName).toBeVisible();
+    await expect(firstName).toHaveValue('Studio');
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }

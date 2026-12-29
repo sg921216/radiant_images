@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { unstable_readConfig } from 'wrangler';
 import { trialConfigs } from '../prepare-live-mail-trial';
 
 const inventory = {
@@ -16,6 +17,22 @@ const inventory = {
   probeClient: 'synthetic',
   operatorIds: [],
 };
+test('mail setup rejects production and synthetic rehearsal resources even before packaging', () => {
+  const production = unstable_readConfig({ config: 'apps/api/wrangler.acceptance.toml' });
+  const id = production.d1_databases.find(
+    (row: { binding: string }) => row.binding === 'DB',
+  )!.database_id!;
+  for (const change of [
+    { databaseId: id.toUpperCase() },
+    { mediaBucket: 'radiant-images-media' },
+    { recoveryBucket: 'ri-private-candidate-qa-recovery' },
+    { apiWorker: 'ri-cutover-rehearsal-qa-api' },
+    { webWorker: 'ri-disposable-recovery-qa-web' },
+    { operatorWorker: 'radiant-images-api' },
+  ])
+    expect.soft(() => trialConfigs({ ...inventory, ...change })).toThrow(/isolated/i);
+});
+
 test('a dormant private target needs no operator identities and disables sending on its API', () => {
   const configs = trialConfigs({ ...inventory, liveSending: false });
   expect(configs.api.vars).toMatchObject({ TRIAL_LIVE_SENDING: 'disabled' });

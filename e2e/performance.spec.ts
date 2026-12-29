@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures';
+import { errors } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { cpus, totalmem, platform, release } from 'node:os';
@@ -330,38 +331,63 @@ test('twenty independent mobile inquiries each reach acceptance within five seco
   );
   test.setTimeout(300000);
   const samples: number[] = [];
-  for (let run = 0; run < 20; run++) {
-    await preparePerformance(request);
-    const context = await browser.newContext({
+  const unconfirmedAttempts: number[] = [];
+  try {
+    for (let run = 0; run < 20; run++) {
+      await preparePerformance(request);
+      const context = await browser.newContext({
         viewport: { width: 375, height: 812 },
         deviceScaleFactor: 1,
         baseURL: webOrigin(),
         serviceWorkers: 'block',
-      }),
-      page = await context.newPage();
-    await mobileProfile(page);
-    await syntheticCaptcha(page, 200);
-    await page.goto('/contact');
-    await page.getByLabel('First name', { exact: true }).fill('Synthetic');
-    await page.getByLabel('Last name', { exact: true }).fill(`Inquiry ${run}`);
-    await page.getByLabel('Email address', { exact: true }).fill(`perf-${run}@example.invalid`);
-    await page.getByLabel('Session type', { exact: true }).selectOption({ label: 'Family' });
-    await page
-      .getByLabel('Message', { exact: true })
-      .fill(`Synthetic unique performance inquiry ${run}`);
-    await page.getByRole('button', { name: 'Complete test verification' }).click();
-    const started = performance.now();
-    await page.getByRole('button', { name: 'Send inquiry' }).click();
-    await expect(page.getByRole('status')).toContainText('accepted for delivery');
-    const elapsed = performance.now() - started;
-    samples.push(elapsed);
-    expect.soft(elapsed, `inquiry ${run + 1}`).toBeLessThan(5000);
-    await context.close();
+      });
+      try {
+        const page = await context.newPage();
+        await mobileProfile(page);
+        await syntheticCaptcha(page, 200);
+        await page.goto('/contact');
+        await page.getByLabel('First name', { exact: true }).fill('Synthetic');
+        await page.getByLabel('Last name', { exact: true }).fill(`Inquiry ${run}`);
+        await page.getByLabel('Email address', { exact: true }).fill(`perf-${run}@example.invalid`);
+        await page.getByLabel('Session type', { exact: true }).selectOption({ label: 'Family' });
+        await page
+          .getByLabel('Message', { exact: true })
+          .fill(`Synthetic unique performance inquiry ${run}`);
+        await page.getByRole('button', { name: 'Complete test verification' }).click();
+        const started = performance.now();
+        let accepted = false;
+        try {
+          await page.getByRole('button', { name: 'Send inquiry' }).click();
+          await page.getByRole('status').filter({ hasText: 'accepted for delivery' }).waitFor({
+            state: 'visible',
+            timeout: 5000,
+          });
+          accepted = true;
+        } catch (error) {
+          if (!(error instanceof errors.TimeoutError)) throw error;
+        } finally {
+          samples.push(performance.now() - started);
+          if (!accepted) unconfirmedAttempts.push(run + 1);
+        }
+        expect.soft(accepted, `inquiry ${run + 1} visible acceptance`).toBe(true);
+        expect.soft(samples[run], `inquiry ${run + 1}`).toBeLessThan(5000);
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
+    // An unconfirmed sample measures time spent waiting, never provider acceptance.
+    await info.attach('inquiry-latency.json', {
+      body: Buffer.from(
+        JSON.stringify(
+          { runner, browser: browser.version(), samples, unconfirmedAttempts },
+          null,
+          2,
+        ),
+      ),
+      contentType: 'application/json',
+    });
   }
-  await info.attach('inquiry-latency.json', {
-    body: Buffer.from(JSON.stringify({ runner, browser: browser.version(), samples }, null, 2)),
-    contentType: 'application/json',
-  });
 });
 
 test('code requests meet the separate four-second deadline with synthetic delivery', async ({

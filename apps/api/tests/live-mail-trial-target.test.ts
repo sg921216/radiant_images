@@ -89,6 +89,7 @@ async function targetFixture(trial: TrialPlan['trial']) {
     runId: 'run-a',
     artifacts,
     policyPublished: true,
+    reviewerNotified: true,
     isolationApproved: true,
     cases: [],
   };

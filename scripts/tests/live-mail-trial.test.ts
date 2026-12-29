@@ -36,6 +36,7 @@ function plan(key: TrialKey, count = 10): TrialPlan {
     artifacts: { ...artifacts },
     isolationApproved: true,
     policyPublished: true,
+    ...(key.trial === 'T073' && { reviewerNotified: true }),
     cases: Array.from({ length: count }, (_, index) => ({
       id: key.runId + '-' + index,
       tester: 'tester-' + (index % 2),
@@ -206,6 +207,32 @@ function fixture() {
     },
   };
 }
+test('T073 requires reviewer notification before claiming the target or enabling sharing', async () => {
+  for (const notified of [undefined, false]) {
+    const f = fixture();
+    const p = plan(codes);
+    if (notified === undefined) delete p.reviewerNotified;
+    else p.reviewerNotified = notified;
+    await expect(f.open(p)).rejects.toThrow(/approval/i);
+    expect(f.state.on).toBe(false);
+    expect(f.state.hold).toBeNull();
+    expect(f.objects.size).toBe(0);
+    expect(f.counts().sends).toBe(0);
+  }
+});
+
+test('T073 stops new sends if review confirmation is withdrawn and still permits off cleanup', async () => {
+  const f = fixture();
+  const p = plan(codes);
+  await f.open(p);
+  p.reviewerNotified = false;
+  await expect(runner(f).dispatch(p, p.cases[0]!.id)).rejects.toThrow(/approval/i);
+  expect(f.counts().sends).toBe(0);
+  expect(await runner(f).finish(p)).toBe('failed');
+  expect(f.state.on).toBe(false);
+  expect(f.state.hold).toBeNull();
+});
+
 test('T073 refuses an unbound delivery digest before taking the trial hold', async () => {
   const f = fixture();
   const p = plan(codes);
@@ -215,6 +242,22 @@ test('T073 refuses an unbound delivery digest before taking the trial hold', asy
   expect(f.state.hold).toBeNull();
   expect(f.counts().sends).toBe(0);
 });
+
+test.each(['recover', 'finish'] as const)(
+  'T073 %s restores off and refuses qualification after review confirmation is lost',
+  async (operation) => {
+    const f = fixture();
+    const p = plan(codes);
+    await f.open(p);
+    await cohort(f, p);
+    delete p.reviewerNotified;
+    expect(await runner(f)[operation](p)).toBe('failed');
+    expect(f.state.on).toBe(false);
+    expect(f.state.hold).toBeNull();
+    expect(f.counts().sends).toBe(10);
+    expect(f.exports()).toBe(0);
+  },
+);
 
 test.each([
   [codes, inquiry],

@@ -1,5 +1,117 @@
 # Radiant Images V1 acceptance evidence
 
+## December 29 private readiness checks
+
+Working tree based on `35f5acda54c0cb3930d44d1dbca2a85476c51c2f`. Dates below are UTC. Cloudflare access was read-only. No deployment, trial registration, sharing change, live mail or Google notification occurred.
+
+### T075 and T076 · Hosted inventory
+
+At 00:59–01:05 the private Checkpoint B Workers each served one version at 100%. SHA-256 of each downloaded module matched the local [December 15 archive](#t075-private-deployment). The web service binding selected the API below. Neither Worker had a zone route, custom domain, workers.dev endpoint, preview URL or schedule.
+
+| Worker | Active version | SHA-256 of module bytes |
+| --- | --- | --- |
+| `radiant-images-web-rehearsal` | `24c755cd-bd77-4a16-9d63-4933bb4edc0e` | `1291275e05338e32a5fbb0c17ee2eef35e6db4a1b3cabd88ddb66ae5d706e6ee` |
+| `ri-private-candidate-qa1127-api` | `1a831f1e-14d1-4184-b8ce-25f9aaa363ca` | `b1bb5746668b94a0a758830b40c809b91d7eaaf922edd8590cb202950cad1c88` |
+
+The serving API had sharing enabled and the run’s synthetic mailbox. D1 and both R2 buckets were separate from production and the live-mail trial. D1 reported migrations 0001–0004 and 38 gallery rows in order, Family 0–17, Maternity 18–28 and Newborn 29–37. This read did not repeat static asset downloads or the [owner edit and restoration](#t075-private-deployment). Preserve the pair pending the unassisted checks.
+
+The apex served branding. Both app and API custom domains pointed to the Access-protected trial tester, not the participant application. No zone Worker routes or `ri-cutover-rehearsal-*` Workers, D1 databases or R2 buckets were present. The Workers audit query from November 12 00:00 through December 29 00:59 returned 2,124 events in three pages. Three successful domain updates on December 3 linked the trial operator at 05:51:52 and the tester to the app and API at 13:48:44 and 13:48:52. These records do not establish complete historical service or legacy cache clearance. The [exposure gap](#build-exposure-inventory), hosted cutover and both rollback paths remain open.
+
+### T070, T072 and T075 · People and approvals
+
+The requester identified themselves as the tester and said the studio plans to notify Google when ready. No notification date, review decision or new live roster was supplied. No human result was inferred. The [next cohort](participant-check.md) is predeclared as five mobile and five desktop first-time visitors. Require at least nine unaided first submissions from ten starters. Record the device totals separately from Rebekah’s unassisted walkthrough and the earlier automated smoke. T074 waits for T075.
+
+The [prior copy and sample-photo approval](#owner-confirmation-and-participant-evidence) stands. Per-photo permissions, applicable guardian consent, testimonial permission and final shipped business and social details still need documented review. Pixieset passwords, download controls, favorites, gallery expiry and exclusion from search indexing remain individually unverified. The ten [001 tasks](../001-radiant-images-website/tasks.md) still open are T001, T023, T025, T057, T058, T060, T061, T063, T066 and T067.
+
+### T071 and T073 · Delivery evidence
+
+At 01:00 the script settings and the active trial version disagreed. The settings reported sending enabled. The [deployment used for handoff](#t071--fresh-inquiry-cohort-december-15) still served API version `7ea725ba-80e9-40e4-82f8-f0170ca54969` at 100%, and that version’s own bindings showed `TRIAL_LIVE_SENDING=disabled`. The private configuration at 01:01:16 had no active owner, hold, enabled run or pending edits. The production recovery signal dated December 28 03:00:06.439 showed Gmail verified with zero inquiry, authentication or image failures. This signal does not establish delivery.
+
+The sealed December 15 result for `ri-45d6553346fb` still has ten distinct requests, ten matching receipts within five minutes and a final off state. Delivery took 5.691–7.961 seconds. All three manifests differ from the [current offline package](#t065k--offline-packages). Keep the historical T071 result closed and use a fresh approved roster for the final package. There were zero new live starts.
+
+The [peak traffic fixture](evidence/t068-traffic-38-20261217.json) models 1,000 verification messages plus 20 inquiries. Add owner and ordinary mailbox use to get the required daily capacity. The local sender uses a Gmail address. If the connected account has the [personal Gmail limit](https://support.google.com/mail/answer/22839), the 500-message reference leaves a shortfall of **520 messages plus all other mail** at peak. Account class and routine mail volume need confirmation. Do not activate sharing until the applicable allowance covers the workload.
+
+### T068 · Private studio benchmark
+
+Installed Chrome 159.0.8154.112, Playwright 1.65.1, Node 24.14.0, pnpm 12.18.0. The pinned browser cache was inaccessible and downloads were blocked. Used a local Chrome channel override, workspace-local temporary directory and short drive alias for the Windows bundler. Ran `e2e/performance.spec.ts` on `chromium-desktop` with `CI=true`, `RI_GET_PROFILE=release`, `RI_STUDIO_BENCHMARK=1`, one worker and zero retries. The [sanitized record](evidence/t068-studio-38-20261229.json) includes every available timing and the complete inventory. Studio photos remained local. No mobile or desktop field percentiles were available.
+
+| Measurement | Observed result |
+| --- | --- |
+| Five cold visits on each of ten routes | Portfolio median 2,917.80 ms, verified session 2,218.56 ms. All ten medians passed. The slowest Portfolio visit took 3,195.55 ms. |
+| Maximum transfer and layout metrics | 209,305 JS bytes, 195,474 above-fold image bytes, 2,496 ms lab LCP and 0.01048 CLS rounded up. |
+| 24 GETs and three session operations, 10 warm-ups and 100 samples at concurrency five | Highest GET p95 was 392.58 ms on `/admin/pages/family`. Session view, verify and forget p95 were 55.12, 67.05 and 51.52 ms. |
+| First mobile inquiry run | Failed with “Sending your inquiry” still visible at the five-second assertion timeout. The original test aborted without its attachment. The attempt number and earlier timings were unavailable. The one-failure stop skipped the code test. |
+| Separate run after correcting the report | All 20 fresh inquiries reached visible acceptance in 880.92–1,401.87 ms. Code requests with a 200 ms synthetic provider delay had 503.41 ms measured p95 and an 823.57 ms maximum across 10 warm-ups and 100 samples. |
+
+The first failure and the [earlier matrix failure](#t068-and-t069--browser-results) stand. No causal explanation was established. The deployed participant pair cannot supply the final release CPU cohort. Its runtime reported standard usage with no explicit CPU ceiling. Subscription lookup returned HTTP 403 for missing Billing Read. No paid plan was assumed.
+
+Cloudflare D1 account analytics for December 22–28 in two contiguous queries reported zero rows written on each complete UTC day and 2,969–2,989 reads per day, with average sample interval 1. This is a possible low-load window before launch. With the [previous recovery peak](#t068--d1-restore-scheduling) of 95,275 writes, at most 4,725 other writes fit under the 100,000 reference. The projected 34,669 daily application writes would exceed it by 29,944. Verify the selected day and account allowance with Rebekah before a hosted restore.
+
+### Local regression checks
+
+- `pnpm exec vitest run scripts/tests/rehearsal-bindings.test.ts scripts/tests/private-trial-config.test.ts scripts/tests/live-mail-trial.test.ts apps/api/tests/live-mail-trial-storage.test.ts apps/api/tests/live-mail-trial-target.test.ts` first failed seven cases. Synthetic configurations accepted a production database, trial setup accepted reserved resources, the participant flag was missing and the cutover coordinator counted zero writes during a held save. The trial also opened without notification and could send after confirmation was withdrawn. The corrected configuration rejects these resource collisions, exposes the intended mode, counts one held write then zero and delivers through the synthetic mailbox. The protected gateway now refuses missing notification before acquiring ownership.
+- The initial controlled `review confirmation is lost` recovery test returned active. After the fix, recovery and finish both restored off, released the hold and exported zero passes. All 49 runner tests passed. Deploy the updated operator before a new trial.
+- In a disposable two-attempt copy of the inquiry test the controlled provider rejected attempt one. Previously this aborted the run with no latency report. The [updated test](../../e2e/performance.spec.ts) kept the expected failure, recorded 5,062.05 ms waiting on the unconfirmed first attempt and measured 885.77 ms to acceptance on the second. The separate healthy run used `-g "twenty independent|code requests meet"`. Both control reports and both studio runs passed the artifact scan.
+- Rebuilding with the CI fixture reproduced the [offline ZIP](#t065k--offline-packages) and all component digests. Six Wrangler `versions upload --no-bundle --dry-run` checks preserved the archived module bytes for the dormant mail trial and both candidate modes. These checks used local files and made no hosted changes.
+
+- `pnpm test` passed 1,231 cases in 98 files and skipped the opt-in diagnostic. After the additional recovery checks, the final eight-file run passed 108 cases, including the pinned package in both modes. The first supplied-ZIP invocation omitted two public fixture values. Repeating it with all four [CI settings](../../.github/actions/qualify-predecessor/action.yml) passed. The local Workers test plugin warned that static entry-point analysis could not traverse a Windows parent directory.
+- Lint, types, production build and repository privacy scan passed. `pnpm check` stopped when Prettier traversed an unreadable ignored Wrangler dependency directory. Explicit Prettier checks on Git’s existing tracked and nonignored files passed. The npm advisory request was denied by the shell network policy. The hosted Quality run, complete browser matrix, representative screen reader and physical devices remain unverified for this revision.
+
+## December 29 opening and recovery checks
+
+Local working tree from `35f5acda54c0cb3930d44d1dbca2a85476c51c2f`, December 28 Eastern into December 29 UTC. Node 24.14.0 and pnpm 12.18.0. All writes used local synthetic data. No deployment, mail, billing or traffic change.
+
+### T065a · Trial versions and visible portraits
+
+- `pnpm exec vitest run scripts/tests/release-config.test.ts -t "T073 requires both trial"` first accepted eight invalid records. The [candidate check](../../scripts/release-artifacts.ts) now validates both trial runtime identifiers for enabled service. The test passed with distinct trial versions and with no T073 record for sharing off.
+- `pnpm exec vitest run scripts/tests/release-gate.test.ts -t "predecessor opening checks|V1 opening checks"` failed three cases. An approved ID could still refer to a different photo, origin or size. V1 also accepted an unapproved hero. All three passed after [publication verification](../../scripts/release-publication.ts) matched each URL to the API origin, ID and variant, and checked the hero against the same approval list.
+
+### T065b and T076l · Recovery before releasing ownership
+
+With `pnpm exec vitest run apps/api/tests/release-promotion.test.ts apps/api/tests/scheduled-dispatch.test.ts -t "failed images|installation runner recovers"`, V1 and both predecessor installations finished despite the simulated derivative failure. The three tests then passed with [the image check](quickstart.md#external-derivative-checks) inside the external verification step. A failure re-blocked the hosts, paused work and kept the release claim. Production omits this synthetic check.
+
+`pnpm exec vitest run scripts/tests/recovery-images.test.ts` initially failed on four cases. A generic gateway 404, wrong cache policy, cold repeat and partial warm record could pass. Adding this file to the runner command above and adding `different serving origin` to its filter exposed four more failures when the runner omitted the origin or the helper accepted a different one. All four passed after binding the check to the actual origin. All ten helper cases passed, including competing readers, a lost reply, stale content and attempts to reuse a result.
+
+`pnpm exec vitest run apps/api/tests/scheduled-dispatch.test.ts -t "private pause capture and rollback"` passed six cases. The backup and bookmark exercises used local D1, R2 and the Worker cache. The test adapter reported a hit only when the cache returned an entry. Each exercise read all six synthetic variants twice before withdrawal, then observed three application 404s and three exact WebP 200s with the required 20-second policy. T076l needs separate ordinary DNS observations on both isolated rehearsal targets after real restores.
+
+### T065k and T069 · Local qualification
+
+The two offline packages matched [the December 28 ZIP and component hashes](#t065k--offline-packages). Both V1 modes, 49 selected legacy write tests, 43 packaged 001 tests and four packaged browser cases passed. The participant and live-mail evidence for older packages cannot qualify these builds. Protected upload inputs and provider version IDs remain outstanding.
+
+`pnpm check` passed with 1,227 tests in 98 files. The skipped opt-in diagnostic passed separately with `RI_VERIFY_DIAGNOSTIC=1`. The two-stack isolation test passed. Dependency checks reported one low finding in production and two low findings in total. The secret scan passed.
+
+I inspected 15 pages from five Chromium desktop PDFs covering print, download, revised print and download, and download without a stored ID. The baseline was $250. Only Family changed to $350.50 in the revision. The separate ID-free case showed $264.50. The revision footers agreed across print and download and no text was clipped. The short synthetic copy left substantial white space. Physical device, screen reader and final content review remain outstanding.
+
+### T068 and T069 · Browser results
+
+The local release matrix used `CI=true`, `RI_GET_PROFILE=release` and `pnpm e2e --workers=3` with Playwright 1.65.1, Chromium 159.0.8154.6, Firefox 159.0 and WebKit 27.2. Other local checks ran on the same machine. **The matrix failed** with 605 passes, 33 skips, one failure and one flaky case. `pnpm security:artifacts` cleared all 37 files.
+
+The [timing record](evidence/t068-matrix-38-20261229.json) includes the 24 GET operations, three session operations, 20 inquiries, 50 cold visits and every synthetic code-request measurement. With 38 photos and 200 clients the slowest GET p95 was 212.66 ms for `/admin/gallery`. Session view, verify and forget p95 were 122.48, 89.81 and 76.20 ms. All 20 mobile inquiries reached visible acceptance in 928.06–3,484.27 ms.
+
+Median mobile usability was 2,359.57 ms for Portfolio and 2,315.52 ms for the verified session. The largest transfers were 210,295 JS bytes and 65,404 visible image bytes. Peak lab LCP was 2,008 ms and peak CLS was 0.01048 rounded up. These visits do not provide field percentiles.
+
+Each code trial used a 200 ms synthetic provider delay, five concurrent requests, ten warm-ups and 100 measured requests. The four-second limit applies to every request including warm-ups.
+
+| Local run | Measured p95 | Maximum | At or over four seconds |
+| --- | ---: | ---: | ---: |
+| Release matrix | 4,360.35 ms | 6,445.01 ms | 6 |
+| One diagnostic retry | 2,540.53 ms | 5,485.62 ms | 4 |
+| Isolated single worker | 514.01 ms | 829.53 ms | 0 |
+
+After other suites finished, `pnpm exec playwright test e2e/performance.spec.ts -g "code requests meet" --project=chromium-desktop --workers=1 --retries=0` passed with a clean scan. The timing difference alone cannot establish a cause. The full matrix result stands and T068 and T069 remain open.
+
+WebKit desktop found an empty first name after restoring Contact in the independent-window case. Its one diagnostic retry passed. The [test](../../e2e/portfolio.spec.ts) now foregrounds Contact before entry and checks the draft immediately, while the expired form is hidden, and again after the form returns. `pnpm exec playwright test e2e/portfolio.spec.ts -g "independent Home" --repeat-each=3 --workers=3 --retries=0` passed all 15 cases across the five profiles. The separate artifact scan passed. The cause of the first failure remains unconfirmed. No application code or timing threshold changed.
+
+The separate Chromium smoke run passed all 24 desktop and mobile cases, including sender evidence, with one worker and no retries. Reproduce with `pnpm e2e:smoke --retries=0`. The smoke artifact scan passed. The isolated timing, draft and smoke checks used separate output folders to preserve the original failures.
+
+### Outstanding release conditions
+
+Read-only checks around 00:28 UTC found the apex on `radiant-images-branding`, both app and API custom domains on `ri-t071-tester`, and no zone Worker routes or Workers matching `ri-cutover-rehearsal-*`. The private web version `24c755cd-bd77-4a16-9d63-4933bb4edc0e` pointed to the private API version `1a831f1e-14d1-4184-b8ce-25f9aaa363ca` with sharing enabled and a synthetic mailbox. Neither had a public route, custom domain, workers.dev or preview URL. These December 16 deployments cannot establish the current candidate's CPU, participant results or final sharing-off behavior.
+
+The [published policy](https://radiantimagesct.com/privacy) returned 200 at 00:29 UTC with the expected Gmail sentence and December 2 date. T072 still needs confirmation of the Google review step before T073. No hosted Quality run appeared for this base revision. The repository listed only the branding and live-mail environments.
+
+With both checked-in task lists, `releaseGate` refused both promotion modes and activation, and `boundedReleaseGate` refused the predecessor at 001 T001. `checkedExposure` reported missing reviewed serving history for the app origin. The local runs do not establish that history, sole public service, hosted CPU or cost approval, photo permissions, Pixieset checks, participant outcomes or a protected cutover.
+
 ## December 28 release checks
 
 Local working tree based on `c1725c35cc367cb9913caca3b9629c31372f30d2`, Node 24.14.0 and pnpm 12.18.0. All cases used isolated data and synthetic providers. No live mail, public traffic change or deployment took place.

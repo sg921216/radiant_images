@@ -11,6 +11,7 @@ function bindings(scope: Scope, databaseId: string, webOrigin: string, apiOrigin
   const prefix = 'ri-' + scope.target + '-' + scope.run;
   if (prefix.length > 48 || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(databaseId))
     throw new Error('Invalid rehearsal configuration.');
+  checkPrivateDatabase(databaseId);
   for (const origin of [webOrigin, apiOrigin])
     if (new URL(origin).origin !== origin) throw new Error('Invalid rehearsal origin.');
   const base = unstable_readConfig({ config: resolve('apps/api/wrangler.toml') });
@@ -74,7 +75,6 @@ export function privateCandidateConfigs(
   const { apiBindings, webBindings } = bindings(scope, databaseId, webOrigin, apiOrigin);
   if (scope.target !== 'private-candidate' || !['off', 'on'].includes(pinned.mode))
     throw Error('Invalid private qualification target.');
-  checkPrivateDatabase(databaseId);
   const files = privateArtifacts(pinned, webOrigin, apiOrigin);
   return {
     api: {
@@ -103,6 +103,7 @@ export function rehearsalConfigs(
   recipients: string[],
   webOrigin: string,
   apiOrigin: string,
+  mode = 'off',
 ) {
   const { closed, prefix, apiBindings, webBindings } = bindings(
     scope,
@@ -110,7 +111,7 @@ export function rehearsalConfigs(
     webOrigin,
     apiOrigin,
   );
-  if (!recipients.length || !recipients.every(fixtureAddress))
+  if (!['on', 'off'].includes(mode) || !recipients.length || !recipients.every(fixtureAddress))
     throw Error('Invalid rehearsal configuration.');
   const vars = { REHEARSAL_TARGET: scope.target, REHEARSAL_RUN: scope.run };
   const mailbox = {
@@ -135,7 +136,13 @@ export function rehearsalConfigs(
     api: {
       ...apiBindings,
       main: resolve('scripts/private-browser/rehearsal-api.ts'),
-      vars: { ...vars, ...webBindings.vars },
+      vars: {
+        ...vars,
+        ...webBindings.vars,
+        SESSION_SHARING_ENABLED: String(mode === 'on'),
+        ...(scope.target === 'cutover-rehearsal' && { RELEASE_TARGET: apiBindings.name }),
+      },
+      version_metadata: { binding: 'RELEASE_VERSION' },
       services: [{ binding: 'REHEARSAL_MAILBOX', service: mailbox.name }],
     },
     mailbox,
@@ -144,12 +151,12 @@ export function rehearsalConfigs(
   };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const [target, run, id, addresses, web, api] = process.argv.slice(2);
+  const [target, run, id, addresses, web, api, mode] = process.argv.slice(2);
   if (!target || !run || !id || !addresses || !web || !api)
     throw new Error(
       'Pass the rehearsal target, run, D1 ID, synthetic recipients, web origin and API origin.',
     );
-  const configs = rehearsalConfigs({ target, run }, id, addresses.split(','), web, api);
+  const configs = rehearsalConfigs({ target, run }, id, addresses.split(','), web, api, mode);
   const directory = resolve('.wrangler', 'private-rehearsal', target, run);
   mkdirSync(directory, { recursive: true });
   for (const [name, config] of Object.entries(configs))

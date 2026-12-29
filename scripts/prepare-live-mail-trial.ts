@@ -70,12 +70,12 @@ export function trialConfigs(i: Inventory, pinned?: PinnedPair) {
   )
     throw Error('Two exact private HTTPS origins are required');
   const base = unstable_readConfig({ config: resolve('apps/api/wrangler.toml') });
-  if (pinned) {
-    checkPrivateDatabase(i.databaseId);
-    const resources = [...workers, i.databaseName, i.mediaBucket, i.recoveryBucket];
-    if (resources.some((name) => /^(radiant-images|ri-private-candidate)(-|$)/i.test(name)))
-      throw Error('The mail trial requires isolated Workers and storage');
-  }
+  checkPrivateDatabase(i.databaseId);
+  const resources = [...workers, i.databaseName, i.mediaBucket, i.recoveryBucket];
+  const reserved =
+    /^(radiant-images|ri-(private-candidate|cutover-rehearsal|disposable-recovery))(-|$)/i;
+  if (resources.some((name) => reserved.test(name)))
+    throw Error('The mail trial requires isolated Workers and storage');
   const files = pinned && privateArtifacts(pinned, i.webOrigin, i.apiOrigin);
   const closed = {
     account_id: i.accountId,

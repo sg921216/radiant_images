@@ -2,11 +2,13 @@ import { z } from '../packages/shared/src/validation';
 import { drained } from './release-capture';
 import { releaseSchedules, type Promotion, type ReleaseIntent } from './release-owner';
 import { sharingProof } from './release-probe';
+import type { RestoredImagesCheck } from './release-publication';
 
 type Worker = 'api' | 'web';
 type Pair = ReleaseIntent['intended'];
 type Schema = Promotion['schema'];
 type Ports = {
+  apiOrigin: string;
   control(route: string, body?: object): Promise<Response>;
   inspect(schema: Schema): Promise<unknown>;
   preflight(): Promise<void>;
@@ -23,6 +25,7 @@ type Ports = {
   bookmark(): Promise<string>;
   migrate(): Promise<void>;
   checkSite(stage: 'private' | 'external'): Promise<void>;
+  verifyRestoredImages?: RestoredImagesCheck;
   probe(pair: Pair): Promise<unknown>;
   delivery(pair: Pair, openingId: string): Promise<unknown>;
 };
@@ -390,6 +393,14 @@ export async function promoteDeployment(
       await p.verifyOpen();
       await verify(pair);
       await p.checkSite('external');
+      await p.verifyRestoredImages?.({
+        target: plan.target,
+        apiOrigin: p.apiOrigin,
+        releaseId,
+        pauseId,
+        apiVersion: pair.apiVersion,
+        webVersion: pair.webVersion,
+      });
       await verify(pair);
       running.parse(await read('schedules/status'));
       await p.verifyOpen();

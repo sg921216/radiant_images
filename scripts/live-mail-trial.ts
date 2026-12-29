@@ -21,6 +21,7 @@ export type TrialPlan = TrialKey & {
   artifacts: Artifacts;
   isolationApproved: boolean;
   policyPublished: boolean;
+  reviewerNotified?: boolean;
   cases: TrialCase[];
 };
 export type TargetState = {
@@ -118,9 +119,15 @@ function identity(p: TrialPlan) {
     )
     .digest('hex');
 }
+function approved(p: TrialPlan) {
+  // The policy changed during the open Google review. T072 also needs the notification.
+  return (
+    p.isolationApproved === true &&
+    (p.trial === 'T071' || (p.policyPublished === true && p.reviewerNotified === true))
+  );
+}
 function validate(p: TrialPlan) {
-  if (p.isolationApproved !== true || (p.trial === 'T073' && p.policyPublished !== true))
-    throw Error('Trial approval missing');
+  if (!approved(p)) throw Error('Trial approval missing');
   if (
     !manifests(p.artifacts).slice(0, 4).every(digest) ||
     (p.trial === 'T073' && p.artifacts.delivery !== p.artifacts.api) ||
@@ -358,6 +365,7 @@ export class TrialRunner {
     return 'active';
   }
   private async unchanged(p: TrialPlan, c: Claim) {
+    if (!approved(p)) return false;
     try {
       const state = await this.env.port.inspect(p);
       return held(p, state, c) && state.on === (p.trial === 'T073');
@@ -372,6 +380,7 @@ export class TrialRunner {
     if (!original || claim.phase !== 'active') throw Error('Case not open for dispatch');
     if (!(await this.unchanged(p, claim))) {
       await this.close(p, true);
+      if (!approved(p)) throw Error('Trial approval missing');
       throw Error('Delivery configuration changed');
     }
     return { original, claim };
@@ -532,6 +541,7 @@ export class TrialRunner {
     const requests = new Set(Object.values(claim.cases).map((c) => c.dispatch?.requestId));
     const status: Outcome =
       !claim.failed &&
+      approved(p) &&
       held(p, off, claim) &&
       matched === p.cases.length &&
       requests.size === matched

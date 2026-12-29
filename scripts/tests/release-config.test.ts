@@ -443,6 +443,28 @@ test.each(['true', 'false'])('rejects future trial results with sharing %s', (fl
   }),
 );
 
+test('T073 requires both trial runtime versions only when serving with sharing enabled', () =>
+  withRelease(({ qualification, evidencePath, evidence }) => {
+    const check = (versions: object, enabled: boolean) => {
+      writeFileSync(
+        evidencePath,
+        JSON.stringify({ ...evidence, t073: { ...evidence.t073, ...versions } }),
+      );
+      return qualifyCandidate({ ...qualification, SESSION_SHARING_ENABLED: String(enabled) });
+    };
+    for (const field of ['apiVersion', 'webVersion']) {
+      for (const value of [undefined, '', 'invalid version', 1]) {
+        const versions = { [field]: value };
+        expect.soft(() => check(versions, true)).toThrow(/verification/i);
+        expect(() => check(versions, false)).not.toThrow();
+      }
+    }
+    // The live trial uses its own deployments, independent of the private candidate.
+    expect(check({ apiVersion: 'trial-api', webVersion: 'trial-web' }, true)).toMatchObject({
+      verificationRunId: evidence.t073.runId,
+    });
+  }));
+
 test('an enabled pair requires matching T073 delivery and sender even with all approvals checked', () =>
   withRelease(({ archive, qualification, evidencePath, evidence, hash }) => {
     const settings = { ...qualification, SESSION_SHARING_ENABLED: 'true' };

@@ -271,6 +271,7 @@ async function exercise(from: 'on' | 'off', to: 'on' | 'off', initial = false) {
   };
   const run = (choice: 'deploy' | 'recover' | 'repair' = 'deploy') =>
     promoteDeployment(input, choice, {
+      apiOrigin: env.API_ORIGIN,
       control: async (route, body) => {
         if (route === 'release/settings/hold') interrupt('before-hold');
         const response = await f.ops.call(route, body);
@@ -328,6 +329,17 @@ async function exercise(from: 'on' | 'off', to: 'on' | 'off', initial = false) {
       checkSite: async (stage) => {
         expect(blocked).toBe(stage === 'private');
         interrupt(stage);
+      },
+      verifyRestoredImages: async (opening) => {
+        expect(opening).toMatchObject({
+          ...active,
+          target: plan.target,
+          releaseId,
+          apiOrigin: env.API_ORIGIN,
+        });
+        expect(blocked).toBe(false);
+        expect(await f.record()).toMatchObject({ phase: 'open', opening: { state: 'held' } });
+        interrupt('images');
       },
       probe: async (pair) => {
         expect((await f.ops.status()).state).toBe('running');
@@ -415,7 +427,7 @@ test.each([
   },
   20000,
 );
-test.each(['probe', 'before-hold', 'delivery', 'external'])(
+test.each(['probe', 'before-hold', 'delivery', 'external', 'images'])(
   'failed %s keeps the latest data and recovers only the verified version pair',
   async (failure) => {
     const g = await exercise(failure === 'delivery' ? 'off' : 'on', 'on');

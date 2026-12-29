@@ -10,6 +10,7 @@ import { probeSharing } from '../../../scripts/release-probe';
 import { installedPair, installPredecessor } from '../../../scripts/release-installation';
 import { rotateDeployment } from '../../../scripts/release-rotation-runner';
 import { publishPredecessor } from '../../../scripts/release-publication';
+import { recoveryImages } from '../../../scripts/cloudflare-recovery-rehearsal/recovery-images';
 import {
   ReleaseOwner,
   type ReleaseStore,
@@ -62,7 +63,7 @@ test('the production API honors the private pause before an ordinary request can
 });
 
 test.each(
-  ['backup', 'bookmark'].flatMap((strategy) =>
+  (['backup', 'bookmark'] as const).flatMap((strategy) =>
     ['current', 'empty', 'missing'].map((permissions) => ({ strategy, permissions })),
   ),
 )(
@@ -197,6 +198,39 @@ test.each(
             .bind(approved.id)
             .first<string>('category_id'))!,
         };
+    const apiOrigin = 'https://api.example.invalid';
+    const get = (path: string) =>
+      application.default.fetch(
+        new Request(apiOrigin + path),
+        { ...env, RELEASE_TARGET: 'studio' },
+        createExecutionContext(),
+      );
+    // Exercise the same six URLs against the actual Worker and local cache.
+    // No external traffic opens during this storage-level rehearsal.
+    const visible = permissions === 'current';
+    const warmed = new Set<string>();
+    const images = recoveryImages(
+      { target: 'studio', releaseId, runId: 'local', apiOrigin, restore: strategy },
+      trialStore(env.RECOVERY),
+      async (request) => {
+        const cached = await caches.default.match(request);
+        if (cached) {
+          const hit = new Response(cached.body, cached);
+          hit.headers.set('CF-Cache-Status', 'HIT');
+          return hit;
+        }
+        const response = await get(new URL(request.url).pathname);
+        if (response.ok) {
+          await caches.default.put(request, response.clone());
+          warmed.add(request.url);
+        }
+        return response;
+      },
+    );
+    if (visible) {
+      await images.warm();
+      expect(warmed.size).toBe(6);
+    }
     const removals = permissions === 'empty' ? [withdrawn, approved] : [withdrawn];
     for (const photo of removals)
       await deleteImage(
@@ -231,13 +265,6 @@ test.each(
     expect((await call(rollback, done)).status).toBe(200);
     expect((await call(rollback, command)).status).toBe(409);
     expect(await env.DB.prepare('SELECT timezone FROM site_config').first('timezone')).toBe(old);
-    const get = (path: string) =>
-      application.default.fetch(
-        new Request('https://api.example.invalid' + path),
-        { ...env, RELEASE_TARGET: 'studio' },
-        createExecutionContext(),
-      );
-    const visible = permissions === 'current';
     const feeds = ['/public/bootstrap', '/public/001/bootstrap'];
     if (!legacy) feeds.push('/public/v1/bootstrap');
     for (const path of feeds) {
@@ -255,6 +282,18 @@ test.each(
       expect(image.status).toBe(visible ? 200 : 404);
       if (visible)
         expect(new Uint8Array(await image.arrayBuffer())).toEqual(bytes(approved.webp[variant]));
+    }
+    if (visible) {
+      for (const url of warmed) expect(await caches.default.delete(url)).toBe(true);
+      await images.verifyRestoredImages({
+        ...closure,
+        target: 'studio',
+        apiOrigin,
+        apiVersion: pair.apiVersion,
+        webVersion: 'local-web',
+      });
+      const record = await trialStore(env.RECOVERY).read(images.key);
+      expect(JSON.parse(record!.value)).toMatchObject({ status: 'passed', restore: strategy });
     }
     expect(await status()).toMatchObject({ pauseId, state: 'paused', writes: { state: 'closed' } });
     expect((await env.RECOVERY.list({ prefix: 'backups/' })).objects).toHaveLength(1);
@@ -716,6 +755,7 @@ test.each(['original', 'qualified'] as const)(
     const effects: string[] = [];
     let unsafe = true,
       wrongHome = true,
+      staleDerivative = true,
       interruptBeforeOpen = true,
       uncertainBlock = false;
     const read = (stage: string) => async (req: Request) => {
@@ -782,6 +822,19 @@ test.each(['original', 'qualified'] as const)(
         approved: async () => [],
         privateRead: read('private'),
         externalRead: read('external'),
+        verifyRestoredImages: async (opening) => {
+          expect(opening).toMatchObject({
+            apiOrigin: gate.target.apiOrigin,
+            target: site.target,
+            releaseId: site.releaseId,
+            apiVersion: versions.api,
+            webVersion,
+          });
+          expect(blocked).toBe(false);
+          expect(await progress()).toMatchObject({ phase: 'open', pending: null });
+          effects.push('images');
+          if (staleDerivative) throw Error('stale derivative');
+        },
       });
     await expect(runWeb()).rejects.toThrow('lost web');
     expect(effects).toEqual(firstInstall ? ['web'] : ['block', 'web']);
@@ -827,6 +880,12 @@ test.each(['original', 'qualified'] as const)(
     expect(blocked).toBe(true);
     expect((await ops.status()).state).toBe('paused');
     wrongHome = false;
+    await expect(runWeb()).rejects.toThrow('stale derivative');
+    expect(blocked).toBe(true);
+    expect((await ops.status()).state).toBe('paused');
+    await evictDurableObject(ops.stub());
+    expect(await progress()).toMatchObject({ phase: 'block', pending: null });
+    staleDerivative = false;
     const success = await runWeb();
     expect(success).toMatchObject({
       releaseId: site.releaseId,
@@ -836,7 +895,8 @@ test.each(['original', 'qualified'] as const)(
     });
     expect(await runWeb()).toEqual(success);
     expect(effects.filter((x) => x === 'web')).toHaveLength(1);
-    expect(effects.filter((x) => x === 'open')).toHaveLength(2);
+    expect(effects.filter((x) => x === 'open')).toHaveLength(3);
+    expect(effects.filter((x) => x === 'images')).toHaveLength(2);
   },
 );
 
