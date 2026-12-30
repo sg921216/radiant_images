@@ -114,6 +114,12 @@ test('Home and footer editors publish independently and a stale sibling draft ne
     }
     await intro.fill('A new studio introduction.');
     await page.getByLabel('Hero photograph').selectOption({ label: 'General featured fixture' });
+    const preview = page.getByRole('figure', { name: 'Hero preview' });
+    await expect(preview.getByRole('img', { name: 'General featured fixture' })).toBeVisible();
+    await expect(live.locator('.home-intro img')).not.toHaveAttribute(
+      'alt',
+      'General featured fixture',
+    );
     await page.getByRole('textbox', { name: 'Service area' }).fill('River Valley portraits');
     await observePublication(
       'Home',
@@ -155,6 +161,11 @@ test('Home and footer editors publish independently and a stale sibling draft ne
       },
     );
     await page.getByLabel('Hero photograph').selectOption('');
+    await expect(preview.locator('img')).toHaveAttribute('src', '/stationery-480.webp');
+    await expect(live.locator('.home-intro img')).toHaveAttribute(
+      'alt',
+      'General featured fixture',
+    );
     await observePublication(
       'Clear hero',
       live,

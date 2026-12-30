@@ -1,5 +1,39 @@
 # Radiant Images V1 acceptance evidence
 
+### T061 · Hero photograph preview
+
+December 30 UTC, December 29 Eastern. Rebekah’s rehearsal prompted a request to see the selected photograph before saving. `pnpm exec vitest run apps/web/tests/site-editors.test.tsx -t "Home previews"` initially failed to find the current photograph. After two local Worker startup errors, the desktop `e2e/site-content.spec.ts -g "Home and footer"` check reproduced the missing preview on the old editor. The [updated editor](../../apps/web/app/routes/admin/site.tsx) uses the selected gallery card, the decorative Home artwork when cleared, and an unavailable message on image failure.
+
+The six site-editor tests and all 133 web tests passed. The same browser exercise passed in installed Chrome on both desktop and emulated mobile profiles, with zero retries. It checked selection and clearing against the unchanged visitor page before each save, then verified publication. The local test used the workspace drive alias for the Windows bundler. After Chrome exited, the two synthetic Worker processes per run required manual teardown. Lint and web and tooling type checks passed. This local change has not been deployed to the T075 pair.
+
+### T075 · Facilitated session setup
+
+December 29, 2026 UTC. The tester reported “Hosted pair and fixture checks passed. No human session started.” from `pnpm exec tsx scripts/private-browser/open-participant.ts check` on the studio workstation. The [launcher](../../scripts/private-browser/open-participant.ts) checks both [recorded versions](#t075-private-deployment) at 100%, the archived modules and 71-file inventory, schema 0004, the fictional client and synthetic addresses, 38 gallery rows, anonymous owner denial, Home, the public API and the rehearsal clock. Wrangler on the agent side could not refresh its login. The earlier edit and restore timings belong to the automated smoke.
+
+The tester then reported Ready with the Owner dashboard and a separate signed-out Home window visible. This establishes setup only. No first-time visitor was counted.
+
+**SC-004, private sharing, first attempt (December 29 UTC).** The tester reported that Rebekah shared the synthetic session and revoked the link with guidance. The separate client window opened. The tester requested a retry before confirming client access and denial. Keep this attempt as assisted practice. A separate unassisted owner walkthrough is still required.
+
+**SC-004, private sharing retry (December 30 UTC, December 29 Eastern).** On the fresh share the tester saw the synthetic client’s first name and session type. After Rebekah revoked the link and the tester reloaded the same client window it displayed “This page is not available.” The details were gone. This confirms the observed access change. The retry followed guidance and does not establish independent completion. No public edit timing or first-time visitor is counted here.
+
+**SC-004, testimonials (December 30 UTC, December 29 Eastern).** After receiving the [detailed practice steps](participant-check.md#guided-practice-for-testimonials), the tester confirmed all three changes on signed-out Home. From each **Save testimonials** click, initial publication took about 8 seconds, reversed order took about 8 seconds and restoration took about 8 seconds. These are three tester estimates. All met the 60-second visibility target in this guided exercise. The fictional examples do not establish permission for public testimonials.
+
+**SC-004, Home (December 30, 2026 UTC).** After restarting the private owner session, the tester confirmed Ready with both windows open. Rebekah followed the [guided steps](participant-check.md#guided-practice-for-the-remaining-public-edits). On H1 the new portrait, introduction and service area appeared together on signed-out Home 18.77 seconds after one save, within the 60-second target. On H2 Admin rejected a blank service area. The tester confirmed that all three H1 values remained visible. The tester timed the H3 correction at 8.2 seconds and the H4 restoration of all three values at 22.45 seconds. Both were within 60 seconds. Only the area changed on correction. All three original values matched in the reopened editor and on Home after restoration.
+
+**SC-004, social links (December 30, 2026 UTC).** The tester confirmed an empty profile list and no social links in the footer. In guided practice, Studio sample appeared on signed-out Home after 12.71 seconds. The tester confirmed the hover address matched the fictional destination. The tester reported removal in about 23.19 seconds. Both changes met the 60-second target. The tester confirmed that the original footer returned and the reopened editor showed zero profiles.
+
+**SC-004, Home description (December 30, 2026 UTC).** During guided practice, the tester observed the full sample sentence in the signed-out Home description metadata after 19.37 seconds. Restoration took 3.18 seconds. The tester confirmed that the Home metadata and reopened editor matched their respective starting values.
+
+**SC-004, categories (December 30, 2026 UTC).** The tester confirmed Studio Mini was absent from the starting Portfolio filters and Contact session types. In guided practice, the new category appeared in the Portfolio filters after 5.3 seconds and in Contact after 5.3 seconds. After removal, the Portfolio filter disappeared after 11.3 seconds and the Contact choice after about 23.1 seconds. All four observations fell within 60 seconds. The tester confirmed that both visitor lists and the reopened Admin list matched their originals.
+
+**SC-004, guided session close (December 30, 2026 UTC).** The tester confirmed the fictional client remained private, the launcher reported matching versions, and the rehearsal windows closed without warnings. All timed guided public edits and restorations appeared within 60 seconds. The guided walkthrough is complete. An unassisted SC-004 run and the separate SC-003 cohort are still required.
+
+**Local automation only.** For the [worksheet](participant-check.md) launcher, `pnpm exec vitest run scripts/tests/participant.test.ts` initially failed three assertions. A mismatched deployment was accepted, the owner gateway forwarded a visitor submission and no synthetic receiver opened. The three passed after restricting the deployment, writes and receiver. All 23 cases across this file, `private-browser.test.ts` and `rehearsal-bindings.test.ts` passed using the workspace drive alias for esbuild. An isolated Chrome check used the archived modules, local static files and fictional records. It opened Home and Admin, verified one synthetic summary, observed denial after revocation, opened the site editor and signed out. No human scores or live deliveries were inferred.
+
+**Retry support, December 30 UTC.** `pnpm exec vitest run scripts/tests/participant.test.ts -t "replacement share"` reproduced the launcher ignoring a new share when the previous client window was still open. Matching the exact private origin and new link fixed the case. The three targeted suites passed all 24 tests. A second local browser run stopped at the occupied API port during the hosted exercise. A separate disposable Chrome run on dynamically assigned test ports then verified two successive share, access and revoke cycles. The original link remained unavailable throughout the second share. The rehearsal Workers were unchanged. Focused formatting and lint, tool type checks and the repository privacy scan passed.
+
+**T070 and T072.** The tester retained the existing copy and sample-photo approval only. Final business and social details, testimonial permissions, individual photo permissions and applicable guardian consent remain outstanding. All [five Pixieset results](#owner-confirmation-and-participant-evidence) remain unverified. Keep the [Google reply](../../002-brief.md#follow-up-for-rebekah) unsent until the studio is ready. No notification or confirmation was reported.
+
 ## December 29 private readiness checks
 
 Working tree based on `35f5acda54c0cb3930d44d1dbca2a85476c51c2f`. Dates below are UTC. Cloudflare access was read-only. No deployment, trial registration, sharing change, live mail or Google notification occurred.
@@ -573,22 +607,32 @@ live sending disabled. No client mail, reviewer message or new verification requ
   See the [draft and owner checklist](../../002-brief.md#follow-up-for-rebekah).
 - **T075 / SC-004.** The owner clarified on December 15 that testing to date was
   synthetic. This supersedes the earlier interpretation that a human walkthrough had
-  been verified. Rebekah’s unassisted walkthrough still needs the tested versions,
+  been verified. The [December 29–30 guided practice](#t075--facilitated-session-setup)
+  is complete. Rebekah’s unassisted walkthrough still needs the tested versions,
   timings for each edit and a separate visitor observation on the participant build.
 - **T071 / SC-002.** The owner confirms ten verified synthetic examples. The [closed
   ten-delivery run](#t071--fresh-inquiry-cohort-december-15) has ten matching receipts
   on `ri-45d6553346fb` in 5.691–7.961 seconds. No additional deliveries were counted.
-- **T075 / SC-003.** The previous automated smoke recorded zero human starters. No
-  human starts or first-submit results by device were supplied with the confirmation.
+- **T075 / SC-003.** The previous automated smoke recorded zero human starters.
+  The [participant worksheet](participant-check.md#first-time-visitors) records the
+  December 30, 2026 UTC desktop session on the [Checkpoint B pair](#t075-private-deployment).
+  The tester confirmed the launcher reported matching serving versions on exit.
+  Web `24c755cd-bd77-4a16-9d63-4933bb4edc0e` and API `1a831f1e-14d1-4184-b8ce-25f9aaa363ca`.
   Count every first-time starter, including anyone who stops. On the same tested pair,
   require at least five starters in each device group and at least 90% unaided success
   on the first submission across both groups. Record only date, versions and totals.
 
 | Visitor group | Starters | Unaided first-submit successes | Rate |
 | --- | --- | --- | --- |
-| Mobile | Pending | Pending | Unmeasured |
-| Desktop | Pending | Pending | Unmeasured |
-| Combined | Pending | Pending | Unmeasured |
+| Mobile | 0 | 0 | Unmeasured |
+| Desktop | 1 | 0 | 0% |
+| Combined | 1 | 0 | 0% |
+
+Desktop and combined totals include zero assisted attempts, zero withdrawals before
+submission and one first-press verification failure. There were no visible acceptances
+within four minutes. The later uncertain result establishes no receipt. Four desktop
+and five mobile slots remain. All nine need unaided first-press acceptance to meet
+the planned nine out of ten threshold.
 
 The T070 Pixieset checks cover delivery of client photographs. Session details and
 verification codes in Radiant Images have separate acceptance checks.

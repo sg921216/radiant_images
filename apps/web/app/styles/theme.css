@@ -437,6 +437,42 @@ legend {
   margin-block: 1.5rem;
 }
 
+.home-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem 1.5rem;
+}
+.hero-preview {
+  margin: 0 0 0.4rem;
+  align-self: start;
+}
+.hero-preview figcaption {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.hero-preview img,
+.hero-preview p {
+  display: block;
+  width: 100%;
+  height: clamp(12rem, 26vw, 18rem);
+  object-fit: contain;
+  background: var(--taupe-wash);
+  border: 1px solid var(--line);
+}
+.hero-preview p {
+  display: grid;
+  place-items: center;
+}
+@media (min-width: 701px) {
+  .home-editor:has(.hero-preview) {
+    grid-template-columns: minmax(0, 1fr) minmax(14rem, 32%);
+  }
+  .hero-preview {
+    grid-column: 2;
+    grid-row: 1 / 4;
+  }
+}
+
 .message-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

@@ -1,4 +1,5 @@
 import { ulid } from 'ulid';
+import { useState } from 'react';
 import {
   homeInputSchema,
   pageDescriptionsInputSchema,
@@ -20,6 +21,25 @@ type Section = keyof SiteContent['editTags'];
 function publication<K extends Section>(site: SiteContent, key: K) {
   return { value: site[key], etag: site.editTags[key] };
 }
+
+function HeroPreview({ photo }: { photo: V1GalleryImage | null | undefined }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <figure className="hero-preview" aria-label="Hero preview">
+      <figcaption>Hero preview</figcaption>
+      {failed || photo === undefined ? (
+        <p role="status">Preview unavailable.</p>
+      ) : (
+        <img
+          src={photo ? photo.urls.card : '/stationery-480.webp'}
+          alt={photo?.altText ?? ''}
+          onError={() => setFailed(true)}
+        />
+      )}
+    </figure>
+  );
+}
+
 export function SiteEditor() {
   const { value: site, error, refresh } = useOwnerRead(read);
   const { value: photos, error: galleryError } = useOwnerRead(readGallery);
@@ -55,7 +75,7 @@ export function SiteEditor() {
             )}
           >
             {({ value, change, field }) => (
-              <>
+              <div className="home-editor">
                 {galleryError && <p role="alert">{galleryError}</p>}
                 <label>
                   Hero photograph
@@ -73,6 +93,14 @@ export function SiteEditor() {
                     ))}
                   </select>
                 </label>
+                {photos && (
+                  <HeroPreview
+                    key={value.heroImageId ?? 'artwork'}
+                    photo={
+                      value.heroImageId ? photos.find((p) => p.id === value.heroImageId) : null
+                    }
+                  />
+                )}
                 <label>
                   Home introduction
                   <textarea
@@ -89,7 +117,7 @@ export function SiteEditor() {
                     onChange={(e) => change({ ...value, serviceArea: e.target.value })}
                   />
                 </label>
-              </>
+              </div>
             )}
           </PublicationEditor>
           <PublicationEditor

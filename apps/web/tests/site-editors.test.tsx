@@ -1,10 +1,59 @@
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, expect, test, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Dashboard from '../app/routes/admin/dashboard';
 import Site from '../app/routes/admin/site';
+import { discovery } from './helpers/discovery';
 afterEach(() => vi.unstubAllGlobals());
+
+test('Home previews the current and draft portraits without publishing or leaving a stale image', async () => {
+  const tag = '"' + '1'.repeat(32) + '"';
+  const photos = ['Family in the park', 'Parent with a newborn'].map((altText, index) => ({
+    id: String(index + 1).repeat(26),
+    altText,
+    width: 600,
+    height: 900,
+    urls: { card: '/fixture-' + index + '.webp' },
+  }));
+  const site = {
+    home: { ...discovery.home, heroImageId: photos[0]!.id },
+    pageDescriptions: discovery.pageDescriptions,
+    socialLinks: [],
+    editTags: { home: tag, socialLinks: tag, pageDescriptions: tag },
+  };
+  const writes: string[] = [];
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input)).pathname;
+    if (init?.method && init.method !== 'GET') writes.push(path);
+    return Response.json(
+      path === '/admin/site-content' ? site : path === '/admin/gallery' ? photos : {},
+    );
+  });
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter initialEntries={['/admin/site']}>
+      <Site />
+    </MemoryRouter>,
+  );
+  const picker = await screen.findByLabelText('Hero photograph');
+  expect(await screen.findByAltText(photos[0]!.altText)).toHaveAttribute(
+    'src',
+    photos[0]!.urls.card,
+  );
+  await user.selectOptions(picker, photos[1]!.id);
+  expect(screen.queryByAltText(photos[0]!.altText)).toBeNull();
+  const preview = screen.getByAltText(photos[1]!.altText);
+  expect(preview).toHaveAttribute('src', photos[1]!.urls.card);
+  fireEvent.error(preview);
+  expect(screen.getByText('Preview unavailable.')).toBeVisible();
+  await user.selectOptions(picker, '');
+  expect(screen.queryByText('Preview unavailable.')).toBeNull();
+  expect(screen.getByAltText('')).toHaveAttribute('src', '/stationery-480.webp');
+  await user.selectOptions(picker, photos[1]!.id);
+  expect(screen.getByAltText(photos[1]!.altText)).toBeVisible();
+  expect(writes).toEqual([]);
+});
 
 test.each(['lost reply', 'unavailable readback', 'expired session', 'sign-out'] as const)(
   'social draft recovery after a %s',
