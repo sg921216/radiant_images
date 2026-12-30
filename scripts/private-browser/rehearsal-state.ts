@@ -1,4 +1,9 @@
 import type { EmailMessage, EmailOutcome } from '../../apps/api/src/services/email';
+import { apiOrigin, webOrigin } from './gateway';
+
+export function participantOrigins(target: string, web: string, api: string, sharing: boolean) {
+  return target === 'private-candidate' && web === webOrigin && api === apiOrigin && sharing;
+}
 
 export type Scope = { target: string; run: string };
 export type ClockStore = {

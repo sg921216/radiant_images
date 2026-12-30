@@ -6,6 +6,45 @@ December 30 UTC, December 29 Eastern. Rebekah’s rehearsal prompted a request t
 
 The six site-editor tests and all 133 web tests passed. The same browser exercise passed in installed Chrome on both desktop and emulated mobile profiles, with zero retries. It checked selection and clearing against the unchanged visitor page before each save, then verified publication. The local test used the workspace drive alias for the Windows bundler. After Chrome exited, the two synthetic Worker processes per run required manual teardown. Lint and web and tooling type checks passed. This local change has not been deployed to the T075 pair.
 
+### T075 inquiry diagnostics
+
+December 30, 2026 UTC. A separate automated Chrome exercise on the [private Checkpoint B pair](#t075-private-deployment) reproduced both messages with fresh fictional details. Entry and exit versions matched. No participant started and no original inquiry was replayed. The launcher's existing setup check passed but does not exercise inquiry submission.
+
+1. **Verification.** The first press reached the API and returned HTTP 400 with `captcha_invalid` before mail dispatch. The archived Contact page uses a Turnstile test sitekey. [Cloudflare's testing guide](https://developers.cloudflare.com/turnstile/troubleshooting/testing/#validation-response) documents that a successful test response reports `example.com` and omits the action. The [verifier](../../apps/api/src/services/turnstile.ts) requires the configured hostname (`127.0.0.1` here) and action `inquiry`. Even a successful test response cannot satisfy both checks. The remote secret and raw provider response were not inspected.
+2. **Second press after rejection.** The [launcher](../../scripts/private-browser/open-participant.ts) closed its first listener. The next [subscription](../../scripts/private-browser/participant.ts) failed before the second API call. The gateway returned an empty HTTP 502 and the [form](../../apps/web/app/components/forms/InquiryForm.tsx) displayed **Check before sending again**. The browser made two form requests and the API received one. A separate no-send check found the receiver unavailable 3, 15 and 45 seconds after closing it locally, then available at 63 seconds. This matches the [synthetic mailbox](../../scripts/private-browser/mailbox.ts) one-minute timeout.
+3. **Evidence limits.** The private database showed zero `inquiry.send` audit events for the day before and after the diagnostic. There is no per-request trace for Desktop 1. Retain the observed failure and unknown receipt. The 46 tests in the inquiry API, inquiry form and participant suites passed locally. They did not establish hosted submission readiness.
+
+Before resuming, verify a separate synthetic first-press acceptance and an immediate retry after a definite verification rejection. Confirm one synthetic receipt per accepted inquiry, unchanged production verification, and no automatic retries on uncertain results. Recheck and record any changed deployment pair separately before using it for participant evidence.
+
+### T075 local inquiry check
+
+December 30, 2026 UTC. The initial tests found no simulated verification setting or explicit receiver release. After correcting the local harness request format, the first synthetic inquiry returned 502 instead of 202. The [private rehearsal API](../../scripts/private-browser/rehearsal-api.ts) now simulates the provider only for the exact test widget token on the isolated, sharing-enabled loopback candidate. The normal hostname and action checks still run. The [tester](../../scripts/private-browser/fixture-runner.ts) releases an unused subscription by ID. A delayed release cannot detach its replacement. The gateway reports a definite failure if it cannot attach a receiver before dispatch and preserves uncertainty after a lost API response.
+
+The [repeatable local check](../../scripts/private-browser/participant-local.ts) used the archived Contact page in Chrome and disposable Workers with a new local database. The first local browser setup missed static assets until the harness routed them to the asset binding. The completed check observed HTTP 202 on first press, a deliberate HTTP 400 verification rejection in a fresh browser context, explicit mailbox release and an immediate HTTP 202 on correction. Both accepted inquiries displayed the thank-you heading and matched separate synthetic receipts. The database recorded exactly two successful sends. All 72 tests across the participant, private browser, rehearsal bindings, inquiry API and inquiry form suites passed. TypeScript and focused lint passed.
+
+**Studio confirmation, December 30, 2026.** The facilitator independently ran `local-check` and reported that the Checkpoint B modules, all 71 assets and the isolated fixture identity matched. First submission and immediate retry passed with two synthetic receipts. No hosted session started. The visitor totals are unchanged.
+
+The hosted check against the December 15 pair stopped at mailbox release support before any inquiry or human session. No hosted deployment changed. T075 remains open pending the [hosted checks](participant-check.md#before-resuming-hosted-sessions) and human evidence. The local exercise adds zero starters.
+
+### T075 December 30 private refresh
+
+December 30, 2026 UTC. The operator authorized updating only the private rehearsal. The [launcher](../../scripts/private-browser/open-participant.ts) retains the original archive checks and pins the three new module digests and all four serving versions. The December 15 web version and its 71 assets were retained. The API, mailbox and tester were built from the working tree based on `8fdafd2` with the rehearsal fixes. Wrangler 4.162.0 staged the modules without rebundling. Existing bindings and runtime settings matched before activation, with only the simulated verification setting added to the rehearsal API. All three changes were activated at 100% on the isolated private candidate. No production deployment or live delivery was involved.
+
+| Private Worker | Serving version | SHA-256 of archived module used for upload |
+| --- | --- | --- |
+| Web, unchanged | `24c755cd-bd77-4a16-9d63-4933bb4edc0e` | `1291275e05338e32a5fbb0c17ee2eef35e6db4a1b3cabd88ddb66ae5d706e6ee` |
+| API | `be9672d6-2c82-488b-9c7b-d404bbbd2f3a` | `d94b70098011f084798cb130b83fe2a0dd4df1752d7ce5910f16afdc1e71dfe5` |
+| Mailbox | `19a9bd84-cafb-44c0-b6b5-bb7ab07217a9` | `cf68bf8b027c59b711fd1c99b5134ac61a6a6ff673fb8025d99e3b2534734b7a` |
+| Tester | `61ababbe-64c9-4e9b-86a5-cf791df74846` | `87a759f4364964b633eef47ce4cce484791994c6c6afed06506d35cd10ed779d` |
+
+**Hosted owner smoke, 19:05 UTC.** Schema 0004 and anonymous owner denial were checked. In Chrome 159 a synthetic service area edit appeared in the separate signed-out Home window after 23.109 seconds. Restoration took 25.044 seconds. The reopened editor and database matched the original, the marker disappeared and sign-out returned HTTP 204. This was automated, separate from the unassisted owner exercise.
+
+**Local desktop repeat.** Chrome followed Home → Family → Contact, checked Connecticut and entered a fictional four-person outdoor weekend inquiry. First submission and a separate deliberate verification rejection with immediate recovery passed. Two synthetic receipts were observed in disposable local storage. Desktop 1 remains recorded on the earlier pair. No new visitor was counted.
+
+**Facilitator repeat, local desktop.** In a separate local practice session, the facilitator confirmed the Family page and service area, completed the form and observed “Thank you for getting in touch” and the delivery acceptance message. The local launcher observed a synthetic receipt. The practice server shut down and its disposable database was removed. This was guided practice, separate from the original first-time visitor result.
+
+**Hosted submission check, 19:09 UTC.** The [browser check](../../scripts/private-browser/participant-browser.ts) passed on the refreshed private deployment. It checked first-press HTTP 202 and visible acceptance, followed by a new fictional inquiry with a deliberate HTTP 400 verification rejection, immediate successful correction and a second visible acceptance. Both accepted requests matched synthetic receipts. The private audit showed exactly two successful inquiry sends in that minute. The web, API, tester and mailbox versions matched before and after the check. All 61 directly served static files matched their archived bytes within the 71-file web inventory. The 72 focused tests passed locally. These are automated checks with zero human starters and no live-mail evidence.
+
 ### T075 · Facilitated session setup
 
 December 29, 2026 UTC. The tester reported “Hosted pair and fixture checks passed. No human session started.” from `pnpm exec tsx scripts/private-browser/open-participant.ts check` on the studio workstation. The [launcher](../../scripts/private-browser/open-participant.ts) checks both [recorded versions](#t075-private-deployment) at 100%, the archived modules and 71-file inventory, schema 0004, the fictional client and synthetic addresses, 38 gallery rows, anonymous owner denial, Home, the public API and the rehearsal clock. Wrangler on the agent side could not refresh its login. The earlier edit and restore timings belong to the automated smoke.
@@ -615,7 +654,10 @@ live sending disabled. No client mail, reviewer message or new verification requ
   on `ri-45d6553346fb` in 5.691–7.961 seconds. No additional deliveries were counted.
 - **T075 / SC-003.** The previous automated smoke recorded zero human starters.
   The [participant worksheet](participant-check.md#first-time-visitors) records the
-  December 30, 2026 UTC desktop session on the [Checkpoint B pair](#t075-private-deployment).
+  December 30, 2026 UTC desktop session on the [original Checkpoint B pair](#t075-private-deployment).
+  The [December 30 refresh](#t075-december-30-private-refresh) has zero human starters so far.
+  Record each subsequent starter against the serving pair and retain the original failure
+  in the overall totals. Report same-build evidence separately.
   The tester confirmed the launcher reported matching serving versions on exit.
   Web `24c755cd-bd77-4a16-9d63-4933bb4edc0e` and API `1a831f1e-14d1-4184-b8ce-25f9aaa363ca`.
   Count every first-time starter, including anyone who stops. On the same tested pair,

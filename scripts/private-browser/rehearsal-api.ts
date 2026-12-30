@@ -4,7 +4,7 @@ export { ReleaseOperations } from '../../apps/api/src/releaseOperations';
 import type { Env } from '../../apps/api/src/env';
 import { productionRuntime, type Runtime } from '../../apps/api/src/services/runtime';
 import type { EmailOutcome } from '../../apps/api/src/services/email';
-import { scopeKey, type Scope } from './rehearsal-state';
+import { participantOrigins, scopeKey, type Scope } from './rehearsal-state';
 import { rehearsalWriteDatabase } from './write-barrier';
 export { JpegValidator, GalleryMutations, BulkReads } from '../../apps/api/src';
 
@@ -19,12 +19,27 @@ type Bindings = Env & {
   REHEARSAL_TARGET: string;
   REHEARSAL_RUN: string;
   REHEARSAL_MAILBOX: Fetcher;
+  REHEARSAL_TURNSTILE?: string;
 };
 function rehearsalRuntime(bindings: Bindings): Runtime {
   const scope: Scope = { target: bindings.REHEARSAL_TARGET, run: bindings.REHEARSAL_RUN };
   scopeKey(scope);
   if (typeof bindings.REHEARSAL_MAILBOX?.fetch !== 'function')
     throw new Error('Missing rehearsal mailbox.');
+  const simulated = bindings.REHEARSAL_TURNSTILE === 'simulated';
+  if (
+    bindings.REHEARSAL_TURNSTILE !== undefined &&
+    (!simulated ||
+      bindings.TRIAL_TARGET !== undefined ||
+      bindings.RELEASE_TARGET !== undefined ||
+      !participantOrigins(
+        scope.target,
+        bindings.WEB_ORIGIN,
+        bindings.API_ORIGIN,
+        bindings.SESSION_SHARING_ENABLED === 'true',
+      ))
+  )
+    throw new Error('Invalid verification fixture.');
   function call(path: string, body?: unknown) {
     return bindings.REHEARSAL_MAILBOX.fetch('https://fixture.invalid/' + path, {
       method: body ? 'POST' : 'GET',
@@ -38,6 +53,23 @@ function rehearsalRuntime(bindings: Bindings): Runtime {
   }
   return {
     ...productionRuntime,
+    // Only this private Worker supplies the test provider. The API still checks
+    // success, the exact hostname and the inquiry action before any delivery.
+    fetch(input, init) {
+      if (!simulated || input !== 'https://challenges.cloudflare.com/turnstile/v0/siteverify')
+        return productionRuntime.fetch(input, init);
+      const accepted =
+        init?.method === 'POST' &&
+        init.body instanceof URLSearchParams &&
+        init.body.get('response') === 'XXXX.DUMMY.TOKEN.XXXX';
+      return Promise.resolve(
+        Response.json(
+          accepted
+            ? { success: true, hostname: new URL(bindings.WEB_ORIGIN).hostname, action: 'inquiry' }
+            : { success: false },
+        ),
+      );
+    },
     async proofTime() {
       const response = await call('clock');
       if (!response.ok) throw new Error('Missing rehearsal clock.');

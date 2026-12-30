@@ -4,7 +4,29 @@
 
 ## Open the private rehearsal
 
-Use the studio workstation with the December 15 archive, the project dependencies, Chrome and the operator’s authenticated Wrangler account. From the project root in PowerShell run
+**Hosted checks passed on December 30.** The [private refresh](acceptance.md#t075-december-30-private-refresh) keeps the archived web build and updates the private API, mailbox and tester. The next unused desktop slot is **Desktop 2**. Keep Desktop 1 with the previous API version. Do not replay that inquiry or count a diagnostic as a visitor.
+
+To check the fixes locally, use the December 15 archive and Chrome on the studio workstation. This runs the archived Contact page against disposable Workers and a fresh synthetic database.
+
+```powershell
+pnpm exec tsx scripts/private-browser/open-participant.ts local-check
+```
+
+Expect **Local first submission and immediate retry passed. Two synthetic receipts.** This checks the test widget, public acceptance screen and mailbox. It cannot qualify a hosted build.
+
+For an interactive local repeat, run `pnpm exec tsx scripts/private-browser/open-participant.ts local-desktop`. Wait for **Ready for local desktop practice**. The launcher checks the family journey, then opens a fresh Home window. If the window is hidden, open `http://127.0.0.1:4273/` in a fresh Chrome Incognito window on the same computer. Confirm the terminal says **local desktop practice** before entering anything. Only one launcher can use the loopback ports at a time.
+
+Use a new fictional identity. Check Family and Connecticut, open Contact, and ask about an outdoor weekend session for four. Click **Send inquiry** once. Confirm the visible thank-you screen and **Local synthetic receipt observed** in the terminal. Close the practice browser and let the launcher exit before starting a hosted session.
+
+### Before resuming hosted sessions
+
+Steps 1 and 2 passed on December 30. Repeat them for a changed build. For the verified versions, proceed to the appropriate owner or visitor launcher. Keep the windows and terminal private during setup.
+
+1. Update the private mailbox, tester and rehearsal API together using the [private rehearsal configuration](../../scripts/private-browser/prepare-rehearsal.ts). Use the isolated sharing-enabled loopback target with its synthetic recipients. Keep the original archive and deployment evidence. Record and pin the refreshed artifacts, digest and serving versions in the [launcher](../../scripts/private-browser/open-participant.ts). Repeat the private owner edit and restoration check on the refreshed pair.
+2. Run `pnpm exec tsx scripts/private-browser/open-participant.ts check`. Require both first submission and immediate retry to pass, with a matching synthetic receipt and visible acceptance for each. Stop on any failure. Do not manually resubmit an uncertain inquiry.
+3. Each owner or desktop launch runs a fresh first-press check in a separate browser before **Ready**. A full check uses three inquiry attempts. The private API permits five attempts per ten-minute window. If the launcher reports insufficient capacity, wait until the next window before starting a visitor. Keep all automated attempts out of the participant totals.
+
+Use the studio workstation with the December 15 archive, the December 30 private module archive, the project dependencies, Chrome and the operator’s authenticated Wrangler account. From the project root in PowerShell run
 
 ```powershell
 pnpm exec tsx scripts/private-browser/open-participant.ts owner
@@ -22,9 +44,11 @@ The operator verifies the private Checkpoint B deployment against the build and 
 | --- | --- |
 | Recorded baseline, UTC | [December 16 smoke](acceptance.md#t075-private-deployment) on the December 15 refresh, source based on `78d70ce` plus local mail guard, fixture `qa1127` |
 | Web version and digests | `24c755cd-bd77-4a16-9d63-4933bb4edc0e` · [module and 71-file asset inventory](acceptance.md#t075-private-deployment) |
-| API version and digest | `1a831f1e-14d1-4184-b8ce-25f9aaa363ca` · [module and schema 0004](acceptance.md#t075-private-deployment) |
-| Last hosted inventory | [December 29, 00:59–01:05 UTC](acceptance.md#t075-and-t076--hosted-inventory) · isolated storage, sharing on, synthetic mailbox, 38 portraits |
-| Automated smoke only | Edit visible in 23.609 s. Restoration visible in 25.079 s. Editor and database matched the original. |
+| Desktop 1 original API | `1a831f1e-14d1-4184-b8ce-25f9aaa363ca` · [module and schema 0004](acceptance.md#t075-private-deployment) |
+| December 30 refreshed API | `be9672d6-2c82-488b-9c7b-d404bbbd2f3a` · [module, mailbox and tester versions](acceptance.md#t075-december-30-private-refresh) |
+| December 30 automated owner smoke | Edit visible in 23.109 s. Restoration visible in 25.044 s. Editor and database matched the original. |
+| December 30, 19:09 UTC | [Hosted first submission, rejection and immediate retry passed](acceptance.md#t075-december-30-private-refresh). Two matching synthetic receipts, 38 portraits, all four serving versions verified. |
+| December 16 automated smoke | Edit visible in 23.609 s. Restoration visible in 25.079 s. Editor and database matched the original. |
 | December 29 UTC, tester terminal | [Hosted pair and fixture checks passed](acceptance.md#t075--facilitated-session-setup). Verify the visible baseline before starting and keep both versions unchanged. |
 
 Wait for both changes to appear within 60 seconds each and verify restoration before starting. If the pair changes, preserve all prior observations separately and repeat the deployment checks. Keep the tester’s working copy private. Transfer dated results and build references to [acceptance](acceptance.md#owner-confirmation-and-participant-evidence) without names, contact details, codes, private URLs or screenshots.
@@ -56,7 +80,7 @@ Stop the timer when acceptance appears. Record the first attempt even if a later
 
 **Desktop 1, December 30, 2026 UTC.** The visitor chose a session, reached Contact and filled out the form in 3 minutes 50 seconds (230 seconds). The first send prompted verification. After further clicks the visitor saw **Check before sending again** and stopped without help. Receipt is unknown. The preparation time does not establish acceptance within four minutes. Keep this first-press failure in the cohort. Do not resend this inquiry. The launcher reported matching versions on exit.
 
-**Before the next visitor.** Check verification, submission and visible acceptance using a separate synthetic inquiry on the same rehearsal pair. Keep diagnostics outside the cohort. The next unused slots are Desktop 2 and Mobile 1.
+**Desktop 1 follow-up.** A [diagnostic](acceptance.md#t075-inquiry-diagnostics) reproduced the verification rejection and subsequent warning on the earlier private pair. The [refreshed hosted checks and local practice](acceptance.md#t075-december-30-private-refresh) passed. Neither changes the original score. The next unused slots are Desktop 2 and Mobile 1. Record the build for each session and report results from different builds separately.
 
 Report starters, assistance, abandonments, unaided first-press successes and rates for each group and overall. Require at least five starters per group and 90% combined, or nine successes for ten starters. Separately record whether each inquiry took under four minutes for [001](../001-radiant-images-website/plan.md#human-acceptance-protocol-a2). A form success establishes no live mailbox receipt.
 

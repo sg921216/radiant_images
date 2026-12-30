@@ -10,6 +10,104 @@ import { ownerHeaders } from '../../apps/api/tests/helpers/owner';
 import { SERVICE_CATEGORY_IDS } from '../../packages/shared/src';
 import { rehearsalConfigs } from '../private-browser/prepare-rehearsal';
 import { scopeKey } from '../private-browser/rehearsal-state';
+import { apiOrigin, webOrigin } from '../private-browser/gateway';
+import { subscribe } from '../private-browser/participant';
+
+test('private inquiry accepts the test widget once, rejects an invalid token and immediately recovers', async () => {
+  const recipient = 'inquiries@example.invalid';
+  const { api, tester, mailbox } = rehearsalConfigs(
+    { target: 'private-candidate', run: 'participant-test' },
+    crypto.randomUUID(),
+    [recipient],
+    webOrigin,
+    apiOrigin,
+    'on',
+  );
+  const directory = await mkdtemp(join(await realpath(tmpdir()), 'ri-inquiry-test-'));
+  const workers = [];
+  const misconfigured = {
+    ...api,
+    name: 'ri-wrong-target',
+    vars: { ...api.vars, REHEARSAL_TARGET: 'cutover-rehearsal' },
+  };
+  for (const config of [api, tester, mailbox, misconfigured]) {
+    const configPath = join(directory, config.name + '.jsonc');
+    await writeFile(configPath, JSON.stringify(config));
+    workers.push({
+      configPath,
+      ...(config === api && { vars: { RATE_LIMIT_KEY: 'synthetic-rate-key-only' } }),
+    });
+  }
+  const server = createTestHarness({ root: directory, workers });
+  try {
+    await server.listen();
+    const refused = await server.getWorker(misconfigured.name).fetch('/public/v1/bootstrap');
+    expect(refused.status).toBe(503);
+    const app = server.getWorker<Env & { REHEARSAL_MAILBOX: Fetcher }>(api.name);
+    const observer = server.getWorker(tester.name);
+    await app.applyD1Migrations('DB');
+    const env = await app.getEnv();
+    await seedLocalDatabase(env.DB, true);
+    const send = (firstName: string, turnstileToken = 'XXXX.DUMMY.TOKEN.XXXX') =>
+      app.fetch('/inquiries', {
+        method: 'POST',
+        headers: { Origin: webOrigin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          firstName,
+          lastName: 'Example',
+          email: 'diagnostic@example.invalid',
+          contactMethod: 'email',
+          sessionTypeId: SERVICE_CATEGORY_IDS.family,
+          turnstileToken,
+        }),
+      });
+    let previous: string | undefined;
+    const control = (path: string, body: string) =>
+      observer.fetch(path, {
+        method: 'POST',
+        body,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    const open = () =>
+      subscribe(async (req) => {
+        const path = new URL(req.url).pathname;
+        const body = await req.text();
+        if (path === '/unsubscribe') previous = body;
+        const response = await control(path, body);
+        return new Response(response.body as ReadableStream<Uint8Array> | null, {
+          status: response.status,
+        });
+      }, recipient);
+    const first = await open();
+    expect((await send('First')).status).toBe(202);
+    expect((await first.read()).includes('First name: First')).toBe(true);
+    const rejected = await open();
+    const failure = await send('Second', 'not-the-test-token');
+    expect(failure.status).toBe(400);
+    expect(await failure.json()).toMatchObject({ error: { code: 'captcha_invalid' } });
+    await rejected.close();
+    expect(previous).toBeDefined();
+    const senderRelease = await env.REHEARSAL_MAILBOX.fetch('https://fixture.invalid/unsubscribe', {
+      method: 'POST',
+      body: previous!,
+      headers: { 'X-Rehearsal-Target': 'private-candidate', 'X-Rehearsal-Run': 'participant-test' },
+    });
+    expect(senderRelease.status).toBe(404);
+    const retry = await open();
+    // A delayed release cannot detach the replacement listener.
+    expect((await control('/unsubscribe', previous!)).status).toBe(204);
+    expect((await send('Second')).status).toBe(202);
+    expect((await retry.read()).includes('First name: Second')).toBe(true);
+    expect(
+      await env.DB.prepare(
+        "SELECT count(*) n FROM audit_events WHERE action='inquiry.send' AND outcome='ok'",
+      ).first('n'),
+    ).toBe(2);
+  } finally {
+    await server.close();
+    await rm(directory, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 });
+  }
+}, 90000);
 
 test('synthetic rehearsal targets reject the production database before generating bindings', () => {
   const production = unstable_readConfig({ config: 'apps/api/wrangler.acceptance.toml' });

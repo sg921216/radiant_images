@@ -6,9 +6,13 @@ export default {
   async fetch(request: Request, env: Bindings) {
     const path = new URL(request.url).pathname;
     if (
-      !['POST /clock', 'GET /clock', 'POST /subscribe', ...barrierControls].includes(
-        request.method + ' ' + path,
-      )
+      ![
+        'POST /clock',
+        'GET /clock',
+        'POST /subscribe',
+        'POST /unsubscribe',
+        ...barrierControls,
+      ].includes(request.method + ' ' + path)
     )
       return new Response(null, { status: 404 });
     const scope = { target: env.REHEARSAL_TARGET, run: env.REHEARSAL_RUN };

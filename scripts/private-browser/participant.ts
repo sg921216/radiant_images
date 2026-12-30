@@ -60,6 +60,38 @@ export function requireDeployment(
   );
 }
 
+export async function observedSend(
+  fetchTester: (request: Request) => Promise<Response>,
+  recipient: string,
+  send: () => Promise<Response>,
+  observe: (body: string) => void | Promise<void>,
+) {
+  const receiver = await subscribe(fetchTester, recipient).catch(() => null);
+  // Only this failure is known to precede dispatch. Never retry or label
+  // a lost API response or a missing receipt as a definite rejection.
+  if (!receiver)
+    return Response.json(
+      {
+        error: {
+          code: 'email_not_sent',
+          retryable: true,
+          message: 'The rehearsal mailbox is unavailable. Nothing was sent.',
+        },
+      },
+      {
+        status: 502,
+        headers: { 'Access-Control-Allow-Origin': webOrigin, 'Cache-Control': 'no-store' },
+      },
+    );
+  try {
+    const response = await send();
+    if (response.ok) await observe(await receiver.read());
+    return response;
+  } finally {
+    await receiver.close();
+  }
+}
+
 // The private tester sends a blank ready line, then at most one message before closing.
 // Both lines can arrive in the same chunk. Never print, persist or retry a delivery.
 export async function subscribe(
@@ -67,13 +99,16 @@ export async function subscribe(
   recipient: string,
 ) {
   assert(fixtureAddress(recipient));
-  const response = await fetchTester(
-    new Request('https://fixture.invalid/subscribe', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ recipient }),
-    }),
-  );
+  const subscriptionId = crypto.randomUUID();
+  const control = (path: 'subscribe' | 'unsubscribe') =>
+    fetchTester(
+      new Request('https://fixture.invalid/' + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recipient, subscriptionId }),
+      }),
+    );
+  const response = await control('subscribe');
   assert(response.ok && response.body);
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -89,7 +124,18 @@ export async function subscribe(
     buffer = buffer.slice(end + 1);
     return value;
   }
-  const close = () => reader.cancel().catch(() => {});
+  // Cancelling the local stream alone may not reach a remote Durable Object.
+  // Successful delivery already detaches the listener at the source.
+  let delivered = false;
+  let closing: Promise<void> | undefined;
+  async function release() {
+    try {
+      if (!delivered) assert((await control('unsubscribe')).status === 204);
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+  }
+  const close = () => (closing ??= release());
   try {
     assert((await line()) === '', 'Synthetic receiver unavailable');
   } catch (error) {
@@ -105,6 +151,7 @@ export async function subscribe(
           message.to === recipient && typeof message.body === 'string',
           'Unexpected synthetic message',
         );
+        delivered = true;
         return message.body;
       } finally {
         await close();

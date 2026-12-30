@@ -1,11 +1,94 @@
 import { expect, test, vi } from 'vitest';
 import { apiOrigin, webOrigin } from '../private-browser/gateway';
+import { rehearsalConfigs } from '../private-browser/prepare-rehearsal';
 import {
   newClientLink,
+  observedSend,
   participantRequest,
   requireDeployment,
   subscribe,
 } from '../private-browser/participant';
+
+test('a busy receiver returns a readable definite failure without posting or retrying', async () => {
+  const send = vi.fn();
+  const result = await observedSend(
+    async () => new Response(null, { status: 409 }),
+    'test@example.invalid',
+    send,
+    vi.fn(),
+  );
+  expect(send).not.toHaveBeenCalled();
+  expect(result.status).toBe(502);
+  expect(result.headers.get('Access-Control-Allow-Origin')).toBe(webOrigin);
+  expect(await result.json()).toMatchObject({ error: { code: 'email_not_sent', retryable: true } });
+});
+
+test('a lost response after dispatch stays uncertain and never triggers another send', async () => {
+  const send = vi.fn(async () => {
+    throw Error('lost response');
+  });
+  const tester = vi.fn(async (request: Request) =>
+    new URL(request.url).pathname === '/subscribe'
+      ? new Response('\n')
+      : new Response(null, { status: 204 }),
+  );
+  await expect(observedSend(tester, 'test@example.invalid', send, vi.fn())).rejects.toThrow(
+    'lost response',
+  );
+  expect(send).toHaveBeenCalledOnce();
+  expect(tester).toHaveBeenCalledTimes(2);
+});
+
+test('a success response without a matching synthetic receipt stops preflight', async () => {
+  const send = vi.fn(async () => Response.json({ status: 'sent' }, { status: 202 }));
+  const observe = vi.fn();
+  const tester = async (request: Request) =>
+    new URL(request.url).pathname === '/subscribe'
+      ? new Response(
+          '\n' + JSON.stringify({ to: 'another@example.invalid', body: 'wrong delivery' }) + '\n',
+        )
+      : new Response(null, { status: 204 });
+  await expect(observedSend(tester, 'test@example.invalid', send, observe)).rejects.toThrow(
+    'Unexpected synthetic message',
+  );
+  expect(observe).not.toHaveBeenCalled();
+  expect(send).toHaveBeenCalledOnce();
+});
+
+test('only the isolated loopback owner/visitor rehearsal opts into simulated verification', () => {
+  function vars(target = 'private-candidate', web = webOrigin, api = apiOrigin, mode = 'on') {
+    return rehearsalConfigs(
+      { target, run: 'test' },
+      crypto.randomUUID(),
+      ['test@example.invalid'],
+      web,
+      api,
+      mode,
+    ).api.vars;
+  }
+  expect(vars()).toHaveProperty('REHEARSAL_TURNSTILE', 'simulated');
+  for (const other of [
+    vars('cutover-rehearsal'),
+    vars('disposable-recovery'),
+    vars(undefined, 'https://example.invalid'),
+    vars(undefined, undefined, 'https://api.example.invalid'),
+    vars(undefined, undefined, undefined, 'off'),
+  ])
+    expect(other).not.toHaveProperty('REHEARSAL_TURNSTILE');
+});
+
+test('closing an unused listener explicitly releases its own subscription exactly once', async () => {
+  const calls: Request[] = [];
+  const listener = await subscribe(async (request) => {
+    calls.push(request);
+    return calls.length === 1 ? new Response('\n') : new Response(null, { status: 204 });
+  }, 'fixture@example.invalid');
+  await Promise.all([listener.close(), listener.close()]);
+  expect(calls.map((r) => new URL(r.url).pathname)).toEqual(['/subscribe', '/unsubscribe']);
+  const subscription = await calls[0]!.json();
+  expect(subscription).toHaveProperty('subscriptionId', expect.any(String));
+  expect(await calls[1]!.json()).toEqual(subscription);
+});
 
 test('a replacement share opens a fresh window while the revoked one stays available for observation', () => {
   const old = webOrigin + '/s/' + 'a'.repeat(64);

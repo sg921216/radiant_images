@@ -34,7 +34,7 @@ function forward(request: Request, env: MailboxEnv, role: 'sender' | 'tester') {
   const allowed =
     role === 'sender'
       ? ['GET /clock', 'POST /deliver', 'POST /write-barrier/arrive']
-      : ['GET /clock', 'POST /clock', 'POST /subscribe', ...barrierControls];
+      : ['GET /clock', 'POST /clock', 'POST /subscribe', 'POST /unsubscribe', ...barrierControls];
   if (!allowed.includes(request.method + ' ' + path)) return new Response(null, { status: 404 });
   const scope = authorized(request, env);
   if (!scope || !env.INBOX || !env.REHEARSAL_CLOCK) return new Response(null, { status: 503 });
@@ -49,6 +49,7 @@ export class FixtureRunner extends WorkerEntrypoint<MailboxEnv> {
 export default { fetch: (request: Request, env: MailboxEnv) => forward(request, env, 'sender') };
 export class Inbox extends DurableObject<MailboxEnv> {
   private mailbox = createMailbox();
+  private listeners = new Map<string, { id: string; close: () => void }>();
   private barrier = new WriteBarrier();
   async fetch(request: Request) {
     const scope = authorized(request, this.env);
@@ -83,13 +84,31 @@ export class Inbox extends DurableObject<MailboxEnv> {
           headers: { 'Cache-Control': 'no-store' },
         });
       }
-      const { recipient } = await request.json<{ recipient: string }>();
+      const { recipient, subscriptionId } = await request.json<{
+        recipient: string;
+        subscriptionId?: string;
+      }>();
       if (!recipients.includes(recipient)) return new Response(null, { status: 403 });
+      if (
+        subscriptionId !== undefined &&
+        (typeof subscriptionId !== 'string' ||
+          !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(subscriptionId))
+      )
+        return new Response(null, { status: 400 });
+      if (path === '/unsubscribe') {
+        if (!subscriptionId) return new Response(null, { status: 400 });
+        const listener = this.listeners.get(recipient);
+        if (listener?.id === subscriptionId) listener.close();
+        return new Response(null, { status: 204 });
+      }
+      if (this.listeners.has(recipient)) return new Response(null, { status: 409 });
       let stop: () => void;
       let timer: ReturnType<typeof setTimeout>;
+      const id = subscriptionId ?? crypto.randomUUID();
       const cancel = () => {
         clearTimeout(timer);
         stop?.();
+        if (this.listeners.get(recipient)?.id === id) this.listeners.delete(recipient);
       };
       const stream = new ReadableStream<Uint8Array>({
         start: (controller) => {
@@ -99,10 +118,12 @@ export class Inbox extends DurableObject<MailboxEnv> {
             controller.enqueue(encoder.encode(JSON.stringify(mail) + '\n'));
             controller.close();
           });
-          timer = setTimeout(() => {
+          const close = () => {
             cancel();
             controller.close();
-          }, 60000);
+          };
+          this.listeners.set(recipient, { id, close });
+          timer = setTimeout(close, 60000);
           controller.enqueue(encoder.encode('\n'));
         },
         cancel,

@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { unstable_readConfig } from 'wrangler';
-import { scopeKey, fixtureAddress, type Scope } from './rehearsal-state';
+import { scopeKey, fixtureAddress, participantOrigins, type Scope } from './rehearsal-state';
 import { workerFirstPaths } from '../../apps/web/app/lib/marketingPaths';
 import { privateArtifacts, type PinnedPair } from '../release-artifacts';
 
@@ -140,6 +140,9 @@ export function rehearsalConfigs(
         ...vars,
         ...webBindings.vars,
         SESSION_SHARING_ENABLED: String(mode === 'on'),
+        ...(participantOrigins(scope.target, webOrigin, apiOrigin, mode === 'on') && {
+          REHEARSAL_TURNSTILE: 'simulated',
+        }),
         ...(scope.target === 'cutover-rehearsal' && { RELEASE_TARGET: apiBindings.name }),
       },
       version_metadata: { binding: 'RELEASE_VERSION' },
