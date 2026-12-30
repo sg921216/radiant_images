@@ -655,11 +655,11 @@ live sending disabled. No client mail, reviewer message or new verification requ
 - **T075 / SC-003.** The previous automated smoke recorded zero human starters.
   The [participant worksheet](participant-check.md#first-time-visitors) records the
   December 30, 2026 UTC desktop session on the [original Checkpoint B pair](#t075-private-deployment).
-  The [December 30 refresh](#t075-december-30-private-refresh) has zero human starters so far.
-  Record each subsequent starter against the serving pair and retain the original failure
-  in the overall totals. Report same-build evidence separately.
-  The tester confirmed the launcher reported matching serving versions on exit.
-  Web `24c755cd-bd77-4a16-9d63-4933bb4edc0e` and API `1a831f1e-14d1-4184-b8ce-25f9aaa363ca`.
+  Desktop 1 used API `1a831f1e-14d1-4184-b8ce-25f9aaa363ca` with zero successes
+  from one starter. Desktop 2 through Desktop 6 used the [December 30 refresh](#t075-december-30-private-refresh)
+  with API `be9672d6-2c82-488b-9c7b-d404bbbd2f3a` and five unaided first-press
+  successes from five starters. All six used web `24c755cd-bd77-4a16-9d63-4933bb4edc0e`
+  and the launcher confirmed matching versions on each exit.
   Count every first-time starter, including anyone who stops. On the same tested pair,
   require at least five starters in each device group and at least 90% unaided success
   on the first submission across both groups. Record only date, versions and totals.
@@ -667,14 +667,15 @@ live sending disabled. No client mail, reviewer message or new verification requ
 | Visitor group | Starters | Unaided first-submit successes | Rate |
 | --- | --- | --- | --- |
 | Mobile | 0 | 0 | Unmeasured |
-| Desktop | 1 | 0 | 0% |
-| Combined | 1 | 0 | 0% |
+| Desktop | 6 | 5 | 83.3% |
+| Combined | 6 | 5 | 83.3% |
 
 Desktop and combined totals include zero assisted attempts, zero withdrawals before
-submission and one first-press verification failure. There were no visible acceptances
-within four minutes. The later uncertain result establishes no receipt. Four desktop
-and five mobile slots remain. All nine need unaided first-press acceptance to meet
-the planned nine out of ten threshold.
+submission and one first-press verification failure. Five acceptances were visible
+within four minutes. Desktop 1's receipt remains unknown. These totals span two
+API versions. On the refreshed pair, five of five desktop starters succeeded (100%).
+Five first-time mobile visitors are still needed on this build. Retain every starter
+and exclude all automated and practice submissions.
 
 The T070 Pixieset checks cover delivery of client photographs. Session details and
 verification codes in Radiant Images have separate acceptance checks.

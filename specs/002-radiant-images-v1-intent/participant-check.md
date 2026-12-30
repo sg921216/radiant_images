@@ -1,10 +1,10 @@
 # Private participant check · T075
 
-**Facilitator only.** Start with [Rebekah’s walkthrough](#rebekahs-walkthrough). Then run [one first-time visitor](#first-time-visitors) and keep the other nine slots for later. The planned cohort remains five mobile and five desktop starters. Rebekah and the facilitator are outside the ten. See the [session record](acceptance.md#t075--facilitated-session-setup) for progress.
+**Facilitator only.** Five first-time desktop visitors have completed the refreshed build. Next is [Mobile 1](#first-time-visitors). [Rebekah’s unassisted walkthrough](#rebekahs-walkthrough) remains open. Rebekah and the facilitator are outside the visitor count. See the [session record](acceptance.md#owner-confirmation-and-participant-evidence) for totals.
 
 ## Open the private rehearsal
 
-**Hosted checks passed on December 30.** The [private refresh](acceptance.md#t075-december-30-private-refresh) keeps the archived web build and updates the private API, mailbox and tester. The next unused desktop slot is **Desktop 2**. Keep Desktop 1 with the previous API version. Do not replay that inquiry or count a diagnostic as a visitor.
+**Hosted checks passed on December 30.** The [private refresh](acceptance.md#t075-december-30-private-refresh) keeps the archived web build and updates the private API, mailbox and tester. Desktop 2 through Desktop 6 used this build. Keep Desktop 1 with the previous API version. Do not replay that inquiry or count a diagnostic as a visitor.
 
 To check the fixes locally, use the December 15 archive and Chrome on the studio workstation. This runs the archived Contact page against disposable Workers and a fresh synthetic database.
 
@@ -73,14 +73,27 @@ Stop the timer when acceptance appears. Record the first attempt even if a later
 | Mobile 4 | | | | | |
 | Mobile 5 | | | | | |
 | Desktop 1 | Yes, December 30 UTC | No, verification requested | No | No, reached submission and ended at the warning | No visible acceptance |
-| Desktop 2 | | | | | |
-| Desktop 3 | | | | | |
-| Desktop 4 | | | | | |
-| Desktop 5 | | | | | |
+| Desktop 2 | Yes, December 30 UTC, refreshed API | Yes | No | No | ≈114 s |
+| Desktop 3 | Yes, December 30 UTC, refreshed API | Yes | No | No | 101 s |
+| Desktop 4 | Yes, December 30 UTC, refreshed API | Yes | No | No | 120 s |
+| Desktop 5 | Yes, December 30 UTC, refreshed API | Yes | No | No | 120 s |
+| Desktop 6 | Yes, December 30 UTC, refreshed API | Yes | No | No | 100 s |
 
 **Desktop 1, December 30, 2026 UTC.** The visitor chose a session, reached Contact and filled out the form in 3 minutes 50 seconds (230 seconds). The first send prompted verification. After further clicks the visitor saw **Check before sending again** and stopped without help. Receipt is unknown. The preparation time does not establish acceptance within four minutes. Keep this first-press failure in the cohort. Do not resend this inquiry. The launcher reported matching versions on exit.
 
-**Desktop 1 follow-up.** A [diagnostic](acceptance.md#t075-inquiry-diagnostics) reproduced the verification rejection and subsequent warning on the earlier private pair. The [refreshed hosted checks and local practice](acceptance.md#t075-december-30-private-refresh) passed. Neither changes the original score. The next unused slots are Desktop 2 and Mobile 1. Record the build for each session and report results from different builds separately.
+**Desktop 1 follow-up.** A [diagnostic](acceptance.md#t075-inquiry-diagnostics) reproduced the verification rejection and subsequent warning on the earlier private pair. The [refreshed hosted checks and local practice](acceptance.md#t075-december-30-private-refresh) passed. Neither changes the original score.
+
+**Desktop 2, December 30, 2026 UTC.** On the [refreshed pair](acceptance.md#t075-december-30-private-refresh), the facilitator reported unaided first-press acceptance in about 1 minute 54 seconds, under four minutes. The synthetic audit showed one successful send during the exercise, separate from the automated check. The launcher confirmed matching versions on exit.
+
+**Desktop 3, December 30, 2026 UTC.** On the same refreshed pair, the facilitator reported unaided first-press acceptance in 1 minute 41 seconds, under four minutes. The private audit recorded one successful synthetic send at 19:20 UTC, separate from the 19:18 setup check. Serving versions matched on exit.
+
+**Desktop 4, December 30, 2026 UTC.** On the refreshed pair, the facilitator reported unaided first-press acceptance in 2 minutes, under four minutes. The private audit recorded one successful synthetic send at 19:25 UTC, separate from the 19:22 setup check. Serving versions matched on exit.
+
+**Desktop 5, December 30, 2026 UTC.** On the refreshed pair, the facilitator reported unaided first-press acceptance in 2 minutes, under four minutes. The private audit recorded one successful synthetic send at 19:32 UTC, separate from the 19:30 setup check. Serving versions matched on exit.
+
+**Desktop 6, December 30, 2026 UTC.** The facilitator reported unaided first-press acceptance in 1 minute 40 seconds. The private audit recorded one successful synthetic send at 19:45 UTC, separate from the 19:43 setup check. Serving versions matched on exit.
+
+**Remaining on the refreshed pair.** All five desktop starters succeeded without help on the first press in under four minutes. Mobile 1 through Mobile 5 remain open. Retain Desktop 1 in the overall tally and report the refreshed pair separately.
 
 Report starters, assistance, abandonments, unaided first-press successes and rates for each group and overall. Require at least five starters per group and 90% combined, or nine successes for ten starters. Separately record whether each inquiry took under four minutes for [001](../001-radiant-images-website/plan.md#human-acceptance-protocol-a2). A form success establishes no live mailbox receipt.
 
